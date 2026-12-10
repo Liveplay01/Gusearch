@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "createdAt": "2026-12-10T18:36:37.812Z",
+        "reason": "Inter is the font in the user's own gustaff.dev tokens (main.css --font-body); user asked to follow that design language. Not confirmed separately for the browser UI."
+      }
+    ]
+  }
+}

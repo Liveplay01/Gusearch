@@ -1,0 +1,6 @@
+node_modules/
+*.log
+spikes/**/results.json
+spikes/**/demo-results.json
+spikes/**/shot-*.png
+spikes/**/preload.bundle.js

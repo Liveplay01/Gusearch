@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="de" data-theme="light" data-accent="orange">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gusearch – Mockups</title>
+<link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="shell.css">
+</head>
+<body data-screen="browse" data-layout="left">
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-fwd" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+  <symbol id="i-reload" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6z"/><path d="M9.5 12l2 2 3.5-4"/></symbol>
+  <symbol id="i-vault" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6z"/><circle cx="12" cy="11" r="1.6"/><path d="M12 12.6V16"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></symbol>
+  <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 10v4h3.5L12 18V6L7.5 10zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 14.5a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3h0a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5h0a1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8v0a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></symbol>
+  <symbol id="i-enter" viewBox="0 0 24 24"><path d="M20 5v7a3 3 0 0 1-3 3H5M9 11l-4 4 4 4"/></symbol>
+</svg>
+
+<header class="stage">
+  <h1>Gusearch · Mockups (Wegwerf, S5)</h1>
+  <div class="grp" role="group" aria-label="Ansicht">
+    <button data-screen-btn="browse" aria-pressed="true">Browsen</button>
+    <button data-screen-btn="command" aria-pressed="false">Command-Bar</button>
+    <button data-screen-btn="compact" aria-pressed="false">Kompakt</button>
+    <button data-screen-btn="settings" aria-pressed="false">Einstellungen</button>
+  </div>
+  <div class="grp" role="group" aria-label="Farbschema des Mockups">
+    <button data-theme-btn="light" aria-pressed="true">Hell</button>
+    <button data-theme-btn="dark" aria-pressed="false">Dunkel</button>
+  </div>
+</header>
+
+<main class="window" aria-label="Browserfenster">
+
+  <aside class="side" data-hook="sidebar" aria-label="Tabs und Spaces">
+    <div class="side-top">
+      <div class="spaces" data-space="0" role="group" aria-label="Spaces">
+        <span class="mark" aria-hidden="true"></span>
+        <button aria-pressed="true" data-space-btn="0">Alltag</button>
+        <button aria-pressed="false" data-space-btn="1">Code</button>
+        <button aria-pressed="false" data-space-btn="2">Schule</button>
+      </div>
+      <button class="icon-btn" aria-label="Bitwarden öffnen"><svg class="ico lg"><use href="#i-vault"/></svg></button>
+    </div>
+
+    <div class="pins" role="group" aria-label="Angepinnte Seiten">
+      <button class="pin" aria-label="Mail">M</button>
+      <button class="pin" aria-label="GitHub">G</button>
+      <button class="pin" aria-label="Kalender">K</button>
+      <button class="pin" aria-label="Notizen">N</button>
+    </div>
+
+    <nav class="tabs" role="tablist" aria-label="Offene Tabs" aria-orientation="vertical">
+      <div class="tab" role="tab" aria-selected="true" tabindex="0">
+        <span class="fav" aria-hidden="true">D</span><span class="title">Konfiguration – Example Docs</span>
+        <button class="close" aria-label="Tab schließen"><svg class="ico"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="tab" role="tab" aria-selected="false" tabindex="-1" data-state="audio">
+        <span class="fav" aria-hidden="true">L</span><span class="title">Lo-Fi Radio – läuft</span>
+        <span class="state" title="Spielt Ton"><svg class="ico"><use href="#i-sound"/></svg></span>
+        <button class="close" aria-label="Tab schließen"><svg class="ico"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="tab" role="tab" aria-selected="false" tabindex="-1">
+        <span class="fav" aria-hidden="true">H</span><span class="title">Hacker News</span>
+        <button class="close" aria-label="Tab schließen"><svg class="ico"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="tab" role="tab" aria-selected="false" tabindex="-1" data-state="sleeping">
+        <span class="fav" aria-hidden="true">I</span><span class="title">Issue #482 · gusearch</span>
+        <span class="state" title="Schläft, kostet keinen Speicher"><svg class="ico"><use href="#i-moon"/></svg></span>
+        <button class="close" aria-label="Tab schließen"><svg class="ico"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="tab" role="tab" aria-selected="false" tabindex="-1" data-state="sleeping">
+        <span class="fav" aria-hidden="true">W</span><span class="title">Wetter Wuppertal – 7 Tage</span>
+        <span class="state" title="Schläft, kostet keinen Speicher"><svg class="ico"><use href="#i-moon"/></svg></span>
+        <button class="close" aria-label="Tab schließen"><svg class="ico"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="tab" role="tab" aria-selected="false" tabindex="-1" data-state="sleeping">
+        <span class="fav" aria-hidden="true">M</span><span class="title">MDN – CSS Container Queries</span>
+        <span class="state" title="Schläft, kostet keinen Speicher"><svg class="ico"><use href="#i-moon"/></svg></span>
+        <button class="close" aria-label="Tab schließen"><svg class="ico"><use href="#i-x"/></svg></button>
+      </div>
+      <button class="new-tab" data-open-command><svg class="ico"><use href="#i-plus"/></svg><span>Neuer Tab</span><kbd>Strg T</kbd></button>
+    </nav>
+
+    <footer class="side-foot">
+      <span class="stat"><svg class="ico"><use href="#i-shield"/></svg><span>3 Tabs schlafen · 41 blockiert</span></span>
+      <button class="icon-btn" aria-label="Einstellungen" data-screen-btn="settings"><svg class="ico lg"><use href="#i-gear"/></svg></button>
+    </footer>
+  </aside>
+
+  <section class="page" aria-label="Seite">
+    <div class="page-bar">
+      <button class="icon-btn" aria-label="Zurück"><svg class="ico"><use href="#i-back"/></svg></button>
+      <button class="icon-btn" aria-label="Vor" disabled style="opacity:.4;cursor:default"><svg class="ico"><use href="#i-fwd"/></svg></button>
+      <button class="icon-btn" aria-label="Neu laden"><svg class="ico"><use href="#i-reload"/></svg></button>
+      <div class="site"><button data-open-command aria-label="Adresse oder Suche eingeben"><svg class="ico"><use href="#i-lock"/></svg><span>docs.example.org/konfiguration</span></button></div>
+      <button class="icon-btn" aria-label="Blocker für diese Seite"><svg class="ico"><use href="#i-shield"/></svg></button>
+    </div>
+
+    <article class="doc">
+      <div class="doc-inner">
+        <h2>Konfiguration</h2>
+        <p>Alle Einstellungen liegen in einer einzigen Textdatei. Die Oberfläche ist nur ein Editor dafür; wer die Datei lieber selbst bearbeitet, bekommt dasselbe Ergebnis.</p>
+        <pre>[appearance]
+accent = "orange"
+tab_radius = "pill"</pre>
+        <h3>Reihenfolge der Werte</h3>
+        <p>Werte aus der Seitenkonfiguration überschreiben die globalen Werte. Fehlt ein Wert, gilt der Standard aus der mitgelieferten Datei.</p>
+        <p>Änderungen wirken sofort, ohne Neustart. Ein Fehler in der Datei zeigt die Zeile an und lässt die letzte funktionierende Konfiguration aktiv.</p>
+      </div>
+    </article>
+
+    <div class="settings" data-hook="settings">
+      <nav class="s-nav" aria-label="Einstellungen">
+        <h2>Einstellungen</h2>
+        <a href="#aussehen" aria-current="page">Aussehen</a>
+        <a href="#layout">Layout</a>
+        <a href="#tasten">Tastenkürzel</a>
+        <a href="#seiten">Websites</a>
+        <a href="#erweiterungen">Erweiterungen</a>
+        <a href="#datenschutz">Datenschutz</a>
+        <a href="#sync">Sync</a>
+      </nav>
+
+      <div class="s-main">
+        <section id="aussehen">
+          <h3>Aussehen</h3>
+          <p class="lede">Jeder Wert hier ist eine Variable. Eigenes CSS kann alles darüber hinaus ändern.</p>
+          <div class="row"><div class="lbl"><b>Farbschema</b><small>Folgt auf Wunsch Windows</small></div>
+            <div class="seg" role="group" aria-label="Farbschema" data-set="scheme">
+              <button aria-pressed="true" data-v="light">Hell</button><button aria-pressed="false" data-v="dark">Dunkel</button><button aria-pressed="false" data-v="system">System</button>
+            </div></div>
+          <div class="row"><div class="lbl"><b>Akzentfarbe</b><small>Nur für Auswahl und Status</small></div>
+            <div class="swatches" role="group" aria-label="Akzentfarbe" data-set="accent">
+              <button class="swatch" style="--c:#E8651A" aria-label="Orange" aria-pressed="true" data-v="orange"></button>
+              <button class="swatch" style="--c:#2F6FE4" aria-label="Blau" aria-pressed="false" data-v="blue"></button>
+              <button class="swatch" style="--c:#1D9A5C" aria-label="Grün" aria-pressed="false" data-v="green"></button>
+              <button class="swatch" style="--c:#7C4DDB" aria-label="Violett" aria-pressed="false" data-v="violet"></button>
+              <button class="swatch" style="--c:#D6336C" aria-label="Rosa" aria-pressed="false" data-v="rose"></button>
+            </div></div>
+          <div class="row"><div class="lbl"><b>Ecken der Tabs</b><small>Ganz rechts: Pille</small></div>
+            <div class="range"><input type="range" min="0" max="20" value="20" step="1" aria-label="Eckenradius" data-set="radius"><output id="radius-out">Pille</output></div></div>
+          <div class="row"><div class="lbl"><b>Dichte</b><small>Höhe einer Tab-Zeile</small></div>
+            <div class="seg" role="group" aria-label="Dichte" data-set="density">
+              <button aria-pressed="false" data-v="compact">Kompakt</button><button aria-pressed="true" data-v="normal">Normal</button><button aria-pressed="false" data-v="roomy">Locker</button>
+            </div></div>
+        </section>
+
+        <section id="layout">
+          <h3>Layout</h3>
+          <div class="row"><div class="lbl"><b>Seitenleiste</b><small>Kompakt zeigt nur Symbole und ein Dock</small></div>
+            <div class="seg" role="group" aria-label="Seitenleiste" data-set="layout">
+              <button aria-pressed="true" data-v="left">Links</button><button aria-pressed="false" data-v="right">Rechts</button><button aria-pressed="false" data-v="compact">Kompakt</button>
+            </div></div>
+        </section>
+
+        <section id="tasten" class="keys">
+          <h3>Tastenkürzel</h3>
+          <p class="lede">Jede Aktion lässt sich belegen, auch ohne Kürzel nutzbar über die Command-Bar.</p>
+          <div class="row"><div class="lbl"><b>Command-Bar öffnen</b></div><span><kbd>Strg K</kbd> <button class="ghost">Ändern</button></span></div>
+          <div class="row"><div class="lbl"><b>Tab schlafen legen</b></div><span><kbd>Strg Umschalt S</kbd> <button class="ghost">Ändern</button></span></div>
+          <div class="row"><div class="lbl"><b>Seitenleiste ein- und ausklappen</b></div><span><kbd>Strg B</kbd> <button class="ghost">Ändern</button></span></div>
+        </section>
+      </div>
+
+      <aside class="s-code" aria-label="Konfigurationsdatei">
+        <header>config.toml <span>gespeichert</span></header>
+        <pre id="cfg" tabindex="0"></pre>
+      </aside>
+    </div>
+  </section>
+
+  <div class="dock" role="group" aria-label="Spaces (kompakt)">
+    <button aria-pressed="true" aria-label="Alltag">A</button>
+    <button aria-pressed="false" aria-label="Code">C</button>
+    <button aria-pressed="false" aria-label="Schule">S</button>
+    <button aria-label="Neuer Space"><svg class="ico"><use href="#i-plus"/></svg></button>
+  </div>
+
+  <div class="overlay" data-close-command>
+    <div class="cmd" role="dialog" aria-modal="true" aria-label="Command-Bar">
+      <div class="cmd-field">
+        <svg class="ico lg"><use href="#i-search"/></svg>
+        <input id="cmd-input" value="konf" placeholder="Suchen oder Adresse eingeben" aria-label="Suchen oder Adresse eingeben" autocomplete="off" spellcheck="false">
+        <kbd>Esc</kbd>
+      </div>
+      <div class="cmd-list" role="listbox" aria-label="Vorschläge">
+        <div class="cmd-group">Offene Tabs</div>
+        <div class="cmd-row" role="option" aria-selected="true"><span class="fav">D</span><span class="t">Konfiguration – Example Docs</span><span class="u">docs.example.org/konfiguration</span><span class="hint">Wechseln</span></div>
+        <div class="cmd-group">Verlauf</div>
+        <div class="cmd-row" role="option" aria-selected="false"><span class="fav">T</span><span class="t">TOML – Spezifikation</span><span class="u">toml.io/de/v1.0.0</span></div>
+        <div class="cmd-row" role="option" aria-selected="false"><span class="fav">E</span><span class="t">Electron – Konfiguration von Fenstern</span><span class="u">electronjs.org/docs/latest/api/browser-window</span></div>
+        <div class="cmd-group">Suche</div>
+        <div class="cmd-row" role="option" aria-selected="false"><span class="fav"><svg class="ico"><use href="#i-search"/></svg></span><span class="t">„konf“ mit DuckDuckGo suchen</span><span class="u"></span><span class="hint">Strg Enter</span></div>
+        <div class="cmd-foot">
+          <span><kbd>↑</kbd><kbd>↓</kbd> wählen</span>
+          <span><kbd>Enter</kbd> öffnen</span>
+          <span><kbd>Tab</kbd> Suchmaschine</span>
+          <span class="priv"><svg class="ico"><use href="#i-lock"/></svg> Nichts wird gesendet, bis du Enter drückst.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>

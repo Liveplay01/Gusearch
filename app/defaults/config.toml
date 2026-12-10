@@ -1,0 +1,23 @@
+# Gusearch – Konfiguration. Diese Datei ist die einzige Quelle der Wahrheit:
+# Die Einstellungen-Oberfläche schreibt nur hierher, Änderungen wirken sofort.
+# Fehlt ein Wert, gilt der Standard. Ein Syntaxfehler lässt die letzte
+# funktionierende Konfiguration aktiv und zeigt die Zeile an.
+
+[appearance]
+theme = "system"        # light | dark | system
+accent = "orange"       # orange | blue | green | violet | rose
+tab_radius = "pill"     # pill | round | square
+layout = "left"         # left | right | compact
+
+[search]
+engine = "https://duckduckgo.com/?q=%s"   # %s wird durch die Eingabe ersetzt
+
+[tabs]
+sleep_after_minutes = 20   # 0 = Tabs nie schlafen legen
+restore_session = true
+
+[privacy]
+https_upgrade = true       # http:// aus der Adressleiste wird https://
+
+[keys]
+# Beispiel: new_tab = "Ctrl+T". Aktionen siehe Einstellungen > Tastenkürzel.

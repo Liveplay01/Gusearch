@@ -1,0 +1,54 @@
+{
+  "electron": "45.7.0",
+  "listLoadMs": 857,
+  "runs": [
+    {
+      "url": "https://www.cnn.com",
+      "blocker": false,
+      "loadMs": 1578,
+      "requestsCompleted": 68,
+      "blocked": 0,
+      "workingSetMB": 1250
+    },
+    {
+      "url": "https://www.cnn.com",
+      "blocker": true,
+      "loadMs": 1986,
+      "requestsCompleted": 69,
+      "blocked": 1,
+      "workingSetMB": 1177
+    },
+    {
+      "url": "https://www.spiegel.de",
+      "blocker": false,
+      "loadMs": 1051,
+      "requestsCompleted": 50,
+      "blocked": 0,
+      "workingSetMB": 926
+    },
+    {
+      "url": "https://www.spiegel.de",
+      "blocker": true,
+      "loadMs": 761,
+      "requestsCompleted": 50,
+      "blocked": 3,
+      "workingSetMB": 935
+    },
+    {
+      "url": "https://www.theguardian.com/international",
+      "blocker": false,
+      "loadMs": 1485,
+      "requestsCompleted": 105,
+      "blocked": 0,
+      "workingSetMB": 905
+    },
+    {
+      "url": "https://www.theguardian.com/international",
+      "blocker": true,
+      "loadMs": 557,
+      "requestsCompleted": 106,
+      "blocked": 12,
+      "workingSetMB": 905
+    }
+  ]
+}

@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Gusearch UI</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src crx: data:">
+<style>
+/* Tokens aus gustaff.dev (main.css) */
+:root {
+  --bg:#F6F6F7; --surface:#fff; --text:#1D1D1F; --text-muted:#55555A; --line:rgba(0,0,0,.1);
+  --accent:#E8651A; --accent-pale:#FAEADE; --accent-text:#A4520E; --soft:rgba(128,128,136,.14);
+  --font:'Inter',system-ui,'Segoe UI',sans-serif;
+  --ease-out:cubic-bezier(.22,1,.36,1); --ease-spring:cubic-bezier(.32,.72,0,1);
+  --shadow-float:0 12px 40px rgba(28,20,16,.12);
+}
+@media (prefers-color-scheme:dark){:root{--bg:#0F0D0B;--surface:#1C1916;--text:#EDE8E0;--text-muted:#A09389;--line:rgba(237,232,224,.12);--accent-pale:#261B14;--accent-text:#F09060}}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:transparent;font:14px/1.4 var(--font);color:var(--text);user-select:none}
+#side{position:fixed;left:0;top:0;bottom:0;width:248px;background:var(--bg);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:12px 8px;gap:8px}
+#tabs{flex:1;overflow:auto;display:flex;flex-direction:column;gap:2px;position:relative}
+.tab{display:flex;align-items:center;gap:8px;height:36px;padding:0 12px;border-radius:999px;cursor:default;position:relative;z-index:1;white-space:nowrap;overflow:hidden}
+.tab:hover{background:var(--soft)}
+.tab.active{background:var(--surface);box-shadow:0 1px 2px rgba(28,20,16,.06)}
+.tab .dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--accent)}
+.tab.sleeping .dot{background:transparent;border:1.5px solid var(--text-muted)}
+.tab .t{flex:1;overflow:hidden;text-overflow:ellipsis}
+.tab .x{opacity:0;border:0;background:none;color:var(--text-muted);cursor:pointer;border-radius:50%;width:20px;height:20px}
+.tab:hover .x{opacity:1}
+button.btn{height:36px;border:0;border-radius:999px;background:var(--soft);color:var(--text);font:600 13px var(--font);cursor:pointer;transition:transform 160ms var(--ease-out),background-color 150ms}
+button.btn:hover{background:var(--accent-pale);color:var(--accent-text)}
+button.btn:active{transform:scale(.97)}
+:focus-visible{outline:2px solid var(--accent-text);outline-offset:3px;border-radius:6px}
+#bar{display:flex;gap:4px;align-items:center;min-height:36px}
+#metrics{font:11px ui-monospace,Consolas,monospace;color:var(--text-muted);white-space:pre-wrap}
+/* Overlay */
+#ov{position:fixed;inset:0;display:none;background:rgba(15,13,11,.18);backdrop-filter:blur(2px)}
+#ov.on{display:block}
+#cmd{position:absolute;left:calc(248px + 50% - 124px);top:18vh;transform:translateX(-50%);width:min(620px,70vw);animation:pop 300ms var(--ease-spring)}
+@keyframes pop{from{opacity:0;transform:translateX(-50%) translateY(-8px) scale(.98)}}
+#cmd input{width:100%;height:52px;padding:0 22px;border-radius:100px;border:1px solid var(--line);background:var(--surface);color:var(--text);font:16px var(--font);box-shadow:var(--shadow-float);outline:none}
+#cmd input:focus{border-color:var(--accent)}
+#sug{margin-top:8px;background:var(--surface);border-radius:24px;box-shadow:var(--shadow-float);padding:8px;display:none}
+#sug.on{display:block}
+.s{padding:10px 16px;border-radius:999px;cursor:default;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.s.sel,.s:hover{background:var(--accent-pale);color:var(--accent-text)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<aside id="side">
+  <div id="bar"><browser-action-list alignment="bottom right"></browser-action-list></div>
+  <div id="tabs" role="tablist" aria-label="Tabs"></div>
+  <button class="btn" id="new">+ Neuer Tab (Strg+T)</button>
+  <button class="btn" id="bw">Bitwarden installieren</button>
+  <div id="metrics"></div>
+</aside>
+<div id="ov"><div id="cmd">
+  <input id="in" placeholder="Suchen oder Adresse eingeben" aria-label="Adresse" autocomplete="off" spellcheck="false">
+  <div id="sug"></div>
+</div></div>
+<script>
+const $ = (s) => document.querySelector(s)
+let state = { active: null, tabs: [] }
+let sel = -1
+
+function render() {
+  const el = $('#tabs'); el.textContent = ''
+  for (const t of state.tabs) {
+    const d = document.createElement('div')
+    d.className = 'tab' + (t.id === state.active ? ' active' : '') + (t.sleeping ? ' sleeping' : '')
+    d.setAttribute('role', 'tab'); d.setAttribute('aria-selected', t.id === state.active)
+    d.title = (t.sleeping ? '(schläft) ' : '') + t.url
+    d.innerHTML = '<span class="dot"></span><span class="t"></span><button class="x" aria-label="Tab schließen">×</button>'
+    d.querySelector('.t').textContent = t.title || (t.url === 'about:blank' ? 'Neuer Tab' : t.url)
+    d.onclick = () => gus.activate(t.id)
+    d.oncontextmenu = (e) => { e.preventDefault(); gus.sleep(t.id) }
+    d.querySelector('.x').onclick = (e) => { e.stopPropagation(); gus.close(t.id) }
+    el.appendChild(d)
+  }
+}
+function suggest(q) {
+  const box = $('#sug'); box.textContent = ''; sel = -1
+  q = q.trim().toLowerCase()
+  const hits = q ? state.tabs.filter((t) => (t.title + ' ' + t.url).toLowerCase().includes(q)).slice(0, 6) : []
+  hits.forEach((t) => { const d = document.createElement('div'); d.className = 's'; d.textContent = (t.title || t.url) + '  —  ' + t.url; d.onclick = () => { gus.activate(t.id); gus.overlay(false) }; box.appendChild(d) })
+  box.classList.toggle('on', hits.length > 0)
+}
+gus.onTabs((s) => { state = s; render() })
+gus.onOverlay((on) => { $('#ov').classList.toggle('on', on); if (on) { $('#in').value = ''; suggest(''); $('#in').focus() } })
+gus.getTabs().then((s) => { state = s; render() })
+$('#new').onclick = () => gus.newTab()
+$('#in').oninput = (e) => suggest(e.target.value)
+$('#in').onkeydown = (e) => {
+  if (e.key === 'Enter') gus.nav(e.target.value)
+  if (e.key === 'Escape') gus.overlay(false)
+}
+$('#ov').onmousedown = (e) => { if (e.target.id === 'ov') gus.overlay(false) }
+window.addEventListener('keydown', (e) => {
+  if (e.ctrlKey && (e.key === 'l' || e.key === 'k')) { e.preventDefault(); gus.overlay(true) }
+  if (e.ctrlKey && e.key === 't') { e.preventDefault(); gus.newTab() }
+})
+$('#bw').onclick = async () => { $('#bw').textContent = 'installiere …'; try { const r = await gus.installBitwarden(); $('#bw').textContent = 'Bitwarden ' + r.version + ' ✓' } catch (e) { $('#bw').textContent = 'Fehler: ' + e.message } }
+setInterval(async () => { const m = await gus.metrics(); $('#metrics').textContent = `Prozesse ${m.processes}  Tabs ${m.tabsAwake}/${m.tabsTotal} wach\nprivat ${m.privateMB} MB  WS ${m.workingSetMB} MB  CPU ${m.cpuPct}%` }, 2000)
+</script>
+</body>
+</html>
