@@ -1,0 +1,821 @@
+// Gusearch UI: sidebar, topbar, command bar, settings. Vanilla TS; talks to main only through window.gus.
+import { ACTION_LABELS, ACTIONS, type ActionName } from '../core/actions.ts'
+import { fromEvent, label } from '../core/keys.ts'
+import { displayUrl, isSecure, isLocal } from '../core/address.ts'
+import type { BlockInfo, SyncStatus, ConfigState, FindState, Screen, ScreenEvent, Suggestion, TabInfo, TabsState, Toast } from '../shared/types.ts'
+
+type Gus = { invoke: <T = unknown>(ch: string, ...a: unknown[]) => Promise<T>; on: (ch: string, cb: (p: never) => void) => () => void }
+declare global { interface Window { gus: Gus } }
+const gus = window.gus
+const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T
+const body = document.body
+
+let tabsState: TabsState = { split: null, spaces: [], pins: [], space: '', active: null, tabs: [], canBack: false, canForward: false, bookmarked: false, zoom: 100, blocked: 0 }
+let cfg: ConfigState | null = null
+let screen: Screen = 'browse'
+let returnTo: Screen = 'browse'
+let findState: FindState = { open: false, active: 0, total: 0 }
+
+const svg = (id: string) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', 'ico'); const u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', `#${id}`); s.append(u); return s }
+const key = (a: ActionName) => label(cfg?.config.keys[a] ?? ACTIONS[a])
+const initial = (t: TabInfo | { title: string; url: string }) => (t.title || displayUrl(t.url) || '·').trim().charAt(0)
+
+// ───── favicons ─────
+const favCache = new Map<string, string | null>()
+const hostOfUrl = (u: string) => { try { return new URL(u).hostname } catch { return '' } }
+function favData(url: string): string | null {
+  const host = hostOfUrl(url)
+  if (!host) return null
+  if (favCache.has(host)) return favCache.get(host) ?? null
+  favCache.set(host, null)
+  void gus.invoke<string | null>('favicon:get', host).then((d) => { if (d) { favCache.set(host, d); renderTabs(); renderPins() } })
+  return null
+}
+function paintFav(el: HTMLElement, url: string, letter: string): void {
+  const d = favData(url)
+  if (!d) { el.replaceChildren(letter); return }
+  let img = el.firstElementChild as HTMLImageElement | null
+  if (!img || img.tagName !== 'IMG') { img = document.createElement('img'); img.alt = ''; el.replaceChildren(img) }
+  if (img.src !== d) img.src = d
+}
+
+// ───── tabs ─────
+const tabEls = new Map<number, HTMLElement>()
+const tabList = $('tabs')
+const newTabBtn = document.createElement('button')
+newTabBtn.className = 'new-tab'
+newTabBtn.setAttribute('aria-label', 'Neuer Tab')
+newTabBtn.append(svg('i-plus'), Object.assign(document.createElement('span'), { textContent: 'Neuer Tab' }), document.createElement('kbd'))
+newTabBtn.addEventListener('click', () => void gus.invoke('tab:new'))
+
+let dragId: number | null = null
+const clearDrop = () => tabList.querySelectorAll('[data-drop]').forEach((e) => e.removeAttribute('data-drop'))
+function dropTarget(e: DragEvent): { before: number | null; el: HTMLElement | null; after: boolean } {
+  const els = [...tabList.querySelectorAll<HTMLElement>('.tab')].filter((x) => Number(x.dataset.id) !== dragId)
+  for (const el of els) {
+    const r = el.getBoundingClientRect()
+    if (e.clientY < r.top + r.height / 2) return { before: Number(el.dataset.id), el, after: false }
+  }
+  return { before: null, el: els[els.length - 1] ?? null, after: true }
+}
+tabList.addEventListener('dragover', (e) => {
+  if (dragId === null) return
+  e.preventDefault()
+  clearDrop()
+  const d = dropTarget(e)
+  d.el?.setAttribute('data-drop', d.after ? 'after' : 'before')
+})
+tabList.addEventListener('drop', (e) => {
+  if (dragId === null) return
+  e.preventDefault()
+  const d = dropTarget(e)
+  const id = dragId
+  clearDrop()
+  void gus.invoke('tab:move', id, d.before)
+})
+
+function tabEl(t: TabInfo): HTMLElement {
+  let el = tabEls.get(t.id)
+  if (el) return el
+  el = document.createElement('div')
+  el.className = 'tab'
+  el.setAttribute('role', 'tab')
+  el.dataset.id = String(t.id)
+  const fav = Object.assign(document.createElement('span'), { className: 'fav' })
+  fav.setAttribute('aria-hidden', 'true')
+  const title = Object.assign(document.createElement('span'), { className: 'title' })
+  const state = Object.assign(document.createElement('span'), { className: 'state' })
+  const close = Object.assign(document.createElement('button'), { className: 'close' })
+  close.setAttribute('aria-label', 'Tab schließen')
+  close.tabIndex = -1
+  close.append(svg('i-x'))
+  close.addEventListener('click', (e) => { e.stopPropagation(); void gus.invoke('tab:close', t.id) })
+  el.append(fav, title, state, close)
+  el.draggable = true
+  el.addEventListener('dragstart', (e) => { e.dataTransfer!.setData('text/plain', String(t.id)); e.dataTransfer!.effectAllowed = 'move'; el!.classList.add('dragging'); dragId = t.id })
+  el.addEventListener('dragend', () => { el!.classList.remove('dragging'); clearDrop(); dragId = null })
+  el.addEventListener('click', () => void gus.invoke('tab:activate', t.id))
+  el.addEventListener('auxclick', (e) => { if (e.button === 1) void gus.invoke('tab:close', t.id) })
+  el.addEventListener('contextmenu', (e) => { e.preventDefault(); void gus.invoke('menu:tab', t.id) })
+  tabEls.set(t.id, el)
+  return el
+}
+
+function renderTabs(): void {
+  const hadFocus = tabList.contains(document.activeElement)
+  const shown = tabsState.tabs.filter((t) => t.spaceId === tabsState.space && !t.pinId) // pinned tabs live in the pin grid
+  const live = new Set(shown.map((t) => t.id))
+  for (const [id, el] of tabEls) if (!live.has(id)) { el.remove(); tabEls.delete(id) }
+  for (const t of shown) {
+    const el = tabEl(t)
+    const selected = t.id === tabsState.active
+    const split = !!tabsState.split?.includes(t.id)
+    const st = t.priv ? 'private' : t.audible ? 'audio' : split ? 'split' : t.sleeping ? 'sleeping' : ''
+    el.setAttribute('aria-selected', String(selected))
+    el.tabIndex = selected ? 0 : -1
+    if (st) el.dataset.state = st; else delete el.dataset.state
+    el.toggleAttribute('data-loading', !!t.loading)
+    const [fav, title, state] = el.children as unknown as HTMLElement[]
+    paintFav(fav!, t.url, initial(t))
+    title!.textContent = t.title || displayUrl(t.url) || 'Neuer Tab'
+    el.title = t.title || t.url
+    state!.replaceChildren(...(st === 'private' ? [svg('i-lock')] : st === 'audio' ? [svg('i-sound')] : st === 'split' ? [svg('i-split')] : st === 'sleeping' ? [svg('i-moon')] : []))
+    state!.title = st === 'private' ? 'Privater Tab, nichts wird gespeichert' : st === 'audio' ? 'Spielt Ton' : st === 'split' ? 'Geteilte Ansicht' : st === 'sleeping' ? 'Schläft, kostet keinen Speicher' : ''
+    tabList.append(el) // appending an existing child moves it: keeps order without rebuilding
+  }
+  tabList.append(newTabBtn)
+  if (hadFocus && document.activeElement === document.body) tabEls.get(tabsState.active ?? -1)?.focus()
+
+  const sleeping = tabsState.tabs.filter((t) => t.sleeping).length
+  const parts = [sleeping ? `${sleeping} schlafen` : '', tabsState.blocked ? `${tabsState.blocked} blockiert` : ''].filter(Boolean)
+  $('stat').textContent = parts.join(' · ') // quiet when there is nothing to report
+}
+
+// ───── spaces and pins ─────
+const spacesEl = $('spaces')
+const pinsEl = $('pins')
+function renderSpaces(): void {
+  const { spaces, space } = tabsState
+  spacesEl.style.setProperty('--n', String(Math.max(1, spaces.length)))
+  spacesEl.style.setProperty('--i', String(Math.max(0, spaces.findIndex((s) => s.id === space))))
+  const btns = spaces.map((s) => {
+    const b = document.createElement('button')
+    b.textContent = s.name
+    b.title = s.name
+    b.setAttribute('aria-pressed', String(s.id === space))
+    b.addEventListener('click', () => void gus.invoke('space:set', s.id))
+    return b
+  })
+  spacesEl.replaceChildren(spacesEl.querySelector('.mark')!, ...btns)
+  spacesEl.hidden = spaces.length < 2 // one space needs no switcher
+}
+function renderPins(): void {
+  const mine = tabsState.pins.filter((p) => p.spaceId === tabsState.space)
+  pinsEl.hidden = mine.length === 0
+  pinsEl.replaceChildren(...mine.map((p) => {
+    const tab = tabsState.tabs.find((t) => t.pinId === p.id)
+    const b = document.createElement('button')
+    b.className = 'pin'
+    paintFav(b, p.url, (p.title || displayUrl(p.url)).trim().charAt(0))
+    b.title = p.title || displayUrl(p.url)
+    b.setAttribute('aria-label', `Pin: ${p.title || displayUrl(p.url)}`)
+    if (tab && tab.id === tabsState.active) b.setAttribute('aria-current', 'true')
+    if (tab && !tab.sleeping) b.dataset.awake = ''
+    b.addEventListener('click', () => void gus.invoke('pin:open', p.id))
+    b.addEventListener('contextmenu', (e) => { e.preventDefault(); void gus.invoke('menu:pin', p.id) })
+    return b
+  }))
+}
+
+tabList.addEventListener('keydown', (e) => {
+  const els = [...tabList.querySelectorAll<HTMLElement>('.tab')]
+  const i = els.indexOf(document.activeElement as HTMLElement)
+  if (i < 0) return
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); els[(i + (e.key === 'ArrowDown' ? 1 : els.length - 1)) % els.length]!.focus() }
+  else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); els[i]!.click() }
+  else if (e.key === 'Delete') { e.preventDefault(); void gus.invoke('tab:close', Number(els[i]!.dataset.id)) }
+})
+
+// ───── topbar ─────
+const pill = $('pill')
+function renderTopbar(): void {
+  const cur = tabsState.tabs.find((t) => t.id === tabsState.active)
+  const url = cur?.url ?? ''
+  const blank = !url || url === 'about:blank'
+  body.toggleAttribute('data-blank', blank)
+  pill.dataset.state = blank ? 'blank' : isSecure(url) || isLocal(url) ? 'secure' : 'insecure'
+  $('pill-text').textContent = blank ? 'Suchen oder Adresse eingeben' : displayUrl(url)
+  pill.firstElementChild!.replaceChildren(Object.assign(document.createElementNS('http://www.w3.org/2000/svg', 'use'), {}))
+  pill.firstElementChild!.firstElementChild!.setAttribute('href', blank ? '#i-search' : pill.dataset.state === 'insecure' ? '#i-warn' : '#i-lock')
+  ;($('btn-back') as HTMLButtonElement).disabled = !tabsState.canBack
+  ;($('btn-fwd') as HTMLButtonElement).disabled = !tabsState.canForward
+  const star = $('btn-star')
+  star.setAttribute('aria-pressed', String(tabsState.bookmarked))
+  ;(star as HTMLButtonElement).disabled = blank
+  const reload = $('btn-reload')
+  const loading = !!cur?.loading
+  reload.setAttribute('aria-label', loading ? 'Laden abbrechen' : 'Neu laden')
+  reload.firstElementChild!.firstElementChild!.setAttribute('href', loading ? '#i-x' : '#i-reload')
+  $('loadbar').hidden = !loading || screen !== 'browse'
+  const fail = cur?.error
+  $('fail').hidden = !fail
+  body.toggleAttribute('data-error', !!fail)
+  if (fail) { $('fail-title').textContent = fail.title; $('fail-hint').textContent = fail.hint }
+  if (blank) void renderStart()
+  const z = $('zoom')
+  z.hidden = tabsState.zoom === 100
+  z.textContent = `${tabsState.zoom} %`
+}
+$('btn-back').addEventListener('click', () => void gus.invoke('nav:back'))
+$('btn-fwd').addEventListener('click', () => void gus.invoke('nav:forward'))
+$('btn-reload').addEventListener('click', () => void gus.invoke(tabsState.tabs.find((t) => t.id === tabsState.active)?.loading ? 'nav:stop' : 'nav:reload'))
+$('btn-star').addEventListener('click', () => void gus.invoke('bookmark:toggle'))
+$('btn-sidebar').addEventListener('click', toggleSidebar)
+$('btn-sidebar-open').addEventListener('click', toggleSidebar)
+$('fail-retry').addEventListener('click', () => void gus.invoke('nav:reload'))
+$('start-field').addEventListener('click', () => void gus.invoke('screen:set', 'command', ''))
+$('btn-settings').addEventListener('click', () => void gus.invoke('screen:set', screen === 'settings' ? 'browse' : 'settings'))
+$('zoom').addEventListener('click', () => { /* reset zoom through the shortcut path */ void gus.invoke('screen:set', 'browse') })
+pill.addEventListener('click', () => {
+  const url = tabsState.tabs.find((t) => t.id === tabsState.active)?.url ?? ''
+  void gus.invoke('screen:set', 'command', url === 'about:blank' ? '' : url)
+})
+function toggleSidebar(): void {
+  if (body.dataset.sidebar === 'hidden') delete body.dataset.sidebar
+  else body.dataset.sidebar = 'hidden'
+}
+
+// ───── start page: a few bookmarks, nothing else ─────
+let chipsKey = ''
+async function renderStart(): Promise<void> {
+  const rows = (await gus.invoke<{ url: string; title: string }[]>('lib:list', 'bookmark', '')).slice(0, 6)
+  const k = rows.map((r) => r.url).join('\n')
+  if (k === chipsKey) return
+  chipsKey = k
+  $('start-chips').replaceChildren(...rows.map((r) => {
+    const b = document.createElement('button')
+    b.className = 'chip'
+    const fav = Object.assign(document.createElement('span'), { className: 'fav' })
+    fav.setAttribute('aria-hidden', 'true')
+    paintFav(fav, r.url, initial(r))
+    b.append(fav, Object.assign(document.createElement('span'), { textContent: r.title || displayUrl(r.url) }))
+    b.addEventListener('click', () => void gus.invoke('nav:go', r.url, false))
+    return b
+  }))
+}
+
+// ───── find in page ─────
+const findForm = $('find')
+const findInput = $<HTMLInputElement>('find-input')
+let findHasResult = false
+function renderFind(f: FindState): void {
+  const wasOpen = findState.open
+  findState = f
+  renderTopRow()
+  if (f.open && !wasOpen) { findInput.focus(); findInput.select(); findHasResult = false }
+  if (f.open && f.total > 0) findHasResult = true
+  $('find-count').textContent = !f.open || !findInput.value ? '' : f.total > 0 ? `${f.active}/${f.total}` : findHasResult || f.total === 0 && f.active === 0 ? 'Keine Treffer' : ''
+}
+findInput.addEventListener('input', () => { findHasResult = false; if (findInput.value) void gus.invoke('find:start', findInput.value); else void gus.invoke('find:stop') })
+findForm.addEventListener('submit', (e) => { e.preventDefault(); void gus.invoke('find:next', true) })
+findInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { e.preventDefault(); void gus.invoke('find:stop') }
+  else if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); void gus.invoke('find:next', false) }
+})
+$('find-next').addEventListener('click', () => void gus.invoke('find:next', true))
+$('find-prev').addEventListener('click', () => void gus.invoke('find:next', false))
+$('find-close').addEventListener('click', () => void gus.invoke('find:stop'))
+
+// ───── permission prompt (in the topbar: the page covers anything below it) ─────
+let permId = 0
+function showPermission(p: { id: number; origin: string; text: string }): void {
+  if (!p.origin) { if (p.id === permId) { permId = 0; renderTopRow() } return }
+  permId = p.id
+  $('perm-text').textContent = `${p.origin.replace(/^https?:\/\//, '')} möchte ${p.text}`
+  renderTopRow()
+  $('perm-allow').focus()
+}
+function renderTopRow(): void {
+  $('perm').hidden = permId === 0
+  pill.hidden = permId !== 0 || findState.open
+  findForm.hidden = permId !== 0 || !findState.open
+}
+const answer = (allow: boolean) => { const id = permId; permId = 0; renderTopRow(); void gus.invoke('permission:answer', id, allow) }
+$('perm-allow').addEventListener('click', () => answer(true))
+$('perm-deny').addEventListener('click', () => answer(false))
+gus.on('permission', showPermission)
+
+// ───── command bar ─────
+const overlay = $('overlay')
+const cmdInput = $<HTMLInputElement>('cmd-input')
+const cmdList = $('cmd-list')
+let rows: Suggestion[] = []
+let sel = 0
+let seq = 0
+
+const GROUP: Record<Suggestion['kind'], string> = { go: '', search: '', tab: 'Offene Tabs', bookmark: 'Lesezeichen', history: 'Verlauf', command: '' }
+const HINT: Record<Suggestion['kind'], string> = { go: 'Öffnen', search: 'Suchen', tab: 'Wechseln', bookmark: '', history: '', command: 'Ausführen' }
+
+function renderRows(): void {
+  const frag = document.createDocumentFragment()
+  let last = ''
+  rows.forEach((r, i) => {
+    const g = GROUP[r.kind]
+    if (g && g !== last) frag.append(Object.assign(document.createElement('div'), { className: 'cmd-group', textContent: g }))
+    last = g
+    const el = document.createElement('div')
+    el.className = 'cmd-row'
+    el.id = `cmd-row-${i}`
+    el.setAttribute('role', 'option')
+    el.setAttribute('aria-selected', String(i === sel))
+    const fav = Object.assign(document.createElement('span'), { className: 'fav' })
+    const glyph = r.kind === 'search' ? 'i-search' : r.kind === 'go' ? 'i-go' : r.kind === 'command' ? 'i-cmd' : ''
+    if (glyph) fav.append(svg(glyph)); else fav.textContent = initial(r)
+    fav.setAttribute('aria-hidden', 'true')
+    const isAction = r.kind === 'go' || r.kind === 'search' || r.kind === 'command'
+    const t = Object.assign(document.createElement('span'), { className: 't', textContent: r.kind === 'go' ? displayUrl(r.url) : r.title })
+    const u = Object.assign(document.createElement('span'), { className: 'u', textContent: isAction ? (r.kind === 'search' ? 'Suche' : '') : displayUrl(r.url) })
+    el.append(fav, t, u)
+    if (HINT[r.kind]) el.append(Object.assign(document.createElement('span'), { className: 'hint', textContent: HINT[r.kind] }))
+    el.addEventListener('click', () => commit(i, false))
+    frag.append(el)
+  })
+  if (!rows.length && cmdInput.value.startsWith('>')) frag.append(Object.assign(document.createElement('div'), { className: 'cmd-group', textContent: 'Kein Befehl gefunden' }))
+  cmdList.replaceChildren(frag)
+  cmdInput.setAttribute('aria-activedescendant', rows.length ? `cmd-row-${sel}` : '')
+}
+
+function select(i: number): void {
+  if (!rows.length) return
+  sel = (i + rows.length) % rows.length
+  cmdList.querySelectorAll('.cmd-row').forEach((el, n) => el.setAttribute('aria-selected', String(n === sel)))
+  cmdInput.setAttribute('aria-activedescendant', `cmd-row-${sel}`)
+  cmdList.querySelector(`#cmd-row-${sel}`)?.scrollIntoView({ block: 'nearest' })
+}
+
+async function refresh(): Promise<void> {
+  const n = ++seq
+  const r = await gus.invoke<Suggestion[]>('suggest', cmdInput.value)
+  if (n !== seq) return // a newer keystroke already asked
+  rows = r
+  sel = 0
+  renderRows()
+}
+
+function commit(i: number, newTab: boolean): void {
+  const r = rows[i]
+  if (!r) { if (cmdInput.value.trim()) void gus.invoke('nav:go', cmdInput.value, newTab); return }
+  if (r.kind === 'command') void gus.invoke('cmd:run', r.url)
+  else if (r.kind === 'tab' && r.tabId !== undefined) void gus.invoke('tab:activate', r.tabId)
+  else void gus.invoke('nav:go', r.kind === 'go' || r.kind === 'search' ? r.url : r.url, newTab)
+}
+
+function closeCommand(): void { void gus.invoke('screen:set', returnTo) }
+
+cmdInput.addEventListener('input', () => void refresh())
+cmdInput.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown') { e.preventDefault(); select(sel + 1) }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); select(sel - 1) }
+  else if (e.key === 'Enter') { e.preventDefault(); commit(sel, e.altKey) }
+  else if (e.key === 'Escape') { e.preventDefault(); closeCommand() }
+  else if (e.key === 'Tab') e.preventDefault() // focus stays in the field: it is the only control
+})
+overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) closeCommand() })
+
+// Back online: a tab that failed for lack of network tries again by itself.
+window.addEventListener('online', () => { if (tabsState.tabs.find((t) => t.id === tabsState.active)?.error) void gus.invoke('nav:reload') })
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && screen === 'settings' && !(document.activeElement instanceof HTMLInputElement)) { e.preventDefault(); void gus.invoke('screen:set', 'browse') }
+})
+
+// ───── screens ─────
+function applyScreen(ev: ScreenEvent): void {
+  const prev = screen
+  screen = ev.screen
+  if (screen === 'command') returnTo = prev === 'settings' ? 'settings' : 'browse'
+  body.dataset.screen = screen
+  overlay.hidden = screen !== 'command'
+  $('settings').hidden = screen !== 'settings'
+  $('layout-bar').hidden = screen !== 'layout'
+  renderBlocks()
+  if (screen === 'settings') void renderLibrary()
+  $('btn-settings').setAttribute('aria-pressed', String(screen === 'settings'))
+  if (screen === 'command') {
+    cmdInput.value = ev.prefill ?? ''
+    cmdInput.focus()
+    cmdInput.select()
+    void refresh()
+  }
+  reportRect()
+}
+
+// ───── settings ─────
+function getPath(path: string): unknown {
+  const [s, k] = path.split('.') as [string, string]
+  return (cfg!.config as unknown as Record<string, Record<string, unknown>>)[s]![k]
+}
+
+function renderSettings(): void {
+  if (!cfg) return
+  document.querySelectorAll<HTMLElement>('#settings [data-set]').forEach((el) => {
+    const v = getPath(el.dataset.set!)
+    if (el.hasAttribute('data-bool')) el.setAttribute('aria-checked', String(v))
+    else if (el instanceof HTMLInputElement) { if (document.activeElement !== el) el.value = String(v) }
+    else el.querySelectorAll<HTMLElement>('[data-v]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === String(v))))
+  })
+  document.querySelectorAll('[data-key]').forEach((k) => { k.textContent = key(k.getAttribute('data-key') as ActionName) })
+  $('keys').replaceChildren(...(Object.keys(ACTIONS) as ActionName[]).map((a) => {
+    const row = document.createElement('div')
+    row.className = 'row'
+    const lbl = Object.assign(document.createElement('div'), { className: 'lbl' })
+    lbl.append(Object.assign(document.createElement('b'), { textContent: ACTION_LABELS[a] }))
+    const kbd = Object.assign(document.createElement('kbd'), { textContent: key(a) })
+    const edit = Object.assign(document.createElement('button'), { className: 'ghost', textContent: 'Ändern' })
+    edit.addEventListener('click', () => void captureKey(a, kbd, edit))
+    const right = Object.assign(document.createElement('div'), { className: 'inline' })
+    right.append(kbd, edit)
+    row.append(lbl, right)
+    return row
+  }))
+  $('cfg-name').textContent = cfg.path.split(/[\\/]/).pop() ?? 'config.toml'
+  $('cfg-text').textContent = cfg.text
+  const list = $('issues')
+  list.hidden = cfg.issues.length === 0
+  list.replaceChildren(...cfg.issues.map((i) => {
+    const li = Object.assign(document.createElement('li'), { textContent: `${i.line ? `Zeile ${i.line}: ` : ''}${i.message}` })
+    li.dataset.level = i.level
+    return li
+  }))
+  $('hist-msg').textContent = 'Lokal gespeichert, wird nie synchronisiert'
+  void renderExtensions()
+  void renderPerms()
+  if (screen === 'settings') void renderLibrary()
+}
+
+$('settings').addEventListener('click', async (e) => {
+  const target = e.target as HTMLElement
+  const jump = target.closest<HTMLAnchorElement>('[data-jump]')
+  if (jump) { e.preventDefault(); document.getElementById(jump.getAttribute('href')!.slice(1))?.scrollIntoView({ block: 'start' }); return }
+  const group = target.closest<HTMLElement>('[data-set]')
+  if (!group || group instanceof HTMLInputElement) return
+  let value: string | number | boolean
+  if (group.hasAttribute('data-bool')) value = group.getAttribute('aria-checked') !== 'true'
+  else {
+    const b = target.closest<HTMLElement>('[data-v]')
+    if (!b) return
+    value = group.hasAttribute('data-num') ? Number(b.dataset.v) : b.dataset.v!
+  }
+  const [s, k] = group.dataset.set!.split('.') as [string, string]
+  await gus.invoke('config:set', s, k, value)
+})
+document.querySelectorAll<HTMLInputElement>('#settings input.field[data-set]').forEach((input) => {
+  input.addEventListener('change', async () => {
+    const [sec, k] = input.dataset.set!.split('.') as [string, string]
+    const r = await gus.invoke<{ ok: boolean; error?: string }>('config:set', sec, k, input.value.trim())
+    const msg = $(input.dataset.msg!)
+    msg.dataset.was ??= msg.textContent ?? ''
+    msg.textContent = r.ok ? 'Gespeichert' : r.error ?? 'Ungültig'
+    msg.classList.toggle('bad', !r.ok)
+    if (!r.ok) input.value = String(getPath(input.dataset.set!))
+  })
+})
+// Shortcut editor: main stops handling shortcuts while we listen, then we write the combination into [keys].
+async function captureKey(action: ActionName, kbd: HTMLElement, btn: HTMLElement): Promise<void> {
+  const old = kbd.textContent
+  kbd.textContent = 'Taste drücken …'
+  btn.textContent = 'Abbrechen'
+  await gus.invoke('keys:capture', true)
+  const done = await new Promise<string | null>((resolve) => {
+    const stop = () => { window.removeEventListener('keydown', onKey, true); btn.removeEventListener('click', cancel) }
+    const cancel = () => { stop(); resolve(null) }
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+      if (e.key === 'Escape') return cancel()
+      const accel = fromEvent(e)
+      if (accel) { stop(); resolve(accel) }
+    }
+    window.addEventListener('keydown', onKey, true)
+    btn.addEventListener('click', cancel)
+  })
+  await gus.invoke('keys:capture', false)
+  if (done) {
+    const clash = (Object.keys(ACTIONS) as ActionName[]).find((o) => o !== action && cfg!.config.keys[o].toLowerCase() === done.toLowerCase())
+    if (clash) kbd.textContent = `${label(done)} gehört zu „${ACTION_LABELS[clash]}“`
+    else {
+      const r = await gus.invoke<{ ok: boolean; error?: string }>('config:set', 'keys', action, done)
+      if (!r.ok) kbd.textContent = r.error ?? 'Ungültig'
+      return // the config event re-renders the list
+    }
+    setTimeout(() => { kbd.textContent = old }, 2500)
+  } else kbd.textContent = old
+  btn.textContent = 'Ändern'
+}
+$('css-open').addEventListener('click', () => void gus.invoke('custom:open'))
+$('profile-open').addEventListener('click', () => void gus.invoke('profile:open'))
+function renderSpaceSettings(): void {
+  const list = $('space-list')
+  if (list.contains(document.activeElement) && document.activeElement instanceof HTMLInputElement) return // do not rebuild under the cursor
+  list.replaceChildren(...tabsState.spaces.map((s) => {
+    const row = document.createElement('div')
+    row.className = 'row'
+    const input = Object.assign(document.createElement('input'), { className: 'field', value: s.name, maxLength: 24 })
+    input.setAttribute('aria-label', `Name von ${s.name}`)
+    input.spellcheck = false
+    input.addEventListener('change', () => void gus.invoke('space:rename', s.id, input.value))
+    const rm = Object.assign(document.createElement('button'), { className: 'ghost', textContent: 'Entfernen', disabled: tabsState.spaces.length < 2 })
+    rm.addEventListener('click', () => void gus.invoke('space:remove', s.id))
+    row.append(input, rm)
+    return row
+  }))
+}
+$('space-add').addEventListener('click', async () => {
+  const i = $<HTMLInputElement>('space-new')
+  if (!i.value.trim()) return
+  await gus.invoke('space:add', i.value)
+  i.value = ''
+})
+// ───── blocks: built-in and user-made widgets ─────
+const LIVE = ['clock', 'date', 'greeting', 'tabcount', 'blocked']
+let liveTimer: number | undefined
+function updateLive(): void {
+  const now = new Date()
+  const h = now.getHours()
+  document.querySelectorAll<HTMLElement>('.block[data-live]').forEach((el) => {
+    const t = el.dataset.live
+    const text = t === 'clock' ? now.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
+      : t === 'date' ? now.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })
+      : t === 'greeting' ? (h < 5 ? 'Gute Nacht' : h < 11 ? 'Guten Morgen' : h < 17 ? 'Guten Tag' : 'Guten Abend')
+      : t === 'tabcount' ? `${tabsState.tabs.length} ${tabsState.tabs.length === 1 ? 'Tab' : 'Tabs'} · ${tabsState.tabs.filter((x) => x.sleeping).length} schlafen`
+      : `${tabsState.blocked} blockiert`
+    el.querySelector('.block-label')!.textContent = text
+  })
+  clearTimeout(liveTimer)
+  if (document.querySelector('.block[data-live="clock"], .block[data-live="date"], .block[data-live="greeting"]')) liveTimer = window.setTimeout(updateLive, 60_000 - (now.getSeconds() * 1000 + now.getMilliseconds())) // once a minute, only while such a block is shown
+}
+let dragBlock: string | null = null
+function blockDrop(slotEl: HTMLElement, e: DragEvent): { index: number; el: HTMLElement | null; after: boolean } {
+  const vertical = slotEl.dataset.slot === 'sidebar'
+  const els = [...slotEl.querySelectorAll<HTMLElement>('.block')].filter((x) => x.dataset.block !== dragBlock)
+  for (const [i, el] of els.entries()) {
+    const r = el.getBoundingClientRect()
+    if (vertical ? e.clientY < r.top + r.height / 2 : e.clientX < r.left + r.width / 2) return { index: i, el, after: false }
+  }
+  return { index: els.length, el: els[els.length - 1] ?? null, after: true }
+}
+const clearBlockDrop = () => document.querySelectorAll('[data-drop], .blocks[data-over]').forEach((e) => { e.removeAttribute('data-drop'); e.removeAttribute('data-over') })
+document.querySelectorAll<HTMLElement>('.blocks[data-slot]').forEach((slotEl) => {
+  slotEl.addEventListener('dragover', (e) => {
+    if (!dragBlock || screen !== 'layout') return
+    e.preventDefault()
+    clearBlockDrop()
+    slotEl.dataset.over = ''
+    const d = blockDrop(slotEl, e)
+    d.el?.setAttribute('data-drop', d.after ? 'after' : 'before')
+  })
+  slotEl.addEventListener('drop', (e) => {
+    if (!dragBlock || screen !== 'layout') return
+    e.preventDefault()
+    const id = dragBlock
+    const d = blockDrop(slotEl, e)
+    clearBlockDrop()
+    void gus.invoke('block:place', id, slotEl.dataset.slot, d.index)
+  })
+})
+function renderBlocks(): void {
+  const list = [...(cfg?.blocks ?? [])].sort((a, b) => a.order - b.order)
+  const editing = screen === 'layout'
+  for (const slot of ['sidebar', 'topbar', 'start']) {
+    $(`blocks-${slot}`).replaceChildren(...list.filter((b) => b.enabled && !b.error && b.slot === slot && b.type !== 'style').map((b) => {
+      const button = b.type === 'link' || b.type === 'command'
+      const el = document.createElement(b.type === 'search' ? 'form' : button ? 'button' : 'span')
+      el.className = 'block'
+      el.dataset.block = b.id
+      if (LIVE.includes(b.type)) el.dataset.live = b.type
+      if (b.icon || b.type === 'search') el.append(svg(`i-${b.icon || 'search'}`))
+      if (b.type === 'search') {
+        const input = Object.assign(document.createElement('input'), { type: 'text', placeholder: b.label || 'Suchen', autocomplete: 'off', spellcheck: false, disabled: editing })
+        input.setAttribute('aria-label', b.name)
+        el.append(input)
+        el.addEventListener('submit', (e) => { e.preventDefault(); if (input.value.trim()) { void gus.invoke('nav:go', input.value, false); input.value = '' } })
+      } else el.append(Object.assign(document.createElement('span'), { className: 'block-label', textContent: b.label }))
+      el.title = b.label || b.name
+      if (editing) {
+        el.draggable = true
+        el.addEventListener('dragstart', (ev) => { const e = ev as DragEvent; dragBlock = b.id; e.dataTransfer!.setData('text/plain', b.id); e.dataTransfer!.effectAllowed = 'move'; el.classList.add('dragging') })
+        el.addEventListener('dragend', () => { dragBlock = null; el.classList.remove('dragging'); clearBlockDrop() })
+      } else if (b.type === 'link') el.addEventListener('click', () => void gus.invoke('nav:go', b.url, false))
+      else if (b.type === 'command') el.addEventListener('click', () => void gus.invoke('cmd:run', b.command))
+      return el
+    }))
+  }
+  updateLive()
+  const rows = $('block-list')
+  const focusedId = rows.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.id : undefined // keyboard users keep their place
+  const q = $<HTMLInputElement>('block-q').value.trim().toLowerCase()
+  const shown = list.filter((b) => !q || `${b.name} ${b.description} ${b.category}`.toLowerCase().includes(q))
+  $('block-count').textContent = `${list.filter((b) => b.enabled).length} von ${list.length} aktiv`
+  const cats = ['Knöpfe', 'Verknüpfungen', 'Info', 'Stil', ...new Set(shown.map((b) => b.category))].filter((c, i, a) => a.indexOf(c) === i)
+  const make = (b: BlockInfo) => {
+    const row = document.createElement('div')
+    row.className = 'row'
+    const lbl = Object.assign(document.createElement('div'), { className: 'lbl' })
+    const sub = b.error ? `Fehler: ${b.error}` : `${b.description || b.label}${b.builtin ? '' : ' · eigener Baustein'}`
+    const small = Object.assign(document.createElement('small'), { textContent: sub })
+    small.classList.toggle('bad', !!b.error)
+    lbl.append(Object.assign(document.createElement('b'), { textContent: b.name }), small)
+    const right = Object.assign(document.createElement('div'), { className: 'inline' })
+    if (!b.builtin) {
+      const edit = Object.assign(document.createElement('button'), { className: 'ghost', textContent: 'Bearbeiten' })
+      edit.addEventListener('click', () => void gus.invoke('block:open', b.id))
+      right.append(edit)
+    }
+    const sw = document.createElement('button')
+    sw.className = 'switch'
+    sw.setAttribute('role', 'switch')
+    sw.setAttribute('aria-checked', String(b.enabled))
+    sw.setAttribute('aria-label', b.name)
+    sw.dataset.id = b.id
+    sw.disabled = !!b.error
+    sw.addEventListener('click', () => void gus.invoke('block:toggle', b.id, !b.enabled))
+    right.append(sw)
+    row.append(lbl, right)
+    return row
+  }
+  rows.replaceChildren(...cats.flatMap((c) => {
+    const inCat = shown.filter((b) => b.category === c).sort((a, b) => a.name.localeCompare(b.name, 'de'))
+    return inCat.length ? [Object.assign(document.createElement('h4'), { className: 'grp', textContent: c }), ...inCat.map(make)] : []
+  }), ...(shown.length ? [] : [Object.assign(document.createElement('p'), { className: 'lib-empty', textContent: 'Nichts gefunden.' })]))
+  if (focusedId) rows.querySelector<HTMLElement>(`.switch[data-id="${focusedId}"]`)?.focus()
+}
+$('block-q').addEventListener('input', renderBlocks)
+$('layout-open').addEventListener('click', () => void gus.invoke('screen:set', 'layout'))
+$('layout-done').addEventListener('click', () => void gus.invoke('screen:set', 'browse'))
+$('layout-reset').addEventListener('click', () => void gus.invoke('layout:reset'))
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && screen === 'layout') { e.preventDefault(); void gus.invoke('screen:set', 'browse') } })
+$('block-add').addEventListener('click', async () => {
+  const i = $<HTMLInputElement>('block-new')
+  await gus.invoke('block:new', i.value)
+  i.value = ''
+})
+$('block-new').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('block-add').click() })
+
+// ───── library ─────
+let libKind: 'bookmark' | 'history' = 'bookmark'
+async function renderLibrary(): Promise<void> {
+  const q = $<HTMLInputElement>('lib-q').value
+  const rows = await gus.invoke<{ url: string; title: string }[]>('lib:list', libKind, q)
+  const list = $('lib-list')
+  if (!rows.length) { list.replaceChildren(Object.assign(document.createElement('p'), { className: 'lib-empty', textContent: q ? 'Nichts gefunden.' : libKind === 'bookmark' ? 'Noch keine Lesezeichen. Der Stern oben speichert die aktuelle Seite.' : 'Der Verlauf ist leer.' })); return }
+  list.replaceChildren(...rows.map((r) => {
+    const row = document.createElement('div')
+    row.className = 'lib-row'
+    const open = document.createElement('button')
+    open.className = 'lib-open'
+    open.append(Object.assign(document.createElement('b'), { textContent: r.title || displayUrl(r.url) }), Object.assign(document.createElement('small'), { textContent: displayUrl(r.url) }))
+    open.addEventListener('click', () => void gus.invoke('nav:go', r.url, true))
+    const rm = Object.assign(document.createElement('button'), { className: 'ghost', textContent: 'Entfernen' })
+    rm.setAttribute('aria-label', `${r.title || displayUrl(r.url)} entfernen`)
+    rm.addEventListener('click', async () => { await gus.invoke('lib:remove', libKind, r.url); void renderLibrary() })
+    row.append(open, rm)
+    return row
+  }))
+}
+$('lib-kind').addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>('[data-v]')
+  if (!b) return
+  libKind = b.dataset.v as typeof libKind
+  $('lib-kind').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)))
+  void renderLibrary()
+})
+$('lib-q').addEventListener('input', () => void renderLibrary())
+
+// ───── sync ─────
+function renderSync(s: SyncStatus): void {
+  $('sync-off').hidden = s.enabled
+  $('sync-on').hidden = !s.enabled
+  if (!s.enabled) return
+  $('sync-server').textContent = s.url.replace(/^https?:\/\//, '')
+  $('sync-last').textContent = s.busy ? 'Gleicht ab …' : s.lastSync ? `Zuletzt abgeglichen: ${new Date(s.lastSync).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}` : 'Noch nicht abgeglichen'
+  $('sync-error-row').hidden = !s.lastError
+  $('sync-error').textContent = s.lastError ?? ''
+  $('sync-blocked-row').hidden = s.blocked.length === 0
+  const names = { bookmark: 'Lesezeichen', space: 'Spaces', pin: 'Pins' }
+  $('sync-blocked').textContent = `${s.blocked.map((k) => names[k]).join(', ')}: Nichts wurde auf dem Server gelöscht.`
+  ;($('sync-now') as HTMLButtonElement).disabled = s.busy
+}
+let confirmTimer: number | undefined
+function twoStep(btn: HTMLElement, ask: string, run: () => void): void {
+  btn.addEventListener('click', () => {
+    if (btn.dataset.armed) { clearTimeout(confirmTimer); delete btn.dataset.armed; btn.textContent = btn.dataset.label!; run(); return }
+    btn.dataset.label = btn.textContent ?? ''
+    btn.dataset.armed = '1'
+    btn.textContent = ask
+    confirmTimer = window.setTimeout(() => { delete btn.dataset.armed; btn.textContent = btn.dataset.label! }, 4000)
+  })
+}
+$('sync-enable').addEventListener('click', async () => {
+  const msg = $('sync-msg')
+  const r = await gus.invoke<{ ok: boolean; error?: string }>('sync:enable', $<HTMLInputElement>('sync-url').value, $<HTMLInputElement>('sync-key').value || undefined)
+  msg.classList.toggle('bad', !r.ok)
+  msg.textContent = r.ok ? 'Verbunden' : r.error ?? 'Fehlgeschlagen'
+  if (r.ok) $<HTMLInputElement>('sync-key').value = ''
+})
+$('sync-now').addEventListener('click', () => void gus.invoke('sync:now'))
+const force = async (action: 'restore' | 'delete') => { for (const k of tabsSyncBlocked()) await gus.invoke('sync:force', k, action) }
+$('sync-restore').addEventListener('click', () => void force('restore'))
+$('sync-delete').addEventListener('click', () => void force('delete'))
+let lastSync: SyncStatus | null = null
+const tabsSyncBlocked = () => lastSync?.blocked ?? []
+$('sync-reveal').addEventListener('click', async () => {
+  const k = await gus.invoke<string | null>('sync:key')
+  $('sync-key-show').textContent = k ? `Schlüssel: ${k}` : 'Schlüssel nicht lesbar'
+  if (k) void navigator.clipboard.writeText(k).then(() => { $('sync-key-show').textContent = `Schlüssel (kopiert): ${k}` }).catch(() => {})
+})
+$('sync-disable').addEventListener('click', () => void gus.invoke('sync:disable'))
+twoStep($('sync-wipe'), 'Wirklich löschen?', () => void gus.invoke('sync:wipe'))
+
+async function renderPerms(): Promise<void> {
+  const list = await gus.invoke<{ origin: string; perm: string; label: string; decision: string }[]>('perm:list')
+  $('perm-list').replaceChildren(...list.map((p) => {
+    const row = document.createElement('div')
+    row.className = 'row'
+    const lbl = Object.assign(document.createElement('div'), { className: 'lbl' })
+    lbl.append(Object.assign(document.createElement('b'), { textContent: p.origin.replace(/^https?:\/\//, '') }), Object.assign(document.createElement('small'), { textContent: `${p.decision === 'allow' ? 'Erlaubt' : 'Blockiert'}: ${p.label}` }))
+    const rm = Object.assign(document.createElement('button'), { className: 'ghost', textContent: 'Zurücksetzen' })
+    rm.addEventListener('click', async () => { await gus.invoke('perm:forget', p.origin, p.perm); void renderPerms() })
+    row.append(lbl, rm)
+    return row
+  }))
+}
+async function renderExtensions(): Promise<void> {
+  const list = await gus.invoke<{ id: string; name: string; version: string }[]>('ext:list')
+  $('ext-list').replaceChildren(...list.map((e) => {
+    const row = document.createElement('div')
+    row.className = 'row ext-row'
+    const lbl = Object.assign(document.createElement('div'), { className: 'lbl' })
+    lbl.append(Object.assign(document.createElement('b'), { textContent: e.name }), Object.assign(document.createElement('small'), { textContent: `Version ${e.version}` }))
+    const rm = Object.assign(document.createElement('button'), { className: 'ghost', textContent: 'Entfernen' })
+    rm.addEventListener('click', async () => { await gus.invoke('ext:remove', e.id); void renderExtensions() })
+    row.append(lbl, rm)
+    return row
+  }))
+}
+$('ext-install').addEventListener('click', async () => {
+  const btn = $<HTMLButtonElement>('ext-install')
+  const msg = $('ext-msg')
+  btn.disabled = true
+  msg.classList.remove('bad')
+  msg.textContent = 'Lädt von Google herunter …'
+  const r = await gus.invoke<{ ok: boolean; error?: string }>('ext:install', $<HTMLInputElement>('ext-input').value)
+  btn.disabled = false
+  msg.textContent = r.ok ? 'Installiert' : r.error ?? 'Fehlgeschlagen'
+  msg.classList.toggle('bad', !r.ok)
+  if (r.ok) { $<HTMLInputElement>('ext-input').value = ''; void renderExtensions() }
+})
+$('cfg-open').addEventListener('click', () => void gus.invoke('config:open'))
+$('hist-clear').addEventListener('click', async () => { await gus.invoke('history:clear'); $('hist-msg').textContent = 'Verlauf gelöscht' })
+
+// ───── appearance from config ─────
+const RADIUS: Record<string, string> = { pill: '999px', round: '10px', square: '4px' }
+function applyAppearance(): void {
+  if (!cfg) return
+  const a = cfg.config.appearance
+  const theme = cfg.dark ? 'dark' : 'light' // main resolves "system"; matchMedia in this view did not follow Windows
+  const root = document.documentElement
+  root.dataset.theme = theme
+  root.dataset.accent = a.accent
+  body.dataset.layout = a.layout
+  body.dataset.platform = cfg.platform
+  root.style.setProperty('--radius-tab', RADIUS[a.tab_radius] ?? RADIUS.pill!)
+  newTabBtn.querySelector('kbd')!.textContent = key('new_tab')
+  $('start-key').textContent = key('focus_bar')
+  $('btn-sidebar').title = key('toggle_sidebar')
+  reportRect()
+}
+
+// ───── toast ─────
+const toastEl = $('toast')
+let toastTimer: number | undefined
+let toastId = ''
+let toastUndo = false
+function showToast(t: Toast): void {
+  toastId = t.id
+  toastEl.hidden = false
+  $('toast-text').textContent = t.done ? (t.ok ? `Geladen: ${t.text}` : t.text) : `Lädt: ${t.text}`
+  const bar = $('toast-bar')
+  bar.hidden = !!t.done || t.progress === undefined
+  $('toast-fill').style.setProperty('--p', String(t.progress ?? 0)) // CSSOM, allowed under the CSP
+  toastUndo = !!t.undo
+  $('toast-reveal').textContent = t.undo ? 'Rückgängig' : 'Im Ordner zeigen'
+  $('toast-reveal').hidden = !(t.done && (t.ok || t.undo))
+  clearTimeout(toastTimer)
+  if (t.done) toastTimer = window.setTimeout(() => { toastEl.hidden = true; void gus.invoke('toast:dismiss', t.id) }, t.undo ? 6000 : 10_000)
+}
+$('toast-reveal').addEventListener('click', () => {
+  if (toastUndo) { toastEl.hidden = true; void gus.invoke('tab:reopen') } else void gus.invoke('toast:reveal', toastId)
+})
+
+// ───── page rect: tells main where the page view goes ─────
+const stage = $('stage')
+let lastRect = ''
+function reportRect(): void {
+  const r = stage.getBoundingClientRect()
+  const s = `${r.x},${r.y},${r.width},${r.height}`
+  if (s === lastRect) return
+  lastRect = s
+  void gus.invoke('page:rect', { x: r.x, y: r.y, width: r.width, height: r.height })
+}
+new ResizeObserver(reportRect).observe(stage)
+new MutationObserver(reportRect).observe(body, { attributes: true, attributeFilter: ['data-layout', 'data-sidebar'] })
+
+// ───── wiring ─────
+gus.on('tabs', (s: TabsState) => { tabsState = s; renderSpaces(); renderPins(); renderTabs(); renderTopbar(); renderSpaceSettings(); updateLive() })
+gus.on('screen', applyScreen)
+gus.on('config', (c: ConfigState) => { cfg = c; applyAppearance(); renderSettings(); renderBlocks(); renderTabs(); renderTopbar() })
+gus.on('find', renderFind)
+gus.on('toast', showToast)
+gus.on('favicon', (host: string) => { favCache.delete(host); renderTabs(); renderPins() })
+gus.on('sidebar', toggleSidebar)
+gus.on('sync', (s: SyncStatus) => { lastSync = s; renderSync(s) })
+void gus.invoke<SyncStatus>('sync:status').then((s) => { lastSync = s; renderSync(s) })

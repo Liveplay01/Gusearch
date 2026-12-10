@@ -1,0 +1,7 @@
+name = "Verborgenes-zurück-Knopf"
+description = "Verborgene Elemente der Seite wieder zeigen"
+slot = "sidebar"
+type = "command"
+label = "Verborgenes zeigen"
+icon = "reload"
+command = "reset_hidden"

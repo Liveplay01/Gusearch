@@ -2,15 +2,18 @@
 import { parse, TomlError } from 'smol-toml'
 import { parseAccel } from './keys.ts'
 import { ACTIONS, type ActionName } from './actions.ts'
+import { validateSite, type SiteRule } from './sites.ts'
 
 export { ACTIONS, type ActionName }
 
 export type Config = {
-  appearance: { theme: 'light' | 'dark' | 'system'; accent: string; tab_radius: string; layout: 'left' | 'right' | 'compact' }
+  appearance: { theme: 'light' | 'dark' | 'system'; accent: string; tab_radius: string; layout: 'left' | 'right' | 'compact'; theme_css: string }
   search: { engine: string }
   tabs: { sleep_after_minutes: number; restore_session: boolean }
-  privacy: { https_upgrade: boolean }
+  privacy: { https_upgrade: boolean; blocker: boolean }
+  sync: { interval_minutes: number }
   keys: Record<ActionName, string>
+  sites: SiteRule[]
 }
 
 type Rule =
@@ -18,20 +21,23 @@ type Rule =
   | { t: 'bool'; def: boolean }
   | { t: 'int'; min: number; max: number; def: number }
   | { t: 'engine'; def: string }
+  | { t: 'name'; def: string }
 
 const SCHEMA: Record<string, Record<string, Rule>> = {
   appearance: {
     theme: { t: 'enum', values: ['light', 'dark', 'system'], def: 'system' },
     accent: { t: 'enum', values: ['orange', 'blue', 'green', 'violet', 'rose'], def: 'orange' },
-    tab_radius: { t: 'enum', values: ['pill', 'round', 'square'], def: 'pill' },
+    tab_radius: { t: 'enum', values: ['pill', 'round', 'square'], def: 'round' },
     layout: { t: 'enum', values: ['left', 'right', 'compact'], def: 'left' },
+    theme_css: { t: 'name', def: '' },
   },
   search: { engine: { t: 'engine', def: 'https://duckduckgo.com/?q=%s' } },
   tabs: {
     sleep_after_minutes: { t: 'int', min: 0, max: 1440, def: 20 },
     restore_session: { t: 'bool', def: true },
   },
-  privacy: { https_upgrade: { t: 'bool', def: true } },
+  privacy: { https_upgrade: { t: 'bool', def: true }, blocker: { t: 'bool', def: true } },
+  sync: { interval_minutes: { t: 'int', min: 0, max: 1440, def: 15 } },
 }
 
 export function hasKey(section: string, key: string): boolean {
@@ -41,11 +47,12 @@ export function hasKey(section: string, key: string): boolean {
 export type Issue = { level: 'error' | 'warning'; message: string; line?: number }
 
 export function defaults(): Config {
-  const c: Record<string, Record<string, unknown>> = {}
+  const c: Record<string, unknown> = {}
   for (const [sec, keys] of Object.entries(SCHEMA)) {
     c[sec] = Object.fromEntries(Object.entries(keys).map(([k, r]) => [k, r.def]))
   }
   c.keys = { ...ACTIONS }
+  c.sites = []
   return c as unknown as Config
 }
 
@@ -54,6 +61,7 @@ function check(rule: Rule, v: unknown): string | null {
     case 'enum': return typeof v === 'string' && rule.values.includes(v) ? null : `erlaubt: ${rule.values.join(', ')}`
     case 'bool': return typeof v === 'boolean' ? null : 'erwartet true oder false'
     case 'int': return Number.isInteger(v) && (v as number) >= rule.min && (v as number) <= rule.max ? null : `erwartet eine ganze Zahl von ${rule.min} bis ${rule.max}`
+    case 'name': return typeof v === 'string' && /^[\w-]{0,40}$/.test(v) ? null : 'erwartet einen Dateinamen ohne Endung (Buchstaben, Ziffern, - und _)'
     case 'engine': return typeof v === 'string' && v.startsWith('https://') && v.includes('%s') ? null : 'erwartet eine https-Adresse mit %s'
   }
 }
@@ -85,6 +93,15 @@ export function loadConfig(text: string): Loaded {
     return { config, issues: [{ level: 'error', message: e instanceof Error ? e.message.split('\n')[0]! : 'Syntaxfehler', line }], syntaxError: true }
   }
   for (const [sec, body] of Object.entries(raw)) {
+    if (sec === 'sites') {
+      if (!Array.isArray(body)) { issues.push({ level: 'error', message: '[[sites]] muss eine Liste von Einträgen sein' }); continue }
+      body.forEach((item, i) => {
+        const r = validateSite(item)
+        if (r.rule) config.sites.push(r.rule)
+        else issues.push({ level: 'error', message: `sites #${i + 1}: ${r.error}` })
+      })
+      continue
+    }
     const rules = sec === 'keys' ? null : SCHEMA[sec]
     if (!rules && sec !== 'keys') {
       issues.push({ level: 'warning', message: `Unbekannter Abschnitt [${sec}]` })

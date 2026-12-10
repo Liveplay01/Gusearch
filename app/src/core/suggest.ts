@@ -1,5 +1,6 @@
 // Command-bar rows: what Enter would do first, then open tabs, bookmarks, history. Pure.
 import { resolveInput } from './address.ts'
+import { findCommands } from './commands.ts'
 import type { Bookmarks, History } from './history.ts'
 import type { Suggestion, TabInfo } from '../shared/types.ts'
 
@@ -8,6 +9,7 @@ export function suggest(
   src: { tabs: TabInfo[]; history: History; bookmarks: Bookmarks; engine: string; httpsUpgrade: boolean; now: number },
 ): Suggestion[] {
   const q = query.trim()
+  if (q.startsWith('>')) return findCommands(q.slice(1)).map((c) => ({ kind: 'command' as const, title: c.label, url: c.id }))
   const rows: Suggestion[] = []
   const seen = new Set<string>()
   const push = (s: Suggestion) => {

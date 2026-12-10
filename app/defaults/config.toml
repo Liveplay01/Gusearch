@@ -6,8 +6,9 @@
 [appearance]
 theme = "system"        # light | dark | system
 accent = "orange"       # orange | blue | green | violet | rose
-tab_radius = "pill"     # pill | round | square
+tab_radius = "round"     # pill | round | square
 layout = "left"         # left | right | compact
+theme_css = ""          # Name einer Datei in themes/, ohne .css (leer = keine)
 
 [search]
 engine = "https://duckduckgo.com/?q=%s"   # %s wird durch die Eingabe ersetzt
@@ -18,6 +19,16 @@ restore_session = true
 
 [privacy]
 https_upgrade = true       # http:// aus der Adressleiste wird https://
+blocker = true             # Werbung und Tracker blockieren
+
+[sync]
+interval_minutes = 15     # 0 = nur von Hand und nach Änderungen
 
 [keys]
 # Beispiel: new_tab = "Ctrl+T". Aktionen siehe Einstellungen > Tastenkürzel.
+
+# Regeln pro Website. match gilt für die Domain und alle Subdomains.
+# [[sites]]
+# match = "example.com"
+# zoom_percent = 125
+# css = "body { max-width: 70ch; margin: auto; }"

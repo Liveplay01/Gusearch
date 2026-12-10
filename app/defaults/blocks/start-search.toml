@@ -1,0 +1,5 @@
+name = "Start: Suchfeld"
+description = "Eingabefeld direkt auf der Startseite"
+slot = "start"
+type = "search"
+label = "Suchen"

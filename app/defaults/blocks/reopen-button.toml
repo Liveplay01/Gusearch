@@ -1,0 +1,7 @@
+name = "Wiederherstellen-Knopf"
+description = "Zuletzt geschlossenen Tab zurückholen"
+slot = "sidebar"
+type = "command"
+label = "Tab wiederherstellen"
+icon = "reload"
+command = "reopen_tab"

@@ -1,0 +1,4 @@
+name = "Blocker-Zähler"
+description = "Wie viel der Blocker auf dieser Seite abgehalten hat"
+slot = "sidebar"
+type = "blocked"

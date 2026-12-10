@@ -1,0 +1,7 @@
+name = "Leise Fußzeile"
+description = "Blendet die Statuszeile in der Seitenleiste aus"
+slot = "sidebar"
+type = "style"
+css = """
+.stat { display: none; }
+"""

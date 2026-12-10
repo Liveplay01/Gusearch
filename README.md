@@ -29,6 +29,13 @@ Stand: 2026-12-10. Status: **Recherche und Plan, noch kein Produktcode.**
 | [docs/05-roadmap.md](docs/05-roadmap.md) | Phasen von Spike bis 1.0 |
 | [docs/06-offene-fragen.md](docs/06-offene-fragen.md) | Entscheidungen, die nur du treffen kannst |
 | [docs/07-phase0-ergebnisse.md](docs/07-phase0-ergebnisse.md) | Phase 0 Zwischenstand: Spikes, Speichermessung, Bitwarden, Funde |
+| [docs/08-phase1-ergebnisse.md](docs/08-phase1-ergebnisse.md) | Phase 1: Kern gebaut (`app/`), Tests, Lücken |
+| [docs/09-phase2-3-ergebnisse.md](docs/09-phase2-3-ergebnisse.md) | Phase 2 und 3: Erweiterungen, Blocker, Spaces, Pins, Anpassung. Was fehlt |
+| [docs/10-anpassen.md](docs/10-anpassen.md) | Handbuch: alles ändern |
+| [docs/11-sync.md](docs/11-sync.md) | Sync-Client, Verschlüsselung, Schnittstelle für einen eigenen Server |
+| [docs/12-erweiterungen.md](docs/12-erweiterungen.md) | Erweiterungen: was getestet ist |
+| [docs/13-weitere-systeme.md](docs/13-weitere-systeme.md) | macOS und Linux: vorbereitet, ungetestet |
+| [docs/14-bausteine.md](docs/14-bausteine.md) | Eigene UI-Bausteine als Textdateien, Bibliothek in den Einstellungen |
 | [docs/quellen.md](docs/quellen.md) | Quellenliste und Lücken der Recherche |
 
 ## Wie verlässlich ist das hier?

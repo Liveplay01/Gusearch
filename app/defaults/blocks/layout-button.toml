@@ -1,0 +1,7 @@
+name = "Layout-Knopf"
+description = "Layout-Modus starten"
+slot = "sidebar"
+type = "command"
+label = "Layout anpassen"
+icon = "panel"
+command = "edit_layout"

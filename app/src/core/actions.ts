@@ -16,6 +16,11 @@ export const ACTIONS = {
   settings: 'Ctrl+,',
   toggle_sidebar: 'Ctrl+B',
   reopen_tab: 'Ctrl+Shift+T',
+  private_tab: 'Ctrl+Shift+N',
+  pin_tab: 'Ctrl+Shift+P',
+  next_space: 'Ctrl+Alt+ArrowRight',
+  prev_space: 'Ctrl+Alt+ArrowLeft',
+  print: 'Ctrl+P',
 } as const
 export type ActionName = keyof typeof ACTIONS
 
@@ -24,5 +29,6 @@ export const ACTION_LABELS: Record<ActionName, string> = {
   prev_tab: 'Vorheriger Tab', reload: 'Neu laden', back: 'Zurück', forward: 'Vor', find: 'Auf der Seite suchen',
   zoom_in: 'Vergrößern', zoom_out: 'Verkleinern', zoom_reset: 'Zoom zurücksetzen', bookmark: 'Lesezeichen setzen',
   settings: 'Einstellungen', toggle_sidebar: 'Seitenleiste ein/aus', reopen_tab: 'Geschlossenen Tab wiederherstellen',
+  private_tab: 'Privater Tab', pin_tab: 'Tab anpinnen oder lösen', print: 'Seite drucken', next_space: 'Nächster Space', prev_space: 'Vorheriger Space',
 }
 

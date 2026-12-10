@@ -1,0 +1,7 @@
+name = "Verlauf-löschen-Knopf"
+description = "Verlauf mit einem Klick leeren"
+slot = "sidebar"
+type = "command"
+label = "Verlauf löschen"
+icon = "moon"
+command = "clear_history"

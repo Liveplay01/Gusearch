@@ -1,0 +1,7 @@
+name = "Ohne Bewegung"
+description = "Schaltet alle Animationen der Oberfläche ab"
+slot = "sidebar"
+type = "style"
+css = """
+*, *::before, *::after { animation: none !important; transition: none !important; }
+"""

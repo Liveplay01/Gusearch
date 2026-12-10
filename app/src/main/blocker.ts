@@ -1,0 +1,59 @@
+// Ad and tracker blocking inside the network layer (Ghostery engine). Lists ship with the app; nothing is fetched at runtime.
+import { ElectronBlocker } from '@ghostery/adblocker-electron'
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { Session } from 'electron'
+
+export class Blocker {
+  private engine: ElectronBlocker | null = null
+  private counts = new Map<number, number>()
+  private on = false
+  private sessions: Session[]
+  private onCount: () => void
+
+  constructor(sessions: Session[], onCount: () => void) {
+    this.sessions = sessions
+    this.onCount = onCount
+  }
+
+  // Parsing EasyList costs seconds, so the parsed engine is cached next to the profile and reused while the lists are unchanged.
+  load(listDir: string, cacheFile: string): { rules: number; fromCache: boolean } | null {
+    if (!existsSync(listDir)) return null
+    const files = readdirSync(listDir).filter((f) => f.endsWith('.txt')).sort()
+    if (!files.length) return null
+    const key = files.map((f) => `${f}:${statSync(join(listDir, f)).size}`).join('|')
+    const keyFile = cacheFile + '.key'
+    let fromCache = false
+    try {
+      if (existsSync(cacheFile) && readFileSync(keyFile, 'utf8') === key) {
+        this.engine = ElectronBlocker.deserialize(readFileSync(cacheFile))
+        fromCache = true
+      }
+    } catch { /* stale or corrupt cache: rebuild below */ }
+    if (!this.engine) {
+      this.engine = ElectronBlocker.parse(files.map((f) => readFileSync(join(listDir, f), 'utf8')).join('\n'))
+      writeFileSync(cacheFile, this.engine.serialize())
+      writeFileSync(keyFile, key)
+    }
+    this.engine.on('request-blocked', (r) => {
+      this.counts.set(r.tabId, (this.counts.get(r.tabId) ?? 0) + 1)
+      this.onCount()
+    })
+    if (this.on) for (const s of this.sessions) this.engine.enableBlockingInSession(s)
+    return { rules: this.engine.getFilters().networkFilters.length, fromCache }
+  }
+
+  setEnabled(on: boolean): void {
+    if (on === this.on) return
+    this.on = on
+    if (!this.engine) return
+    for (const s of this.sessions) {
+      if (on) this.engine.enableBlockingInSession(s)
+      else this.engine.disableBlockingInSession(s)
+    }
+  }
+
+  get ready(): boolean { return this.engine !== null }
+  blocked(wcId: number): number { return this.counts.get(wcId) ?? 0 }
+  reset(wcId: number): void { this.counts.delete(wcId) }
+}

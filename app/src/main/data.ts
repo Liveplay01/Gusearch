@@ -8,7 +8,10 @@ export class Data {
   readonly bookmarks = new Bookmarks()
   private timers = new Map<string, NodeJS.Timeout>()
 
-  constructor(readonly dir: string) {
+  readonly dir: string
+
+  constructor(dir: string) {
+    this.dir = dir
     mkdirSync(dir, { recursive: true })
     this.load()
   }

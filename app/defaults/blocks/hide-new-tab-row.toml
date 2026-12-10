@@ -1,0 +1,7 @@
+name = "Ohne Neuer-Tab-Zeile"
+description = "Blendet die Zeile „Neuer Tab“ unter den Tabs aus (Strg T bleibt)"
+slot = "sidebar"
+type = "style"
+css = """
+.new-tab { display: none; }
+"""

@@ -1,0 +1,7 @@
+name = "Ohne Schatten"
+description = "Flache Oberfläche: Auswahl nur durch Hintergrund"
+slot = "sidebar"
+type = "style"
+css = """
+:root { --shadow-sm: none; --shadow-float: 0 0 0 1px var(--line); }
+"""

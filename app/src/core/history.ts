@@ -29,6 +29,10 @@ export class History {
     this.map.clear()
   }
 
+  remove(url: string): void {
+    this.map.delete(url)
+  }
+
   // Every query word must appear in title or url. Score: visit count, recency, prefix hits.
   search(query: string, limit: number, now: number): Visit[] {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean)
@@ -60,6 +64,10 @@ export class Bookmarks {
 
   all(): Bookmark[] {
     return this.list
+  }
+
+  remove(url: string): void {
+    this.list = this.list.filter((b) => b.u !== url)
   }
 
   has(url: string): boolean {

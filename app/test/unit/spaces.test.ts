@@ -1,0 +1,48 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { emptyWorkspace, addSpace, renameSpace, removeSpace, addPin, removePin, neighbourSpace, parseWorkspace } from '../../src/core/spaces.ts'
+
+test('add and rename spaces, names are trimmed and limited, empty names are refused', () => {
+  const w0 = emptyWorkspace()
+  assert.equal(addSpace(w0, '   '), null)
+  const a = addSpace(w0, '  Code   Projekte ')!
+  assert.equal(a.w.spaces[1]!.name, 'Code Projekte')
+  assert.equal(a.id, 's2')
+  assert.equal(renameSpace(a.w, 's2', 'x'.repeat(40)).spaces[1]!.name.length, 24)
+  assert.deepEqual(renameSpace(a.w, 's2', '  '), a.w)
+})
+
+test('removing a space moves its pins to the first one; the last space stays', () => {
+  let w = addSpace(emptyWorkspace(), 'Code')!.w
+  w = addPin(w, 's2', 'https://github.com/', 'GitHub')!.w
+  const r = removeSpace(w, 's2')!
+  assert.equal(r.moveTo, 's1')
+  assert.equal(r.w.pins[0]!.spaceId, 's1')
+  assert.equal(removeSpace(r.w, 's1'), null)
+})
+
+test('pins: http(s) only, no duplicates per space, ids stay unique after removal', () => {
+  const w0 = emptyWorkspace()
+  assert.equal(addPin(w0, 's1', 'about:blank', ''), null)
+  assert.equal(addPin(w0, 's9', 'https://a.example/', ''), null)
+  const a = addPin(w0, 's1', 'https://a.example/', 'A')!
+  assert.equal(addPin(a.w, 's1', 'https://a.example/', 'A')!.w.pins.length, 1)
+  const b = addPin(a.w, 's1', 'https://b.example/', 'B')!
+  const c = addPin(removePin(b.w, a.pin.id), 's1', 'https://c.example/', 'C')!
+  assert.equal(new Set(c.w.pins.map((p) => p.id)).size, c.w.pins.length)
+})
+
+test('space cycling wraps', () => {
+  const w = addSpace(emptyWorkspace(), 'B')!.w
+  assert.equal(neighbourSpace(w, 's1', 1), 's2')
+  assert.equal(neighbourSpace(w, 's2', 1), 's1')
+  assert.equal(neighbourSpace(w, 's1', -1), 's2')
+})
+
+test('parseWorkspace survives garbage and drops pins of unknown spaces', () => {
+  assert.deepEqual(parseWorkspace(null), emptyWorkspace())
+  assert.deepEqual(parseWorkspace({ spaces: 'x' }), emptyWorkspace())
+  const w = parseWorkspace({ spaces: [{ id: 'a', name: 'A' }, { id: 5 }], pins: [{ id: 'p1', spaceId: 'a', url: 'https://x/', title: 't' }, { id: 'p2', spaceId: 'zz', url: 'https://y/' }, { id: 'p3', spaceId: 'a', url: 'javascript:1' }] })
+  assert.equal(w.spaces.length, 1)
+  assert.deepEqual(w.pins.map((p) => p.id), ['p1'])
+})

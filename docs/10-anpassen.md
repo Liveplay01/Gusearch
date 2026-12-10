@@ -1,0 +1,58 @@
+# Alles ändern – Handbuch
+
+Gusearch hat vier Ebenen. Jede wirkt beim Speichern sofort, ohne Neustart. Der Profilordner liegt unter `%APPDATA%\Gusearch` (Einstellungen > Anpassen > „Öffnen").
+
+## 1. Einstellungen-Oberfläche
+
+Schreibt nur in `config.toml`. Kommentare in der Datei bleiben stehen, weil nur die eine Zeile ersetzt wird.
+
+## 2. `config.toml`
+
+Die einzige Quelle der Wahrheit. Fehlt ein Wert, gilt der Standard. Ein falscher Wert fällt nur für diesen Schlüssel auf den Standard zurück und wird mit Zeilennummer angezeigt. Ein Syntaxfehler lässt die letzte funktionierende Konfiguration aktiv.
+
+```toml
+[appearance]
+theme = "system"      # light | dark | system
+accent = "orange"     # orange | blue | green | violet | rose
+tab_radius = "round"  # pill | round | square
+layout = "left"       # left | right | compact
+theme_css = ""        # Datei in themes/ ohne .css
+
+[tabs]
+sleep_after_minutes = 20
+restore_session = true
+
+[privacy]
+https_upgrade = true
+blocker = true
+
+[keys]
+new_tab = "Ctrl+Alt+N"   # alle Aktionen: Einstellungen > Tastenkürzel
+
+[[sites]]
+match = "example.com"    # Domain und Subdomains
+zoom_percent = 125
+css = "body { max-width: 70ch; margin: auto; }"
+```
+
+## 3. `custom.css` und Themes
+
+`custom.css` (Einstellungen > Anpassen > „Bearbeiten") wird über die Oberfläche gelegt. Ein Theme ist eine Datei `themes/<name>.css`; sie wird vor `custom.css` geladen. Die Regeln der Oberfläche liegen in einer CSS-Ebene (`@layer base`): deine Regeln gewinnen bei gleicher Spezifität, ohne `!important`.
+
+Alle Farben, Abstände, Radien und Zeiten sind Variablen in `:root`. Zum Beispiel:
+
+```css
+:root {
+  --accent: #2F6FE4;
+  --radius-md: 8px;
+  --dur-fast: 0ms;          /* keine Animationen */
+}
+[data-theme='dark'] { --chrome: #000; }
+.side-top { display: none; }
+```
+
+Stabile Anker, auf die du dich verlassen kannst: `[data-hook="sidebar"]`, `[data-hook="topbar"]`, `[data-hook="window"]`, `[data-screen="browse|command|settings"]`, `[data-layout="left|right|compact"]`, `[data-theme]`, `[data-accent]`, `.tab[data-state="sleeping|audio|private"]`. Andere Klassennamen können sich ändern.
+
+## 4. Nicht erreichbar (noch)
+
+Skripte pro Seite, eigene Befehle und eine Mod-API gibt es noch nicht (Phase 3, offen).

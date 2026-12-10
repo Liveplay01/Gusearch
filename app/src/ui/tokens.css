@@ -1,5 +1,7 @@
 /* Gusearch shell tokens. Values taken from gustaff.dev main.css (see docs/03-designsprache.md).
    Every colour is a light/dark pair; nothing else in the UI hard-codes a colour. */
+/* Everything lives in one layer so custom.css and themes win at equal specificity, whatever the load order. */
+@layer base {
 @font-face {
   font-family: 'Inter';
   src: url('fonts/inter-latin.woff2') format('woff2');
@@ -83,3 +85,4 @@
 [data-theme='dark'][data-accent='green']  { --accent-text: #6AD39C; --accent-pale: #11261B; }
 [data-theme='dark'][data-accent='violet'] { --accent-text: #B79BF2; --accent-pale: #221A38; }
 [data-theme='dark'][data-accent='rose']   { --accent-text: #F39AB9; --accent-pale: #3A1621; }
+}

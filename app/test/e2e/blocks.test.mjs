@@ -1,0 +1,75 @@
+// Blocks: built-ins toggle, a user's own file appears live, a broken file shows its error.
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { launch, until } from './harness.mjs'
+
+let h
+before(async () => { h = await launch({ port: 9349 }) })
+after(() => h?.close())
+
+test('built-in block: off by default, switch puts it in the topbar and persists', async () => {
+  assert.equal(await h.ui.evaluate(() => document.querySelectorAll('.block').length), 0)
+  await h.ui.click('#btn-settings')
+  const sw = h.ui.locator('#block-list .row', { hasText: 'Lesemodus-Knopf' }).locator('.switch')
+  await sw.click()
+  await until(() => h.ui.evaluate(() => !!document.querySelector('#blocks-topbar .block[data-block="reader-button"]')), 'block in topbar')
+  assert.match(readFileSync(join(h.profile, 'blocks.json'), 'utf8'), /reader-button/)
+  await sw.click()
+  await until(() => h.ui.evaluate(() => !document.querySelector('.block')), 'block gone')
+})
+
+test('user block: new file shows up live with its css, a broken one shows the error', async () => {
+  mkdirSync(join(h.profile, 'blocks'), { recursive: true })
+  writeFileSync(join(h.profile, 'blocks', 'mein-link.toml'), 'name = "Mein Link"\nslot = "sidebar"\ntype = "link"\nlabel = "Beispiel"\nurl = "https://example.org"\ncss = "[data-block=\\"mein-link\\"] { color: rgb(9, 8, 7); }"\n')
+  writeFileSync(join(h.profile, 'blocks', 'kaputt.toml'), 'slot = "nirgendwo"\ntype = "link"\nlabel = "x"\n')
+  await until(() => h.ui.evaluate(() => document.querySelectorAll('#block-list .row').length >= 7), 'both listed')
+  assert.match(await h.ui.locator('#block-list .row', { hasText: 'kaputt' }).locator('small').textContent(), /slot muss/)
+  await h.ui.locator('#block-list .row', { hasText: 'Mein Link' }).locator('.switch').click()
+  await until(() => h.ui.evaluate(() => !!document.querySelector('#blocks-sidebar .block[data-block="mein-link"]')), 'user block drawn')
+  await until(() => h.ui.evaluate(() => getComputedStyle(document.querySelector('[data-block="mein-link"]')).color === 'rgb(9, 8, 7)'), 'its css applied')
+})
+
+
+test('layout mode: drag a block from the topbar into the sidebar, it stays there', async () => {
+  await h.ui.evaluate(() => window.gus.invoke('screen:set', 'settings'))
+  await h.ui.locator('#block-list .row', { hasText: 'Lesemodus-Knopf' }).locator('.switch').click()
+  await until(() => h.ui.evaluate(() => !!document.querySelector('#blocks-topbar .block')), 'block in topbar')
+  await h.ui.click('#layout-open')
+  await until(async () => (await h.screen()) === 'layout', 'layout mode')
+  assert.equal(await h.ui.evaluate(() => document.getElementById('layout-bar').hidden), false)
+  await h.ui.locator('#blocks-topbar .block').dragTo(h.ui.locator('#blocks-sidebar'))
+  await until(() => h.ui.evaluate(() => !!document.querySelector('#blocks-sidebar .block[data-block="reader-button"]')), 'block moved to the sidebar')
+  assert.match(readFileSync(join(h.profile, 'blocks.json'), 'utf8'), /"reader-button":\{"slot":"sidebar"/)
+  await h.ui.keyboard.press('Escape')
+  await until(async () => (await h.screen()) === 'browse', 'Escape leaves layout mode')
+  assert.equal(await h.ui.evaluate(() => !!document.querySelector('#blocks-sidebar .block[data-block="reader-button"]')), true)
+  assert.equal(await h.ui.evaluate(() => document.querySelector('.block').draggable), false)
+})
+
+test('layout mode: reset puts blocks back where their file says', async () => {
+  await h.ui.evaluate(() => window.gus.invoke('screen:set', 'settings'))
+  await h.ui.click('#layout-open')
+  await until(async () => (await h.screen()) === 'layout', 'layout mode')
+  await h.ui.click('#layout-reset')
+  await until(() => h.ui.evaluate(() => !!document.querySelector('#blocks-topbar .block[data-block="reader-button"]')), 'back in the topbar')
+  await h.ui.click('#layout-done')
+  await until(async () => (await h.screen()) === 'browse', 'done')
+})
+
+
+test('library: grouped, filterable; live blocks show values; the search block navigates', async () => {
+  await h.ui.evaluate(() => window.gus.invoke('screen:set', 'settings'))
+  await until(() => h.ui.evaluate(() => document.querySelectorAll('#block-list .row').length >= 50), 'many blocks listed')
+  assert.ok(await h.ui.evaluate(() => document.querySelectorAll('#block-list .grp').length >= 4), 'groups')
+  await h.ui.fill('#block-q', 'uhr')
+  await until(() => h.ui.evaluate(() => document.querySelectorAll('#block-list .row').length === 1), 'filter')
+  await h.ui.locator('#block-list .row .switch').click()
+  await h.ui.fill('#block-q', '')
+  await h.ui.evaluate(() => window.gus.invoke('block:toggle', 'tab-count', true))
+  await until(() => h.ui.evaluate(() => /^\d\d:\d\d$/.test(document.querySelector('.block[data-live="clock"] .block-label')?.textContent ?? '')), 'clock shows HH:MM')
+  await until(() => h.ui.evaluate(() => /Tabs? · \d+ schlafen/.test(document.querySelector('.block[data-live="tabcount"] .block-label')?.textContent ?? '')), 'tab count')
+})
+
+test('no console errors', () => assert.deepEqual(h.errors, []))

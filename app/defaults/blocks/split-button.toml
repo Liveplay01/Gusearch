@@ -1,0 +1,7 @@
+name = "Geteilte-Ansicht-Knopf"
+description = "Zwei Tabs nebeneinander, oben in der Leiste"
+slot = "topbar"
+type = "command"
+label = "Geteilte Ansicht"
+icon = "split"
+command = "split"

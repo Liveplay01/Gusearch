@@ -36,3 +36,12 @@ export function label(text: string): string {
   const key = a.key.length === 1 ? a.key.toUpperCase() : a.key.charAt(0).toUpperCase() + a.key.slice(1)
   return [a.ctrl && 'Strg', a.shift && 'Umschalt', a.alt && 'Alt', key].filter(Boolean).join(' ')
 }
+
+// Builds an accelerator string from a key event, for the shortcut editor. Returns null while only modifiers are held.
+export function fromEvent(e: { key: string; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey: boolean }): string | null {
+  if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key) || e.metaKey) return null
+  const key = e.key === ' ' ? 'Space' : e.key.length === 1 ? e.key.toUpperCase() : e.key
+  const special = /^(F\d{1,2}|Escape|Delete|Enter|Tab)$/.test(key)
+  if (!e.ctrlKey && !e.altKey && !special) return null // a bare letter would steal typing
+  return [e.ctrlKey && 'Ctrl', e.shiftKey && 'Shift', e.altKey && 'Alt', key].filter(Boolean).join('+')
+}

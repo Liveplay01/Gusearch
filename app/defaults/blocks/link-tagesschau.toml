@@ -1,0 +1,7 @@
+name = "Start: Tagesschau"
+description = "Nachrichten"
+slot = "start"
+type = "link"
+label = "Tagesschau"
+icon = "go"
+url = "https://www.tagesschau.de"

@@ -1,0 +1,64 @@
+// Spaces and pins as plain data. Pure; persistence is main's job. Shaped for sync later: flat records with ids.
+export type Space = { id: string; name: string }
+export type Pin = { id: string; spaceId: string; url: string; title: string }
+export type Workspace = { spaces: Space[]; pins: Pin[] }
+
+export const MAX_NAME = 24
+
+export function emptyWorkspace(): Workspace {
+  return { spaces: [{ id: 's1', name: 'Alltag' }], pins: [] }
+}
+
+const cleanName = (n: string) => n.trim().replace(/\s+/g, ' ').slice(0, MAX_NAME)
+const nextId = (prefix: string, ids: string[]) => prefix + (Math.max(0, ...ids.map((i) => Number(i.slice(prefix.length)) || 0)) + 1)
+
+export function addSpace(w: Workspace, name: string): { w: Workspace; id: string } | null {
+  const n = cleanName(name)
+  if (!n) return null
+  const id = nextId('s', w.spaces.map((s) => s.id))
+  return { w: { ...w, spaces: [...w.spaces, { id, name: n }] }, id }
+}
+
+export function renameSpace(w: Workspace, id: string, name: string): Workspace {
+  const n = cleanName(name)
+  if (!n) return w
+  return { ...w, spaces: w.spaces.map((s) => (s.id === id ? { ...s, name: n } : s)) }
+}
+
+// The last space cannot be removed. Its pins move to the first remaining space.
+export function removeSpace(w: Workspace, id: string): { w: Workspace; moveTo: string } | null {
+  if (w.spaces.length < 2 || !w.spaces.some((s) => s.id === id)) return null
+  const spaces = w.spaces.filter((s) => s.id !== id)
+  const moveTo = spaces[0]!.id
+  return { w: { spaces, pins: w.pins.map((p) => (p.spaceId === id ? { ...p, spaceId: moveTo } : p)) }, moveTo }
+}
+
+export function addPin(w: Workspace, spaceId: string, url: string, title: string): { w: Workspace; pin: Pin } | null {
+  if (!/^https?:/.test(url) || !w.spaces.some((s) => s.id === spaceId)) return null
+  const existing = w.pins.find((p) => p.spaceId === spaceId && p.url === url)
+  if (existing) return { w, pin: existing }
+  const pin = { id: nextId('p', w.pins.map((p) => p.id)), spaceId, url, title: title.slice(0, 120) }
+  return { w: { ...w, pins: [...w.pins, pin] }, pin }
+}
+
+export function removePin(w: Workspace, id: string): Workspace {
+  return { ...w, pins: w.pins.filter((p) => p.id !== id) }
+}
+
+export function neighbourSpace(w: Workspace, current: string, dir: 1 | -1): string {
+  const i = Math.max(0, w.spaces.findIndex((s) => s.id === current))
+  return w.spaces[(i + dir + w.spaces.length) % w.spaces.length]!.id
+}
+
+// Reads a file that may be hand-edited or damaged: keeps what is valid, never throws.
+export function parseWorkspace(raw: unknown): Workspace {
+  const o = (raw && typeof raw === 'object' ? raw : {}) as { spaces?: unknown; pins?: unknown }
+  const spaces = (Array.isArray(o.spaces) ? o.spaces : []).flatMap((s: Partial<Space>) =>
+    typeof s?.id === 'string' && typeof s?.name === 'string' && cleanName(s.name) ? [{ id: s.id, name: cleanName(s.name) }] : [])
+  if (!spaces.length) return emptyWorkspace()
+  const ids = new Set(spaces.map((s) => s.id))
+  const pins = (Array.isArray(o.pins) ? o.pins : []).flatMap((p: Partial<Pin>) =>
+    typeof p?.id === 'string' && typeof p?.url === 'string' && /^https?:/.test(p.url) && typeof p?.spaceId === 'string' && ids.has(p.spaceId)
+      ? [{ id: p.id, spaceId: p.spaceId, url: p.url, title: typeof p.title === 'string' ? p.title : '' }] : [])
+  return { spaces, pins }
+}

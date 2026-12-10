@@ -44,3 +44,11 @@ test('displayUrl strips scheme and www', () => {
   assert.equal(displayUrl('https://example.org/'), 'example.org')
   assert.equal(displayUrl('about:blank'), '')
 })
+
+import { isLocal } from '../../src/core/address.ts'
+test('isLocal: local http is not flagged, public http is', () => {
+  assert.equal(isLocal('http://127.0.0.1:3000/'), true)
+  assert.equal(isLocal('http://localhost/'), true)
+  assert.equal(isLocal('file:///C:/x.html'), true)
+  assert.equal(isLocal('http://example.com/'), false)
+})

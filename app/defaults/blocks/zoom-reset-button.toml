@@ -1,0 +1,7 @@
+name = "Zoom-zurücksetzen-Knopf"
+description = "Zoom auf 100 Prozent"
+slot = "topbar"
+type = "command"
+label = "Zoom 100 %"
+icon = "reload"
+command = "zoom_reset"

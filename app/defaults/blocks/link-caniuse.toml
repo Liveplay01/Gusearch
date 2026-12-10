@@ -1,0 +1,7 @@
+name = "Start: Can I use"
+description = "Browser-Unterstützung für Web-Technik"
+slot = "start"
+type = "link"
+label = "Can I use"
+icon = "search"
+url = "https://caniuse.com"

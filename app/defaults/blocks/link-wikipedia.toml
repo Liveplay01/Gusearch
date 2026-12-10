@@ -1,0 +1,7 @@
+name = "Start: Wikipedia"
+description = "Nachschlagewerk"
+slot = "start"
+type = "link"
+label = "Wikipedia"
+icon = "book"
+url = "https://de.wikipedia.org"

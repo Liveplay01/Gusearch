@@ -18,23 +18,23 @@ Ziel: Option D oder E mit Messwerten wählen. Alles hier ist "throwaway".
 
 **Ausgang (erledigt, 2026-12-10):** Ergebnisse in [07-phase0-ergebnisse.md](07-phase0-ergebnisse.md). Entscheidung: **Electron `WebContentsView`** (wegen Bitwarden/Erweiterungs-UI und Overlays). Offen vor Phase 1: Bitwarden-Login-Test durch dich, Bestätigung der angepassten Zielwerte.
 
-## Phase 1 – Kern ("Quiet")
+## Phase 1 – Kern ("Quiet") – gebaut, Ergebnisse: [08-phase1-ergebnisse.md](08-phase1-ergebnisse.md)
 
 Ein Fenster, Tab-Liste (links/oben), Command-Bar, Adressauflösung (URL vs. Suche, Suchmaschine einstellbar), Lazy Tabs, lokaler Verlauf, Lesezeichen, Hell/Dunkel mit Tokens, Einstellungsdatei, vollständige Tastatursteuerung, Downloads, Zoom, Suche auf der Seite, HTTPS-Standard, stille signierte Updates. Test-Hook und Playwright-Tests der UI.
 
-## Phase 2 – Alltag
+## Phase 2 – Alltag – teilweise gebaut, Stand: [09-phase2-3-ergebnisse.md](09-phase2-3-ergebnisse.md)
 
 Spaces (Farbe/Name), Pins, Sleeping Tabs mit "Keep Awake", Split View, Tracker-/Werbeblocker (Standard an), Hide Element, Reading Mode, Floating Video (wenn Engine es erlaubt), Peek/Glance, private Tabs, Import (Zen, Firefox, Chrome, Arc, Brave, Edge).
 
-## Phase 3 – Anpassungsschicht
+## Phase 3 – Anpassungsschicht – teilweise gebaut, Handbuch: [10-anpassen.md](10-anpassen.md)
 
 Theme-Format und Theme-Wechsler, User-CSS für die Shell mit stabilen `data-*`-Hooks, Layout-Optionen, Tastenkürzel-Editor, Befehlspalette, Pro-Seiten-Regeln (CSS/Zoom/Berechtigungen/UA), dokumentierte Mod-API, Beispiel-Mods. Doku: "Alles ändern" als Handbuch.
 
-## Phase 4 – Sync-Client
+## Phase 4 – Sync-Client – Client gebaut, Schnittstelle: [11-sync.md](11-sync.md)
 
 Datenmodell nach Search-Vorbild, Verschlüsselung auf dem Client, Konfliktregeln, UI (Gerät, Zustand, Fehler, "alles vom Server löschen"). Transport als austauschbare Schnittstelle. **Server-Teil: außerhalb meines Auftrags.**
 
-## Phase 5 – Erweiterungen und weitere Geräte
+## Phase 5 – Erweiterungen und weitere Geräte – Stand: [12](12-erweiterungen.md), [13](13-weitere-systeme.md)
 
 Chrome-Erweiterungen sind jetzt Anforderung: Basisunterstützung zieht in Phase 2 vor (Spike S7 entscheidet), Phase 5 vertieft (Store-Installation per Link, Kompatibilitätsliste). Danach: weitere Betriebssysteme (macOS/Linux), Mobil als eigenes Projekt (nicht in diesem Plan enthalten).
 

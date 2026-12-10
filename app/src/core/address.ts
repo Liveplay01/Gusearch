@@ -80,3 +80,9 @@ export function displayUrl(url: string): string {
 export function isSecure(url: string): boolean {
   return url.startsWith('https:')
 }
+
+// Local files and local-network addresses are not a warning even over http.
+export function isLocal(url: string): boolean {
+  if (url.startsWith('file:')) return true
+  try { return isLocalHost(new URL(url).hostname) } catch { return false }
+}

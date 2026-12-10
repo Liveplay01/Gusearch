@@ -1,0 +1,7 @@
+name = "Befehle-Knopf"
+description = "Befehlspalette öffnen"
+slot = "topbar"
+type = "command"
+label = "Befehle"
+icon = "cmd"
+command = "focus_bar"

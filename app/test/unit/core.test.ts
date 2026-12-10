@@ -58,7 +58,7 @@ test('bookmarks toggle', () => {
   assert.equal(b.all().length, 0)
 })
 
-const tab = (id: number, title: string, url: string): TabInfo => ({ id, title, url, sleeping: false, audible: false, loading: false })
+const tab = (id: number, title: string, url: string): TabInfo => ({ id, title, url, sleeping: false, audible: false, loading: false, spaceId: 's1', priv: false })
 
 test('suggest: first row is what Enter does, duplicates collapse, tabs carry their id', () => {
   const history = new History(); const bookmarks = new Bookmarks()
@@ -69,4 +69,54 @@ test('suggest: first row is what Enter does, duplicates collapse, tabs carry the
   assert.equal(rows[0]!.kind, 'search')
   assert.equal(rows.find((r) => r.kind === 'tab')!.tabId, 7)
   assert.equal(rows.filter((r) => r.url === 'https://docs.example.org/').length, 2) // tab + bookmark; the history row is a duplicate and dropped
+})
+
+import { parseExtensionId } from '../../src/core/extid.ts'
+test('extension id parsing', () => {
+  const id = 'nngceckbapebfimnlniiiahkandclblb'
+  assert.equal(parseExtensionId(id), id)
+  assert.equal(parseExtensionId(`https://chromewebstore.google.com/detail/bitwarden-password-manager/${id}`), id)
+  assert.equal(parseExtensionId(`https://chromewebstore.google.com/detail/x/${id}?hl=de`), id)
+  assert.equal(parseExtensionId('not an id'), null)
+  assert.equal(parseExtensionId(id + 'x'), null)
+})
+
+import { rulesFor, validateSite } from '../../src/core/sites.ts'
+import { fromEvent } from '../../src/core/keys.ts'
+import { loadConfig } from '../../src/core/config.ts'
+
+test('site rules: subdomains match, order decides zoom, css adds up', () => {
+  const rules = [{ match: 'example.com', zoom_percent: 120, css: 'a{}' }, { match: '*.docs.example.com', zoom_percent: 90, css: 'b{}' }]
+  assert.deepEqual(rulesFor('https://example.com/x', rules), { zoom: 120, css: 'a{}' })
+  assert.deepEqual(rulesFor('https://www.docs.example.com/', rules), { zoom: 90, css: 'a{}\nb{}' })
+  assert.deepEqual(rulesFor('https://notexample.com/', rules), { zoom: undefined, css: '' })
+  assert.deepEqual(rulesFor('about:blank', rules), { zoom: undefined, css: '' })
+})
+test('site rule validation', () => {
+  assert.ok(validateSite({ match: 'example.com', zoom_percent: 150 }).rule)
+  assert.match(validateSite({ match: 'nodomain' }).error!, /Domain/)
+  assert.match(validateSite({ match: 'a.de', zoom_percent: 5 }).error!, /zoom/)
+  assert.match(validateSite({ match: 'a.de', js: 'x' }).error!, /Unbekannt/)
+})
+test('config: [[sites]] load, bad entries reported, theme_css name checked', () => {
+  const r = loadConfig('[[sites]]\nmatch = "a.de"\nzoom_percent = 110\n[[sites]]\nmatch = "bad"\n[appearance]\ntheme_css = "../x"')
+  assert.equal(r.config.sites.length, 1)
+  assert.equal(r.issues.filter((i) => i.level === 'error').length, 2)
+})
+test('shortcut capture builds accelerators and refuses bare letters', () => {
+  const e = (key: string, o = {}) => ({ key, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, ...o })
+  assert.equal(fromEvent(e('t', { ctrlKey: true, shiftKey: true })), 'Ctrl+Shift+T')
+  assert.equal(fromEvent(e('ArrowLeft', { altKey: true })), 'Alt+ArrowLeft')
+  assert.equal(fromEvent(e('F5')), 'F5')
+  assert.equal(fromEvent(e('a')), null)
+  assert.equal(fromEvent(e('Control', { ctrlKey: true })), null)
+  assert.equal(parseAccel(fromEvent(e('t', { ctrlKey: true }))!)?.key, 't')
+})
+test('site rules accept local addresses', () => {
+  assert.ok(validateSite({ match: '127.0.0.1' }).rule)
+  assert.ok(validateSite({ match: 'localhost' }).rule)
+})
+test('a tab marked keep-awake never sleeps', () => {
+  const t = { active: false, audible: false, loading: false, lastActive: 0, awake: true, keepAwake: true }
+  assert.equal(shouldSleep(t, 99e9, 20), false)
 })

@@ -1,0 +1,4 @@
+name = "Uhr"
+description = "Uhrzeit, jede Minute aktualisiert"
+slot = "topbar"
+type = "clock"

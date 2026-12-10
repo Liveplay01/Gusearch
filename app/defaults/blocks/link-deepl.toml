@@ -1,0 +1,7 @@
+name = "Start: DeepL"
+description = "Übersetzer"
+slot = "start"
+type = "link"
+label = "DeepL"
+icon = "go"
+url = "https://www.deepl.com/translator"

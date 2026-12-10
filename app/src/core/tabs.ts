@@ -8,10 +8,10 @@ export function nextActiveAfterClose(order: number[], closedId: number, activeId
 }
 
 export function shouldSleep(
-  t: { active: boolean; audible: boolean; loading: boolean; lastActive: number; awake: boolean },
+  t: { active: boolean; audible: boolean; loading: boolean; lastActive: number; awake: boolean; keepAwake?: boolean },
   now: number,
   afterMinutes: number,
 ): boolean {
-  if (afterMinutes <= 0 || !t.awake || t.active || t.audible || t.loading) return false
+  if (afterMinutes <= 0 || !t.awake || t.active || t.audible || t.loading || t.keepAwake) return false
   return now - t.lastActive >= afterMinutes * 60_000
 }
