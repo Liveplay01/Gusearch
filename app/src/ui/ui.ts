@@ -8,7 +8,7 @@ import { displayUrl, isSecure, isLocal } from '../core/address.ts'
 import { PARTS, allowedIn, partById, type Zone } from '../core/layout.ts'
 import type { TabGroup } from '../core/groups.ts'
 import { mountExtras } from './extras.ts'
-import type { BlockInfo, SyncStatus, ConfigState, FindState, NotesPayload, Screen, ScreenEvent, SiteInfoState, Suggestion, TabInfo, TabsState, Toast } from '../shared/types.ts'
+import type { BlockInfo, SyncStatus, ConfigState, FindState, NotesPayload, ProfileState, Screen, ScreenEvent, SiteInfoState, Suggestion, TabInfo, TabsState, Toast } from '../shared/types.ts'
 
 type Gus = { invoke: <T = unknown>(ch: string, ...a: unknown[]) => Promise<T>; on: (ch: string, cb: (p: never) => void) => () => void }
 declare global { interface Window { gus: Gus } }
@@ -90,6 +90,7 @@ function syncSegs(): void {
 
 let tabsState: TabsState = { split: null, splitRatio: 0.5, peekUrl: null, spaces: [], pins: [], groups: [], space: '', active: null, tabs: [], canBack: false, canForward: false, bookmarked: false, zoom: 100, blocked: 0 }
 let cfg: ConfigState | null = null
+let profileInfo: ProfileState | null = null
 let screen: Screen = 'browse'
 let returnTo: Screen = 'browse'
 let findState: FindState = { open: false, active: 0, total: 0 }
@@ -347,6 +348,15 @@ function renderSpaces(): void {
   })
   spacesEl.replaceChildren(spacesEl.querySelector('.mark')!, ...btns)
   spacesEl.hidden = spaces.length < 2 // one space needs no switcher
+}
+function renderProfile(): void {
+  if (!profileInfo) return
+  const p = profileInfo.active
+  $('profile-label').textContent = p.name
+  const chip = $('profile-switch')
+  chip.title = `Profil: ${p.name}. Klicken zum Wechseln`
+  chip.setAttribute('aria-label', `Profil ${p.name}. Klicken zum Wechseln`)
+  $('profile-dot').style.background = p.color ? (isHex(p.color) ? p.color : PRESETS[p.color] ?? '') : ''
 }
 function renderPins(): void {
   const mine = tabsState.pins.filter((p) => p.spaceId === tabsState.space)
@@ -1401,6 +1411,7 @@ function renderSiteInfo(s: SiteInfoState | null): void {
   $('si-blocker').setAttribute('aria-checked', String(!s.blockerOff))
   $('si-js').setAttribute('aria-checked', String(!s.jsOff))
   $('si-awake').setAttribute('aria-checked', String(s.keepAwake))
+  $('si-history').setAttribute('aria-checked', String(!s.noHistory))
   const permBox = $('si-permissions')
   permBox.hidden = s.permissions.length === 0
   permBox.replaceChildren(...s.permissions.map((p) => {
@@ -1422,6 +1433,7 @@ $('si-blocker').addEventListener('click', () => void gus.invoke<SiteInfoState | 
 $('si-js').addEventListener('click', () => void gus.invoke<SiteInfoState | null>('site:toggle-js').then(renderSiteInfo))
 $<HTMLSelectElement>('si-zoom').addEventListener('change', (e) => void gus.invoke<SiteInfoState | null>('site:set-zoom', Number((e.target as HTMLSelectElement).value)).then(renderSiteInfo))
 $('si-awake').addEventListener('click', () => void gus.invoke<SiteInfoState | null>('site:toggle-awake').then(renderSiteInfo))
+$('si-history').addEventListener('click', () => void gus.invoke<SiteInfoState | null>('site:toggle-history').then(renderSiteInfo))
 $('si-clear-perms').addEventListener('click', () => void gus.invoke<SiteInfoState | null>('site:clear-permissions').then(renderSiteInfo))
 $('si-clear').addEventListener('click', () => { closeSiteInfo(); void gus.invoke('site:clear') })
 $('si-qr').addEventListener('click', () => { closeSiteInfo(); void gus.invoke<{ url: string; title: string; svg: string } | null>('qr:get').then((q) => { if (q) showQr(q) }) })
@@ -1498,6 +1510,10 @@ gus.on('tabs', (s: TabsState) => {
   renderSpaces(); renderPins(); renderTabs(); renderTopbar(); renderSpaceSettings(); updateLive()
   if (!notesDrawer.hidden) void gus.invoke<NotesPayload>('notes:get').then(renderNotes)
 })
+gus.on('profile', (s: ProfileState) => { profileInfo = s; renderProfile() })
+$('profile-switch').addEventListener('click', () => void gus.invoke('profile:menu'))
+void gus.invoke<ProfileState>('profile:state').then((s) => { profileInfo = s; renderProfile() })
+gus.on('settings-page', (p: string) => extras.showPage(p))
 gus.on('screen', applyScreen)
 gus.on('config', (c: ConfigState) => { cfg = c; applyAppearance(); extras.onConfig(); renderSettings(); renderBlocks(); renderTabs(); renderTopbar() })
 gus.on('find', renderFind)

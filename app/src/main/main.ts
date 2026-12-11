@@ -1,7 +1,8 @@
 // Gusearch main process: window, UI view, config, shortcuts, IPC. Phase 1.
 import * as electron from 'electron'
 import { app, clipboard, ClipboardItem, BaseWindow, Menu, dialog, nativeImage, WebContentsView, globalShortcut, ipcMain, nativeTheme, session, shell } from 'electron'
-import { watch, readFileSync, readdirSync, existsSync, writeFileSync, mkdirSync, rmSync } from 'node:fs'
+import { watch, readFileSync, readdirSync, existsSync, writeFileSync, mkdirSync, rmSync, renameSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { tokenFrom } from '../core/apiauth.ts'
 import { parseStartLinks, type StartLink } from '../core/start.ts'
@@ -48,7 +49,10 @@ import * as browserImport from './browserimport.ts'
 import { hostMatches, rulesFor } from '../core/sites.ts'
 import { addPin, addSpace, emptyWorkspace, neighbourSpace, parseWorkspace, removePin, removeSpace, renameSpace, setSpaceColor, toggleSpaceIsolation, type Workspace } from '../core/spaces.ts'
 import { newerRelease, releaseApi } from '../core/update.ts'
-import type { ApiInfo, BlockInfo, ConfigState, FindState, InvokeChannel, NotesPayload, PermissionPrompt, Screen, SiteInfoState, StartData, Toast } from '../shared/types.ts'
+import { defaultState, isGusearchDefault, parseUserChoice, PROGID } from '../core/defaultbrowser.ts'
+import { Updater } from './updater.ts'
+import { activeProfile, addProfile, DEFAULT_PROFILE_ID, emptyProfiles, parseProfiles, profileFromArgs, removeProfile, renameProfile, setProfileColor, validProfileId, type Profiles } from '../core/profiles.ts'
+import type { ApiInfo, BlockInfo, ConfigState, DefaultBrowserState, FindState, InvokeChannel, NotesPayload, PermissionPrompt, ProfileState, Screen, SiteInfoState, StartData, Toast } from '../shared/types.ts'
 
 // Only what the shell itself needs; the tokens live in ui/tokens.css. Duplicated here for the native caption buttons.
 const CHROME = { light: { bg: '#F6F6F7', fg: '#1D1D1F' }, dark: { bg: '#0F0D0B', fg: '#EDE8E0' } }
@@ -58,8 +62,27 @@ const MIN_SIDE = 56
 const T = (name: string): void => { if (process.env.GUS_TRACE) (require('node:fs') as typeof import('node:fs')).appendFileSync(process.env.GUS_TRACE, `${name} ${Math.round(performance.now())}\n`) }
 T('main-eval')
 app.commandLine.appendSwitch('lang', 'de') // error pages, spell check and form controls in German
-if (process.env.GUS_USER_DATA) app.setPath('userData', process.env.GUS_USER_DATA)
-else app.setPath('userData', join(app.getPath('appData'), 'Gusearch'))
+// One folder per profile. The standard profile stays in the old location, so existing data keeps working.
+const BASE_DIR = process.env.GUS_USER_DATA || join(app.getPath('appData'), 'Gusearch')
+const PROFILES_FILE = join(BASE_DIR, 'profiles.json')
+function readProfiles(): Profiles {
+  try { return parseProfiles(JSON.parse(readFileSync(PROFILES_FILE, 'utf8'))) } catch { return emptyProfiles() }
+}
+function writeProfiles(p: Profiles): void {
+  try {
+    mkdirSync(BASE_DIR, { recursive: true })
+    writeFileSync(PROFILES_FILE + '.tmp', JSON.stringify(p, null, 1))
+    renameSync(PROFILES_FILE + '.tmp', PROFILES_FILE)
+  } catch (e) { console.warn('profiles:', e) }
+}
+const profileDir = (id: string): string => (id === DEFAULT_PROFILE_ID ? BASE_DIR : join(BASE_DIR, 'profiles', id))
+let profiles = readProfiles()
+const launchedProfile = profileFromArgs(process.argv)
+if (launchedProfile && profiles.list.some((p) => p.id === launchedProfile) && profiles.active !== launchedProfile) {
+  profiles = { ...profiles, active: launchedProfile }
+  writeProfiles(profiles)
+}
+app.setPath('userData', profileDir(profiles.active))
 if (process.env.GUS_TEST_PORT) app.commandLine.appendSwitch('remote-debugging-port', process.env.GUS_TEST_PORT) // test hook, off by default
 else {
   // The DevTools port (Playwright, Puppeteer, Selenium) is chosen before Chromium starts, so [api] is read straight from the file here. Off by default; changes apply after a restart.
@@ -85,6 +108,7 @@ let dusk: string[] = [] // hosts whose pages are forced dark
 let jsOffHosts: string[] = [] // hosts with JS disabled via site inspector
 let siteZoom: Record<string, number> = {} // exact host -> zoom percent, selected in the site inspector
 let awakeHosts: string[] = [] // hosts that must not be put to sleep
+let noHistoryHosts: string[] = [] // hosts whose visits are not written to the history
 let notes: NotesStore = emptyNotes()
 let snapshots: Snapshot[] = []
 const configuredSessions = new Set<Electron.Session>()
@@ -273,6 +297,9 @@ function sendConfig(): void {
   send('config', state)
 }
 
+const profileState = (): ProfileState => ({ active: activeProfile(profiles), list: profiles.list, defaultId: DEFAULT_PROFILE_ID })
+const pushProfiles = (): void => { send('profile', profileState()) }
+
 function paintCaption(): void {
   if (!win || win.isDestroyed()) return
   const c = nativeTheme.shouldUseDarkColors ? CHROME.dark : CHROME.light
@@ -360,6 +387,7 @@ function buildSiteInfo(): SiteInfoState | null {
     blockerOff: !config.privacy.blocker,
     jsOff: r.js === false || (!!host && jsOffHosts.some((h) => hostMatches(host, h))),
     keepAwake: !!host && awakeHosts.some((h) => hostMatches(host, h)),
+    noHistory: !!host && noHistoryHosts.some((h) => hostMatches(host, h)),
     permissions: Object.entries(grants).map(([perm, decision]) => ({ label: ASKABLE[perm] ?? perm, decision })),
   }
 }
@@ -413,7 +441,63 @@ const pushBlockedSoon = () => { blockedTimer ??= setTimeout(() => { blockedTimer
 
 const revealable = new Map<string, string>()
 const openable = new Map<string, string>() // toast id -> https page that its button opens
+const toastActions = new Map<string, () => void>() // toast id -> action its button runs (update restart)
 const toast = (t: Toast) => send('toast', t)
+
+// Auto-update: quiet checks, background download, install on restart. The menu entry stays as a manual check.
+const updater = new Updater({
+  enabled: () => config?.update.check !== false,
+  onState: (s) => send('update', s),
+  onReady: (version) => {
+    const id = 'upd' + version
+    toastActions.set(id, () => updater.install())
+    toast({ id, text: `Version ${version} ist bereit`, open: 'Neu starten', done: true, ok: false })
+  },
+  onManual: (text) => toast({ id: 'upd' + Date.now(), text, done: true, ok: false }),
+})
+
+// ───── profiles: switching restarts the app with another user-data folder ─────
+let relaunching = false
+function relaunchArgs(id: string): string[] {
+  const args: string[] = []
+  for (let i = 1; i < process.argv.length; i++) {
+    const a = process.argv[i]!
+    if (a.startsWith('--profile=')) continue
+    if (a === '--profile') { i++; continue } // its value is dropped too
+    args.push(a)
+  }
+  args.push(`--profile=${id}`)
+  return args
+}
+
+async function switchProfile(id: string): Promise<void> {
+  const target = profiles.list.find((p) => p.id === id)
+  if (!validProfileId(id) || !target || id === profiles.active) return
+  const r = await dialog.showMessageBox(win as never, {
+    type: 'question', buttons: ['Abbrechen', 'Profil wechseln'], defaultId: 0, cancelId: 0,
+    message: `Zu „${target.name}“ wechseln?`, detail: 'Gusearch startet dafür neu. Offene Tabs bleiben im aktuellen Profil gespeichert.',
+  })
+  if (r.response !== 1) return
+  profiles = { ...profiles, active: id }
+  writeProfiles(profiles)
+  relaunching = true
+  try { if (data && tabs && win && !win.isDestroyed()) data.flush('session.json', saveSession) } catch { /* the session is a convenience, not a must */ }
+  try { saveStats() } catch { /* stats may not exist yet */ }
+  try { globalShortcut.unregisterAll() } catch { /* none registered */ }
+  app.relaunch({ args: relaunchArgs(id) })
+  app.exit(0)
+}
+
+function profileMenu(): void {
+  Menu.buildFromTemplate([
+    ...profiles.list.map((p) => ({
+      label: p.name, type: 'radio' as const, checked: p.id === profiles.active,
+      click: () => { void switchProfile(p.id) },
+    })),
+    { type: 'separator' },
+    { label: 'Profile verwalten …', click: () => { setScreen('settings'); send('settings-page', 'profil') } },
+  ]).popup()
+}
 
 // ───── library window: a real window of its own, so it can be moved beside the shell while arranging ─────
 function openLib(): void {
@@ -645,11 +729,13 @@ async function runCommand(id: string): Promise<void> {
   if (id.startsWith('memory:')) return
   switch (id) {
     case 'default_browser': {
-      if (app.isPackaged) { app.setAsDefaultProtocolClient('http'); app.setAsDefaultProtocolClient('https') }
-      if (process.platform === 'win32') void shell.openExternal('ms-settings:defaultapps')
+      openDefaultBrowserSettings()
       toast({ id: 'defb' + Date.now(), text: app.isPackaged ? 'Wähle in den Windows-Einstellungen Gusearch als Standardbrowser' : 'Nur die installierte Version kann Standardbrowser werden', done: true, ok: false })
       return
     }
+    case 'switch_profile': profileMenu(); return
+    case 'manage_profiles': setScreen('settings'); send('settings-page', 'profil'); return
+    case 'about': setScreen('settings'); send('settings-page', 'ueber'); return
     case 'always_on_top': {
       win.setAlwaysOnTop(!win.isAlwaysOnTop())
       toast({ id: 'aot' + Date.now(), text: win.isAlwaysOnTop() ? 'Fenster bleibt im Vordergrund' : 'Fenster normal', done: true, ok: false })
@@ -1068,29 +1154,70 @@ function groupSubmenu(t: { id: number; spaceId: string; groupId?: string }): Ele
 }
 
 // ───── update check ─────
-// Looks up the newest GitHub release and only tells the user. Nothing is downloaded or installed here: the button opens the release page.
+// Installed builds use electron-updater (background download, install on the next start). In development there is
+// nothing to install, so a manual check only asks GitHub whether a newer release exists and links to it.
 let updateShown = ''
-async function checkForUpdate(manual: boolean): Promise<void> {
+async function checkReleasePage(): Promise<void> {
   const say = (text: string) => toast({ id: 'upd' + Date.now(), text, done: true, ok: false })
   try {
     const res = await electron.net.fetch(releaseApi(config.update.repo), { headers: { accept: 'application/vnd.github+json', 'user-agent': 'Gusearch' }, signal: AbortSignal.timeout(10_000) })
-    if (res.status === 404) { if (manual) say('Noch keine veröffentlichte Version gefunden'); return } // a project without releases
+    if (res.status === 404) { say('Noch keine veröffentlichte Version gefunden'); return } // a project without releases
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const rel = newerRelease(await res.json(), app.getVersion(), config.update.repo)
-    if (!rel) { if (manual) say(`Gusearch ${app.getVersion()} ist aktuell`); return }
-    if (!manual && updateShown === rel.version) return // once per version and session
+    if (!rel) { say(`Gusearch ${app.getVersion()} ist aktuell`); return }
+    if (updateShown === rel.version) return
     updateShown = rel.version
     const id = 'upd' + rel.version
     openable.set(id, rel.url)
     toast({ id, text: `Neue Version ${rel.version} ist da`, done: true, ok: false, open: 'Zur Download-Seite' })
   } catch (e) {
-    if (manual) say(`Update-Suche fehlgeschlagen: ${e instanceof Error ? e.message : 'keine Verbindung'}`)
+    say(`Update-Suche fehlgeschlagen: ${e instanceof Error ? e.message : 'keine Verbindung'}`)
   }
+}
+function checkForUpdate(manual: boolean): void {
+  if (process.env.GUS_TEST_PORT) return // tests never touch the network
+  if (app.isPackaged) { void updater.check(manual); return }
+  if (manual) void checkReleasePage()
 }
 function scheduleUpdateChecks(): void {
   if (process.env.GUS_TEST_PORT || !app.isPackaged) return // dev runs and tests do not call out
-  setTimeout(() => { if (config.update.check) void checkForUpdate(false) }, 20_000).unref()
-  setInterval(() => { if (config.update.check) void checkForUpdate(false) }, 24 * 3600_000).unref()
+  setTimeout(() => { if (config.update.check) void updater.check(false) }, 20_000).unref()
+  setInterval(() => { if (config.update.check) void updater.check(false) }, 24 * 3600_000).unref()
+}
+
+// ───── default browser ─────
+// Windows keeps the real choice in UserChoice. Reading it shows the truth; our own registration alone would only
+// mean that Gusearch is on the list of options.
+function defaultBrowserStatus(): DefaultBrowserState {
+  const packaged = app.isPackaged
+  if (process.platform !== 'win32') {
+    const http = app.isDefaultProtocolClient('http')
+    const https = app.isDefaultProtocolClient('https')
+    return defaultState({ platform: process.platform, packaged, registered: http && https, http: http ? PROGID : null, https: https ? PROGID : null, isDefault: http && https, canSet: packaged })
+  }
+  const read = (proto: string): string | null => {
+    try {
+      const out = execFileSync('reg', ['query', `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\UrlAssociations\\${proto}\\UserChoice`, '/v', 'ProgId'], { encoding: 'utf8', windowsHide: true, timeout: 3000 })
+      return parseUserChoice(out)
+    } catch { return null }
+  }
+  let registered = false
+  try {
+    execFileSync('reg', ['query', 'HKCU\\Software\\Classes\\GusearchURL'], { stdio: 'ignore', windowsHide: true, timeout: 3000 })
+    registered = true
+  } catch { /* not installed for this user */ }
+  const http = read('http')
+  const https = read('https')
+  return defaultState({ platform: 'win32', packaged, registered, http, https, isDefault: isGusearchDefault(http, https), canSet: packaged })
+}
+function openDefaultBrowserSettings(): void {
+  if (app.isPackaged) {
+    app.setAsDefaultProtocolClient('http')
+    app.setAsDefaultProtocolClient('https')
+  }
+  if (process.platform === 'win32') void shell.openExternal('ms-settings:defaultapps')
+  else if (process.platform === 'darwin') void shell.openExternal('x-apple.systempreferences:com.apple.preference.general')
+  else void shell.openExternal('settings://')
 }
 
 // ───── session ─────
@@ -1173,8 +1300,14 @@ function registerIpc(): void {
   on('config:state', () => configState())
   on('bookmark:toggle', () => toggleBookmark())
   on('toast:reveal', (id) => { const p = revealable.get(str(id, 20)); if (p) shell.showItemInFolder(p) })
-  on('toast:dismiss', (id) => revealable.delete(str(id, 20)))
-  on('toast:open', (id) => { const u = openable.get(str(id, 20)); if (u) void shell.openExternal(u) })
+  on('toast:dismiss', (id) => { const key = str(id, 20); revealable.delete(key); toastActions.delete(key) })
+  on('toast:open', (id) => {
+    const key = str(id, 20)
+    const act = toastActions.get(key)
+    if (act) { toastActions.delete(key); act(); return }
+    const u = openable.get(key)
+    if (u) void shell.openExternal(u)
+  })
   on('toast:pause', (id) => { togglePause(str(id, 20)) })
   if (process.env.GUS_TEST_PORT) {
     // CDP key events skip before-input-event; sendInputEvent goes through the same path as a real key press.
@@ -1421,12 +1554,70 @@ function registerIpc(): void {
     data.write('awake.json', JSON.stringify(awakeHosts))
     return buildSiteInfo()
   })
+  on('site:toggle-history', () => {
+    const host = hostOf(tabs.currentWc()?.getURL() ?? '')
+    if (!host) return buildSiteInfo()
+    if (noHistoryHosts.includes(host)) noHistoryHosts = noHistoryHosts.filter((h) => h !== host)
+    else noHistoryHosts = [...noHistoryHosts, host].slice(-500)
+    data.write('nohistory.json', JSON.stringify(noHistoryHosts))
+    return buildSiteInfo()
+  })
   on('site:clear-permissions', () => {
     const origin = originOf(tabs.currentWc()?.getURL() ?? '')
     if (origin) { perms = forgetOrigin(perms, origin); data.write('permissions.json', JSON.stringify(perms)) }
     return buildSiteInfo()
   })
   on('site:clear', () => runCommand('clear_site'))
+  on('profile:state', () => profileState())
+  on('profile:menu', () => profileMenu())
+  on('update:state', () => updater.get())
+  on('update:check', () => { checkForUpdate(true) })
+  on('update:install', () => updater.install())
+  on('default:status', () => defaultBrowserStatus())
+  on('default:open', () => openDefaultBrowserSettings())
+  on('profile:create', (name) => {
+    const r = addProfile(profiles, str(name, 100))
+    if (!r) return null
+    profiles = r.profiles
+    writeProfiles(profiles)
+    pushProfiles()
+    return r.id
+  })
+  on('profile:rename', (id, name) => {
+    profiles = renameProfile(profiles, str(id, 40), str(name, 100))
+    writeProfiles(profiles)
+    pushProfiles()
+    return profileState()
+  })
+  on('profile:color', (id, color) => {
+    profiles = setProfileColor(profiles, str(id, 40), str(color, 9))
+    writeProfiles(profiles)
+    pushProfiles()
+    return profileState()
+  })
+  on('profile:switch', (id) => switchProfile(str(id, 40)))
+  on('profile:remove', async (id) => {
+    const pid = str(id, 40)
+    const p = profiles.list.find((x) => x.id === pid)
+    if (!p || pid === DEFAULT_PROFILE_ID || pid === profiles.active) return profileState()
+    const r = await dialog.showMessageBox(win as never, {
+      type: 'warning', buttons: ['Abbrechen', 'Profil löschen'], defaultId: 0, cancelId: 0,
+      message: `Profil „${p.name}“ löschen?`,
+      detail: 'Cookies, Erweiterungen und Einstellungen dieses Profils kommen in den Papierkorb. Das lässt sich rückgängig machen.',
+    })
+    if (r.response !== 1) return profileState()
+    const dir = profileDir(pid)
+    if (existsSync(dir)) {
+      try { await shell.trashItem(dir) }
+      catch { toast({ id: 'prof' + Date.now(), text: 'Profilordner konnte nicht in den Papierkorb gelegt werden', done: true, ok: false }); return profileState() }
+    }
+    const next = removeProfile(profiles, pid)
+    if (!next) return profileState()
+    profiles = next
+    writeProfiles(profiles)
+    pushProfiles()
+    return profileState()
+  })
   on('snap:list', () => snapshots)
   on('snap:save', (name) => {
     const spId = tabs.current()?.spaceId ?? ws.spaces[0]!.id
@@ -1567,8 +1758,8 @@ function createWindow(): void {
     maxAwake: () => config.tabs.max_awake,
     onChange: pushTabs,
     onFind: (f) => { find = { ...find, ...f }; send('find', find) },
-    onVisit: (url, title) => { const v = data.history.add(url, title, Date.now()); if (v) data.appendVisit(v) },
-    onTitle: (url, title) => { data.history.setTitle(url, title); const v = data.history.get(url); if (v) data.appendVisit(v) },
+    onVisit: (url, title) => { if (noHistoryHosts.some((h) => hostMatches(hostOf(url), h))) return; const v = data.history.add(url, title, Date.now()); if (v) data.appendVisit(v) },
+    onTitle: (url, title) => { if (noHistoryHosts.some((h) => hostMatches(hostOf(url), h))) return; data.history.setTitle(url, title); const v = data.history.get(url); if (v) data.appendVisit(v) },
     onKey: (input) => onKey(input),
     onFullscreen: (on) => { win.setFullScreen(on); ui.setVisible(!on); tabs.setFullscreen(on) },
     isBookmarked: (u) => data.bookmarks.has(u),
@@ -1586,6 +1777,7 @@ function createWindow(): void {
     sendConfig()
     send('window', windowState())
     pushTabs()
+    pushProfiles()
     applyShellCss()
     send('sync', sync.status())
   })
@@ -1643,7 +1835,7 @@ app.on('login', (e, _wc, details, info, cb) => {
 // "Delete cookies when closing": runs once, then the quit goes on. Off unless privacy.clear_on_exit is set.
 let clearedOnExit = false
 app.on('before-quit', (e) => {
-  if (clearedOnExit || process.env.GUS_TEST_PORT || !config?.privacy.clear_on_exit) return
+  if (clearedOnExit || relaunching || process.env.GUS_TEST_PORT || !config?.privacy.clear_on_exit) return
   e.preventDefault()
   clearedOnExit = true
   const sessions = [...configuredSessions].filter((s) => s !== privSes)
@@ -1671,6 +1863,7 @@ app.whenReady().then(async () => {
     siteZoom = z && typeof z === 'object' && !Array.isArray(z) ? Object.fromEntries(Object.entries(z as Record<string, unknown>).filter(([host, value]) => /^[a-z0-9.-]+$/i.test(host) && Number.isInteger(value) && (value as number) >= 50 && (value as number) <= 300)) as Record<string, number> : {}
   } catch { siteZoom = {} }
   try { const a: unknown = JSON.parse(data.read('awake.json') ?? '[]'); awakeHosts = Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string' && /^[a-z0-9.-]+$/i.test(x)).slice(-500) : [] } catch { awakeHosts = [] }
+  try { const a: unknown = JSON.parse(data.read('nohistory.json') ?? '[]'); noHistoryHosts = Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string' && /^[a-z0-9.-]+$/i.test(x)).slice(-500) : [] } catch { noHistoryHosts = [] }
   try { notes = parseNotes(JSON.parse(data.read('annotations.json') ?? 'null')) } catch { notes = emptyNotes() }
   try { snapshots = parseSnapshots(JSON.parse(data.read('snapshots.json') ?? '[]')) } catch { snapshots = [] }
   try { readLater = parseReadLater(JSON.parse(data.read('readlater.json') ?? '[]')) } catch { readLater = [] }

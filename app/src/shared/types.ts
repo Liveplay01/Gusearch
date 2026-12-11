@@ -4,6 +4,7 @@ import type { Pin, Space } from '../core/spaces.ts'
 import type { StartLink } from '../core/start.ts'
 import type { TabGroup } from '../core/groups.ts'
 import type { VpnState } from '../core/vpn.ts'
+import type { Profile } from '../core/profiles.ts'
 
 export type TabInfo = {
   id: number
@@ -49,6 +50,30 @@ export type ApiInfo = { enabled: boolean; url: string; token: string; mcp: strin
 
 export type SyncStatus = { enabled: boolean; url: string; lastSync: number | null; lastError: string | null; busy: boolean; blocked: ('bookmark' | 'space' | 'pin')[] }
 
+export type ProfileState = { active: Profile; list: Profile[]; defaultId: string }
+
+// Auto-update status shown in Settings > Über. "off" is the normal state outside an installed build.
+export type UpdateState = {
+  phase: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'none' | 'error' | 'off'
+  current: string
+  version: string
+  percent: number
+  message: string
+  packaged: boolean
+  auto: boolean
+}
+
+// Windows keeps the real choice in UserChoice, so status reads that instead of trusting our own registration.
+export type DefaultBrowserState = {
+  platform: string
+  packaged: boolean
+  registered: boolean
+  http: string | null
+  https: string | null
+  isDefault: boolean
+  canSet: boolean
+}
+
 export type PermissionPrompt = { id: number; origin: string; text: string }
 
 export type FindState = { open: boolean; active: number; total: number }
@@ -69,6 +94,7 @@ export type SiteInfoState = {
   blockerOff: boolean
   jsOff: boolean
   keepAwake: boolean
+  noHistory: boolean
   permissions: { label: string; decision: 'allow' | 'deny' }[]
 }
 
@@ -96,7 +122,9 @@ export const INVOKE_CHANNELS = [
   'ext:list', 'ext:install', 'ext:remove',
   'menu:main', 'menu:shell', 'start:get', 'stats:get', 'import:detect', 'import:run', 'welcome:state', 'welcome:done', 'start:links-set', 'start:pick-image', 'start:clear-image', 'api:info', 'api:rotate',
   'qr:get', 'notes:get', 'notes:save', 'notes:highlight-rm', 'notes:scroll',
-  'site:info', 'site:toggle-blocker', 'site:toggle-dusk', 'site:toggle-js', 'site:set-zoom', 'site:toggle-awake', 'site:clear-permissions', 'site:clear',
+  'site:info', 'site:toggle-blocker', 'site:toggle-dusk', 'site:toggle-js', 'site:set-zoom', 'site:toggle-awake', 'site:toggle-history', 'site:clear-permissions', 'site:clear',
+  'profile:state', 'profile:menu', 'profile:create', 'profile:rename', 'profile:color', 'profile:switch', 'profile:remove',
+  'update:state', 'update:check', 'update:install', 'default:status', 'default:open',
   'snap:list', 'snap:save', 'snap:open', 'snap:remove',
   'test:blank-tab', // handler exists only when GUS_TEST_PORT is set: opens a blank tab
   'test:external', // handler exists only when GUS_TEST_PORT is set: the last link that asked to open another app
@@ -105,5 +133,5 @@ export const INVOKE_CHANNELS = [
 ] as const
 export type InvokeChannel = (typeof INVOKE_CHANNELS)[number]
 
-export const EVENT_CHANNELS = ['tabs', 'screen', 'config', 'find', 'toast', 'fullscreen', 'sidebar', 'sync', 'drag', 'permission', 'favicon', 'library', 'window', 'rename', 'group-rename', 'qr', 'notes', 'site-info', 'welcome'] as const
+export const EVENT_CHANNELS = ['tabs', 'screen', 'settings-page', 'config', 'find', 'toast', 'fullscreen', 'sidebar', 'sync', 'drag', 'permission', 'favicon', 'library', 'window', 'rename', 'group-rename', 'qr', 'notes', 'site-info', 'profile', 'update', 'welcome'] as const
 export type EventChannel = (typeof EVENT_CHANNELS)[number]

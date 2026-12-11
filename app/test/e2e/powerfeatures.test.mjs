@@ -79,6 +79,11 @@ test('qr code modal, site info inspector, and notes drawer work', async () => {
   await until(() => {
     try { return /127\.0\.0\.1/.test(readFileSync(join(h.profile, 'awake.json'), 'utf8')) } catch { return false }
   }, 'site sleep exception saved')
+  await h.ui.click('#si-history')
+  await until(() => {
+    try { return /127\.0\.0\.1/.test(readFileSync(join(h.profile, 'nohistory.json'), 'utf8')) } catch { return false }
+  }, 'site history exception saved')
+  assert.equal(await h.ui.locator('#si-history').getAttribute('aria-checked'), 'false')
   await h.ui.click('#si-qr')
   await until(() => h.ui.evaluate(() => !document.getElementById('qr-overlay').hidden && !!document.querySelector('#qr-box svg')), 'qr svg rendered')
   await h.ui.click('#qr-close')

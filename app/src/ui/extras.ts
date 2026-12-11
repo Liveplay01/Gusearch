@@ -6,7 +6,8 @@ import { displayUrl } from '../core/address.ts'
 import { ENGINES, engineByUrl } from '../core/engines.ts'
 import { MAX_START_LINKS, normalizeLinkUrl } from '../core/start.ts'
 import { LOOKS } from '../core/looks.ts'
-import type { ApiInfo, ConfigState, StartData, StartLink } from '../shared/types.ts'
+import { isHex, PRESETS } from '../core/color.ts'
+import type { ApiInfo, ConfigState, DefaultBrowserState, ProfileState, StartData, StartLink, UpdateState } from '../shared/types.ts'
 
 export type Ctx = {
   gus: { invoke: <T = unknown>(ch: string, ...a: unknown[]) => Promise<T>; on: (ch: string, cb: (p: never) => void) => () => void }
@@ -19,7 +20,7 @@ export type Ctx = {
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}): HTMLElementTagNameMap[K] => Object.assign(document.createElement(tag), props)
 
-const PAGES = ['allgemein', 'aussehen', 'start', 'tabs', 'tasten', 'erweiterungen', 'datenschutz', 'sync', 'api', 'daten', 'erweitert'] as const
+const PAGES = ['allgemein', 'aussehen', 'start', 'tabs', 'profil', 'tasten', 'erweiterungen', 'datenschutz', 'sync', 'api', 'daten', 'erweitert', 'ueber'] as const
 export type Page = (typeof PAGES)[number]
 
 // Which shortcut belongs to which control. The tooltip shows it only when appearance.shortcut_hints is on.
@@ -32,6 +33,7 @@ const BG_NAMES: [string, string][] = [['none', 'Schlicht'], ['dawn', 'Morgenrot'
 export function mountExtras(ctx: Ctx) {
   const { gus } = ctx
   const cfg = () => ctx.getCfg()
+  const accentHex = (): string => { const a = cfg()?.config.appearance.accent; return a && isHex(a) ? a : PRESETS[a ?? ''] ?? PRESETS.orange! }
 
   // ───── settings: one page at a time ─────
   let page: Page = 'allgemein'
@@ -79,6 +81,8 @@ export function mountExtras(ctx: Ctx) {
     ctx.syncSegs()
     if (page === 'api') void renderApi()
     if (page === 'start') void renderStartSettings()
+    if (page === 'profil') renderProfiles()
+    if (page === 'ueber') void loadAbout()
   }
   $('settings').addEventListener('click', (e) => {
     const a = (e.target as HTMLElement).closest<HTMLElement>('[data-page-go]')
@@ -382,6 +386,90 @@ export function mountExtras(ctx: Ctx) {
     apiInfo = await gus.invoke<ApiInfo>('api:rotate')
     void renderApi()
   })
+
+  // ───── profiles: each one is its own browser, so the list stays plain and explains the restart ─────
+  let profileInfo: ProfileState | null = null
+  function renderProfiles(): void {
+    if (!profileInfo) { void gus.invoke<ProfileState>('profile:state').then((s) => { profileInfo = s; if (page === 'profil') renderProfiles() }); return }
+    const list = $('profile-list')
+    if (list.contains(document.activeElement) && document.activeElement instanceof HTMLInputElement) return // do not rebuild under the cursor
+    list.replaceChildren(...profileInfo.list.map((p) => {
+      const activeId = profileInfo!.active.id
+      const row = el('div', { className: 'row' })
+      if (p.id === activeId) row.dataset.active = ''
+      const input = Object.assign(document.createElement('input'), { className: 'field', value: p.name, maxLength: 24 })
+      input.setAttribute('aria-label', `Name von ${p.name}`)
+      input.spellcheck = false
+      input.addEventListener('change', () => void gus.invoke('profile:rename', p.id, input.value))
+      // the colour marks the profile in the sidebar chip and in the switcher
+      const col = Object.assign(document.createElement('input'), { type: 'color', className: 'space-color', value: (p.color ? (isHex(p.color) ? p.color : PRESETS[p.color]!) : accentHex()).toLowerCase(), title: 'Farbe dieses Profils' })
+      col.setAttribute('aria-label', `Farbe von ${p.name}`)
+      col.dataset.own = p.color ? '1' : ''
+      col.addEventListener('change', () => void gus.invoke('profile:color', p.id, col.value.toUpperCase()))
+      const clr = Object.assign(document.createElement('button'), { className: 'ghost', textContent: 'Standard', hidden: !p.color, title: 'Farbe des Profils zurücksetzen' })
+      clr.addEventListener('click', () => void gus.invoke('profile:color', p.id, ''))
+      const active = p.id === activeId
+      const sw = Object.assign(document.createElement('button'), { className: 'ghost', textContent: active ? 'Aktiv' : 'Wechseln', disabled: active, title: active ? 'Dieses Profil ist gerade offen' : 'Gusearch startet mit diesem Profil neu' })
+      sw.addEventListener('click', () => void gus.invoke('profile:switch', p.id))
+      const rm = Object.assign(document.createElement('button'), {
+        className: 'ghost', textContent: 'Löschen',
+        disabled: p.id === profileInfo!.defaultId || active,
+        title: active ? 'Das offene Profil lässt sich nicht löschen' : p.id === profileInfo!.defaultId ? 'Das Standardprofil bleibt' : 'Profil samt Cookies und Erweiterungen in den Papierkorb legen',
+      })
+      rm.addEventListener('click', () => void gus.invoke('profile:remove', p.id))
+      row.append(input, col, clr, sw, rm)
+      return row
+    }))
+  }
+  $('profile-add').addEventListener('click', async () => {
+    const i = $<HTMLInputElement>('profile-new')
+    if (!i.value.trim()) return
+    await gus.invoke('profile:create', i.value)
+    i.value = ''
+    profileInfo = await gus.invoke<ProfileState>('profile:state')
+    renderProfiles()
+  })
+  void gus.invoke<ProfileState>('profile:state').then((s) => { profileInfo = s })
+  gus.on('profile', (s: ProfileState) => { profileInfo = s; if (page === 'profil') renderProfiles() })
+
+  // ───── about: version, updates, default browser ─────
+  let updateInfo: UpdateState | null = null
+  let defaultInfo: DefaultBrowserState | null = null
+  function renderAbout(u: UpdateState | null = updateInfo, d: DefaultBrowserState | null = defaultInfo): void {
+    if (!u) return
+    $('about-version').textContent = `Version ${u.current}${u.packaged ? '' : ' (Entwicklung)'}`
+    $('update-msg').textContent = u.message || 'Noch nicht geprüft'
+    $('update-install').hidden = u.phase !== 'ready'
+    const chk = $<HTMLButtonElement>('update-check')
+    const busy = u.phase === 'checking' || u.phase === 'available' || u.phase === 'downloading'
+    chk.disabled = busy
+    chk.textContent = u.phase === 'checking' ? 'Suche …' : u.phase === 'downloading' ? `Lädt ${u.percent}%` : 'Nach Updates suchen'
+    if (!d) return
+    $('default-msg').textContent = !d.packaged
+      ? 'Nur die installierte Version kann Standardbrowser werden'
+      : d.isDefault
+        ? 'Gusearch ist Standardbrowser für http und https'
+        : d.registered
+          ? 'Windows kennt Gusearch. Die Auswahl bleibt einmalig in den Windows-Einstellungen'
+          : 'Noch nicht bei Windows angemeldet. Installiere Gusearch und wähle es dann in den Einstellungen'
+    $('default-open').hidden = !d.canSet
+  }
+  async function loadAbout(): Promise<void> {
+    const [u, d] = await Promise.all([
+      gus.invoke<UpdateState>('update:state'),
+      gus.invoke<DefaultBrowserState>('default:status'),
+    ])
+    updateInfo = u
+    defaultInfo = d
+    renderAbout()
+  }
+  $('update-check').addEventListener('click', () => void gus.invoke('update:check'))
+  $('update-install').addEventListener('click', () => void gus.invoke('update:install'))
+  $('default-open').addEventListener('click', async () => {
+    await gus.invoke('default:open')
+    window.setTimeout(() => void gus.invoke<DefaultBrowserState>('default:status').then((d) => { defaultInfo = d; renderAbout() }), 1500)
+  })
+  gus.on('update', (s: UpdateState) => { updateInfo = s; if (page === 'ueber') renderAbout() })
 
   // ───── extensions: each pinned one is a block of its own ─────
   const extEls = new Map<string, HTMLElement>()

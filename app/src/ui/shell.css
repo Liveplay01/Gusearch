@@ -47,6 +47,15 @@ code, .mono { font-family: var(--mono); font-size: .92em; }
 .icon-btn[aria-pressed='true'] svg { fill: currentColor; }
 
 .spaces { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin: 0 0 var(--s2); padding: 3px; border-radius: var(--radius-pill); background: var(--soft); flex: none; }
+.profile-chip { display: flex; align-items: center; gap: var(--s2); width: 100%; min-height: 28px; margin: 0 0 var(--s2); padding: 0 var(--s2); flex: none; border: 0; border-radius: var(--radius-pill); background: var(--soft); color: var(--text-secondary); font: inherit; font-size: var(--t-sm); font-weight: 500; cursor: pointer; }
+.profile-chip:hover { color: var(--text); }
+.profile-chip:active { transform: scale(.99); }
+.profile-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .15); flex: none; }
+.profile-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.profile-chip .ico { width: 14px; height: 14px; opacity: .55; flex: none; }
+[data-layout='compact'] .profile-chip { justify-content: center; padding: 0; }
+[data-layout='compact'] .profile-chip .profile-name, [data-layout='compact'] .profile-chip .ico { display: none; }
+[data-layout='top'] .profile-chip { width: auto; margin: 0; }
 .spaces .mark { position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / var(--n, 1)); border-radius: var(--radius-pill); background: var(--surface); box-shadow: var(--shadow-sm); translate: calc(var(--i, 0) * 100%) 0; transition: translate var(--dur-base) var(--ease-spring); }
 .spaces button { position: relative; z-index: 1; min-width: 0; min-height: 26px; padding: 0 var(--s2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-sm); font-weight: 500; color: var(--text-secondary); border-radius: var(--radius-pill); transition: color var(--dur-fast), transform var(--dur-fast) var(--ease-out); }
 .spaces button:active { transform: scale(.98); }
@@ -307,6 +316,7 @@ browser-action-list { display: flex; align-items: center; -webkit-app-region: no
 .space-color::-webkit-color-swatch-wrapper { padding: 0; }
 .space-color::-webkit-color-swatch { border: 0; border-radius: 50%; }
 .space-color[data-own=''] { opacity: .55; }
+#profile-list .row[data-active] .field { border-color: var(--text-subtle); font-weight: 500; }
 .range { width: 11rem; flex: none; accent-color: var(--text); }
 .field.time { width: 6.5rem; }
 .field.pick { width: 13rem; font-family: var(--font); font-size: var(--t-md); }

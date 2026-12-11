@@ -659,7 +659,9 @@ export class TabManager {
   sleepIdle(now = Date.now()): number {
     let n = 0
     for (const t of this.tabs.values()) {
-      if (shouldSleep({ active: t.id === this.active || !!this.pair?.includes(t.id), audible: t.audible, loading: t.loading, lastActive: t.lastActive, awake: !!t.keepAwake || !!this.h.keepAwakeFor?.(t.url) }, now, this.h.sleepAfterMinutes())) {
+      // awake = has a renderer (only those can be put to sleep); keepAwake = the person or a site exception wants it awake.
+      const keep = !!t.keepAwake || !!this.h.keepAwakeFor?.(t.url)
+      if (shouldSleep({ active: t.id === this.active || !!this.pair?.includes(t.id), audible: t.audible, loading: t.loading, lastActive: t.lastActive, awake: !!t.view, keepAwake: keep }, now, this.h.sleepAfterMinutes())) {
         if (this.sleep(t.id)) n++
       }
     }

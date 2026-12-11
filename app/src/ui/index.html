@@ -92,6 +92,11 @@
 
     <!-- A zone holds parts (the shell's own controls) and blocks in the order the user chose. This markup is the default layout; ui.ts moves the parts. -->
     <div class="zone" id="blocks-sidebar" data-slot="sidebar" data-label="Seitenleiste" data-hook="blocks-sidebar">
+      <button class="profile-chip" id="profile-switch" aria-haspopup="menu" title="Profil wechseln">
+        <span class="profile-dot" id="profile-dot" aria-hidden="true"></span>
+        <span class="profile-name" id="profile-label">Standard</span>
+        <svg class="ico" aria-hidden="true"><use href="#i-down"/></svg>
+      </button>
       <div class="spaces" id="spaces" role="group" aria-label="Spaces" title="Spaces: getrennte Sammlungen von Tabs, zum Beispiel Arbeit und Privat"><span class="mark" aria-hidden="true"></span></div>
       <div class="pins" id="pins" role="group" aria-label="Angepinnte Seiten" title="Angepinnte Seiten: bleiben immer hier und schlafen, wenn du sie nicht brauchst" hidden></div>
       <nav class="tabs" id="tabs" role="tablist" aria-label="Offene Tabs" aria-orientation="vertical"></nav>
@@ -209,6 +214,7 @@
           <a href="#p-allgemein" data-page-go="allgemein"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg>Suche</a>
           <a href="#p-start" data-page-go="start"><svg class="ico" aria-hidden="true"><use href="#i-home"/></svg>Startseite</a>
           <a href="#p-tabs" data-page-go="tabs"><svg class="ico" aria-hidden="true"><use href="#i-tabs"/></svg>Tabs und Spaces</a>
+          <a href="#p-profil" data-page-go="profil"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg>Profile</a>
           <a href="#p-daten" data-page-go="daten"><svg class="ico" aria-hidden="true"><use href="#i-bookmark"/></svg>Lesezeichen und Verlauf</a>
           <h3 class="s-grp">Aussehen und Bedienung</h3>
           <a href="#p-aussehen" data-page-go="aussehen"><svg class="ico" aria-hidden="true"><use href="#i-brush"/></svg>Aussehen und Layout</a>
@@ -220,6 +226,7 @@
           <a href="#p-erweiterungen" data-page-go="erweiterungen"><svg class="ico" aria-hidden="true"><use href="#i-puzzle"/></svg>Erweiterungen</a>
           <a href="#p-api" data-page-go="api"><svg class="ico" aria-hidden="true"><use href="#i-code"/></svg>KI und Skripte</a>
           <a href="#p-erweitert" data-page-go="erweitert"><svg class="ico" aria-hidden="true"><use href="#i-sliders"/></svg>Erweitert</a>
+          <a href="#p-ueber" data-page-go="ueber"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg>Über</a>
         </nav>
         <div class="s-main" id="s-main">
           <section id="s-bibliothek" data-page="daten">
@@ -313,6 +320,14 @@
               <div class="inline"><input class="field" id="space-new" type="text" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Zum Beispiel Schule"><button class="ghost solid" id="space-add">Anlegen</button></div></div>
           </section>
 
+          <section id="s-profil" data-page="profil">
+            <h3>Profile</h3>
+            <p class="lede">Ein Profil ist ein eigener Browser: eigene Cookies, Erweiterungen, Verlauf und Einstellungen. Praktisch für Arbeit und Privat. Beim Wechseln startet Gusearch neu.</p>
+            <div id="profile-list"></div>
+            <div class="row stack"><label class="lbl" for="profile-new"><b>Neues Profil</b><small>Name, höchstens 24 Zeichen</small></label>
+              <div class="inline"><input class="field" id="profile-new" type="text" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Zum Beispiel Arbeit"><button class="ghost solid" id="profile-add">Anlegen</button></div></div>
+          </section>
+
           <section id="s-tabs" data-page="tabs">
             <h3>Tabs</h3>
             <p class="lede">Ein schlafender Tab gibt seinen Speicher frei und lädt beim Öffnen neu.</p>
@@ -372,6 +387,20 @@
               <button class="switch" role="switch" aria-checked="false" aria-label="config.toml anzeigen" id="code-toggle"></button></div>
             <div class="row"><div class="lbl"><b>Profilordner</b><small>Konfiguration, Verlauf, Lesezeichen, Themes</small></div>
               <button class="ghost" id="profile-open">Öffnen</button></div>
+          </section>
+
+          <section id="s-ueber" data-page="ueber">
+            <h3>Über Gusearch</h3>
+            <p class="lede">Version, Updates und die Rolle als Standardbrowser. Updates werden im Hintergrund geladen und erst beim nächsten Start angewendet.</p>
+            <div class="row"><div class="lbl"><b>Gusearch</b><small id="about-version">Version wird geladen …</small></div>
+              <button class="ghost" id="update-check">Nach Updates suchen</button></div>
+            <div class="row"><div class="lbl"><b>Update</b><small id="update-msg">Noch nicht geprüft</small></div>
+              <div class="inline"><button class="ghost solid" id="update-install" hidden>Neu starten und installieren</button></div></div>
+            <div class="row"><div class="lbl"><b>Im Hintergrund nach Updates suchen</b><small>Täglich eine kurze Anfrage an GitHub. Geladen wird nur eine neue Version, nie ungefragt neu gestartet</small></div>
+              <button class="switch" role="switch" aria-checked="true" aria-label="Im Hintergrund nach Updates suchen" data-set="update.check" data-bool></button></div>
+            <div class="row"><div class="lbl"><b>Standardbrowser</b><small id="default-msg">Status wird geprüft …</small></div>
+              <button class="ghost" id="default-open">Windows-Einstellungen</button></div>
+            <div class="row"><div class="lbl"><b>Signierte Installationen</b><small>Release-Builds werden signiert. Die Signatur einer Datei prüfst du mit <code>scripts/verify-signature.ps1</code></small></div></div>
           </section>
 
           <section id="s-sync" data-page="sync">
@@ -537,6 +566,7 @@
         <div class="row"><span class="si-lbl"><svg class="ico"><use href="#i-moon"/></svg>Seite abdunkeln</span><button class="switch" role="switch" aria-checked="false" aria-label="Seite abdunkeln" id="si-dusk"></button></div>
         <div class="row"><span class="si-lbl"><svg class="ico"><use href="#i-shield"/></svg>Tracker und Werbung blockieren</span><button class="switch" role="switch" aria-checked="true" aria-label="Tracker und Werbung blockieren" id="si-blocker"></button></div>
         <div class="row"><span class="si-lbl"><svg class="ico"><use href="#i-code"/></svg>JavaScript erlauben</span><button class="switch" role="switch" aria-checked="true" aria-label="JavaScript erlauben" id="si-js"></button></div>
+        <div class="row"><span class="si-lbl"><svg class="ico"><use href="#i-clock"/></svg>Im Verlauf speichern</span><button class="switch" role="switch" aria-checked="true" aria-label="Im Verlauf speichern" id="si-history"></button></div>
       </div>
       <div class="si-permissions" id="si-permissions" hidden></div>
       <div class="pop-foot">

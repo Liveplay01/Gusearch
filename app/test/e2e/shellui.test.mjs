@@ -36,6 +36,36 @@ test('settings show one page at a time', async () => {
   assert.equal(await h.ui.locator('[data-page-go="api"]').getAttribute('aria-current'), 'page')
 })
 
+test('about page: version, update state and the real default-browser status', async () => {
+  await h.ui.click('[data-page-go="ueber"]')
+  assert.deepEqual(await h.ui.evaluate(() => [...document.querySelectorAll('#s-main > section')].filter((s) => s.offsetParent).map((s) => s.id)), ['s-ueber'])
+  assert.match(await h.ui.locator('#about-version').textContent(), /^Version \d+\.\d+\.\d+/)
+  const upd = await h.ui.evaluate(() => window.gus.invoke('update:state'))
+  assert.equal(upd.current, upd.current.match(/^\d+\.\d+\.\d+/)?.[0])
+  assert.equal(upd.packaged, false)
+  assert.equal(await h.ui.locator('#update-install').isVisible(), false)
+  const def = await h.ui.evaluate(() => window.gus.invoke('default:status'))
+  assert.equal(def.platform, process.platform)
+  assert.equal(def.canSet, false, 'only an installed build can send Windows to its settings')
+  assert.match(await h.ui.locator('#default-msg').textContent(), /installierte Version|Standardbrowser|Windows kennt/)
+})
+
+test('profiles: creating a second identity writes the registry and keeps the open one', async () => {
+  await h.ui.click('[data-page-go="profil"]')
+  await h.ui.fill('#profile-new', 'Arbeit')
+  await h.ui.click('#profile-add')
+  await until(() => /"name": "Arbeit"/.test(readFileSync(join(h.profile, 'profiles.json'), 'utf8')), 'profile saved')
+  await until(() => h.ui.evaluate(() => document.querySelectorAll('#profile-list .row').length === 2), 'two profile rows')
+  assert.equal(await h.ui.locator('#profile-list .row[data-active] input.field').inputValue(), 'Standard')
+  assert.equal(await h.ui.locator('#profile-list .row[data-active] button', { hasText: 'Aktiv' }).isDisabled(), true)
+  assert.equal(await h.ui.locator('#profile-label').textContent(), 'Standard')
+  const labels = await h.ui.locator('#profile-list .row input.field[aria-label]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))
+  assert.deepEqual(labels, ['Name von Standard', 'Name von Arbeit'])
+  const st = await h.ui.evaluate(() => window.gus.invoke('profile:state'))
+  assert.equal(st.list.length, 2)
+  assert.equal(st.active.id, 'default')
+})
+
 test('search engine is a pick list; "Eigene" reveals the address field', async () => {
   await h.ui.click('[data-page-go="allgemein"]')
   assert.equal(await h.ui.locator('#engine').isVisible(), false)

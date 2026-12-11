@@ -15,12 +15,15 @@
     "test": "node --test \"test/unit/*.test.ts\"",
     "test:e2e": "npm run build && node --test --test-concurrency=1 \"test/e2e/*.test.mjs\"",
     "check": "npm run typecheck && npm test",
-    "installer": "npm run build && electron-builder --win nsis"
+    "installer": "npm run build && electron-builder --win nsis",
+    "installer:azure": "npm run build && electron-builder --win nsis --config build/electron-builder.azure.cjs",
+    "verify:signature": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-signature.ps1"
   },
   "dependencies": {
     "@ghostery/adblocker-electron": "^2.20.3",
     "electron-chrome-extensions": "^4.10.0",
     "electron-chrome-web-store": "^0.13.0",
+    "electron-updater": "^6.8.11",
     "smol-toml": "^1.9.1"
   },
   "devDependencies": {
@@ -52,6 +55,14 @@
     "electronLanguages": [
       "de",
       "en-US"
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Liveplay01",
+        "repo": "Gusearch",
+        "releaseType": "release"
+      }
     ],
     "win": {
       "target": [
