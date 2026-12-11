@@ -1,5 +1,6 @@
 // Spaces and pins as plain data. Pure; persistence is main's job. Shaped for sync later: flat records with ids.
-export type Space = { id: string; name: string; isolated?: boolean }
+import { isAccent } from './color.ts'
+export type Space = { id: string; name: string; isolated?: boolean; color?: string } // color: preset name or #RRGGBB, overrides the accent while this space is open
 export type Pin = { id: string; spaceId: string; url: string; title: string }
 export type Workspace = { spaces: Space[]; pins: Pin[] }
 
@@ -27,6 +28,12 @@ export function renameSpace(w: Workspace, id: string, name: string): Workspace {
 
 export function toggleSpaceIsolation(w: Workspace, id: string): Workspace {
   return { ...w, spaces: w.spaces.map((s) => (s.id === id ? { ...s, isolated: !s.isolated } : s)) }
+}
+
+// Empty string clears the colour; anything that is not a preset or #RRGGBB is ignored.
+export function setSpaceColor(w: Workspace, id: string, color: string): Workspace {
+  if (color !== '' && !isAccent(color)) return w
+  return { ...w, spaces: w.spaces.map((s) => { if (s.id !== id) return s; const { color: _old, ...rest } = s; return color ? { ...rest, color } : rest }) }
 }
 
 // The last space cannot be removed. Its pins move to the first remaining space.
@@ -58,7 +65,7 @@ export function neighbourSpace(w: Workspace, current: string, dir: 1 | -1): stri
 export function parseWorkspace(raw: unknown): Workspace {
   const o = (raw && typeof raw === 'object' ? raw : {}) as { spaces?: unknown; pins?: unknown }
   const spaces = (Array.isArray(o.spaces) ? o.spaces : []).flatMap((s: Partial<Space>) =>
-    typeof s?.id === 'string' && typeof s?.name === 'string' && cleanName(s.name) ? [{ id: s.id, name: cleanName(s.name), ...(s.isolated ? { isolated: true } : {}) }] : [])
+    typeof s?.id === 'string' && typeof s?.name === 'string' && cleanName(s.name) ? [{ id: s.id, name: cleanName(s.name), ...(s.isolated ? { isolated: true } : {}), ...(isAccent(s.color) ? { color: s.color } : {}) }] : [])
   if (!spaces.length) return emptyWorkspace()
   const ids = new Set(spaces.map((s) => s.id))
   const pins = (Array.isArray(o.pins) ? o.pins : []).flatMap((p: Partial<Pin>) =>

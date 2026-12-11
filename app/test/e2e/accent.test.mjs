@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { launch, until } from './harness.mjs'
 
 let h
-before(async () => { h = await launch({ port: 9353 }); await h.ui.click('#btn-settings'); await until(async () => (await h.screen()) === 'settings', 'settings open') })
+before(async () => { h = await launch({ port: 9353 }); await h.ui.click('#btn-settings'); await until(async () => (await h.screen()) === 'settings', 'settings open'); await h.ui.click('[data-page-go="aussehen"]') })
 after(() => h?.close())
 
 const css = (name) => h.ui.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim().toUpperCase(), name)

@@ -4,6 +4,7 @@ import { ACTIONS, ACTION_LABELS, type ActionName } from './actions.ts'
 export type Command = { id: string; label: string; action?: ActionName }
 
 export const EXTRA_COMMANDS: Command[] = [
+  { id: 'show_welcome', label: 'Willkommen: Import, Look und Tipps' },
   { id: 'import_bookmarks', label: 'Lesezeichen importieren …' },
   { id: 'open_config', label: 'config.toml öffnen' },
   { id: 'open_profile', label: 'Profilordner öffnen' },
@@ -23,14 +24,18 @@ export const EXTRA_COMMANDS: Command[] = [
   { id: 'swap_split', label: 'Geteilte Ansicht tauschen' },
   { id: 'pip', label: 'Video schwebend anzeigen' },
   { id: 'toggle_fast', label: 'Schnellmodus ein/aus (keine Animationen)' },
+  { id: 'toggle_vpn', label: 'VPN ein/aus (Tor, nur dieser Browser)' },
+  { id: 'toggle_liquid', label: 'Flüssige Bewegung ein/aus' },
   { id: 'clear_site', label: 'Daten dieser Website löschen und neu laden' },
   { id: 'dusk', label: 'Dunkle Seite erzwingen ein/aus (für diese Website)' },
   { id: 'screenshot', label: 'Seite als Bild speichern' },
   { id: 'screenshot_full', label: 'Ganze Seite als Bild speichern' },
+  { id: 'screenshot_region', label: 'Ausschnitt der Seite als Bild speichern' },
   { id: 'save_pdf', label: 'Seite als PDF speichern' },
   { id: 'export_bookmarks', label: 'Lesezeichen exportieren …' },
   { id: 'export_history', label: 'Verlauf exportieren …' },
   { id: 'rename_tab', label: 'Tab umbenennen' },
+  { id: 'group_tab', label: 'Tab gruppieren oder aus Gruppe lösen' },
   { id: 'close_duplicates', label: 'Doppelte Tabs schließen' },
   { id: 'sleep_others', label: 'Andere Tabs schlafen legen' },
   { id: 'save_snapshot', label: 'Offene Tabs als Sitzung speichern' },
@@ -53,6 +58,7 @@ export const EXTRA_COMMANDS: Command[] = [
   { id: 'history_site', label: 'Verlauf dieser Website löschen' },
   { id: 'bookmark_all', label: 'Alle Tabs dieses Spaces als Lesezeichen' },
   { id: 'mute_all', label: 'Alle Tabs stummschalten' },
+  { id: 'check_update', label: 'Nach Updates suchen' },
 ]
 
 export const ALL_COMMANDS: Command[] = [

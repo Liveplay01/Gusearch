@@ -2,11 +2,12 @@
 import { parse } from 'smol-toml'
 import { ALL_COMMANDS } from './commands.ts'
 
-export const SLOTS = ['sidebar', 'topbar', 'bottombar', 'start'] as const
-// link/command are buttons, text is a label, style is CSS only. clock, date, tabcount, blocked, greeting show live values; search is an inline search field.
-export const TYPES = ['link', 'command', 'text', 'style', 'clock', 'date', 'tabcount', 'blocked', 'greeting', 'search'] as const
+export const SLOTS = ['sidebar', 'topbar', 'bottombar', 'sidetop', 'start'] as const
+// link/command are buttons, text is a label, style is CSS only. clock, date, tabcount, blocked, greeting show live values; search is an inline search field; note is a small notepad.
+export const TYPES = ['link', 'command', 'text', 'style', 'clock', 'date', 'tabcount', 'blocked', 'greeting', 'search', 'note'] as const
 const NEEDS_LABEL = ['link', 'command', 'text']
-export const ICONS = ['plus', 'search', 'panel', 'book', 'split', 'lock', 'go', 'cmd', 'star', 'gear', 'moon', 'sound', 'reload'] as const
+export const ICONS = ['plus', 'search', 'panel', 'book', 'split', 'lock', 'go', 'cmd', 'star', 'gear', 'moon', 'sound', 'reload', 'more',
+  'sleep', 'private', 'eye-off', 'key', 'trash', 'print', 'user', 'reader', 'archive', 'download', 'globe', 'copy', 'pip', 'undo', 'zoom-in', 'zoom-out', 'zoom-reset', 'layout', 'spaces', 'home', 'keyboard', 'sync', 'code', 'sliders', 'bookmark', 'sun', 'folder', 'shield', 'note', 'tabs', 'calendar', 'clock', 'image', 'puzzle', 'pin', 'info', 'qr'] as const
 
 export type Block = {
   id: string
@@ -62,8 +63,8 @@ export function parseBlock(id: string, text: string): BlockResult {
 export const TEMPLATE = (name: string): string => `# Ein Baustein. Speichern genügt, er erscheint sofort in Einstellungen > Bibliothek.
 name = "${name.replace(/["\\\n]/g, '')}"
 description = "Was der Baustein tut"
-slot = "sidebar"        # sidebar | topbar | bottombar | start
-type = "link"           # link | command | text | style | clock | date | tabcount | blocked | greeting | search
+slot = "sidebar"        # sidebar | sidetop | topbar | bottombar | start
+type = "link"           # link | command | text | style | clock | date | tabcount | blocked | greeting | search | note
 label = "Beispiel"
 icon = "go"             # optional: ${ICONS.join(' | ')}
 url = "https://example.org"   # nur bei type = "link"

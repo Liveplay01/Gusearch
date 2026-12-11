@@ -30,6 +30,20 @@ Die Oberfläche bewegt sich, damit Änderungen verständlich bleiben: Etwas, das
 
 Der Seiteninhalt (die Webseite selbst) wird nie animiert: Er ist eine eigene Ansicht über der Oberfläche. Deshalb gibt es auch keinen Abgang beim Schließen der Einstellungen, wenn dahinter eine Seite liegt, und die Seitenleiste ändert ihre Breite nicht animiert, denn das würde die Seite in jedem Bild neu in der Größe ändern.
 
+## Flüssige Bewegung
+
+Die Handschrift von gustaff.dev: Formen strecken sich wie Tropfen und federn in ihre Lage. Standard an, einstellbar direkt unter dem Schnellmodus (`appearance.liquid`, Befehlsleiste „Flüssige Bewegung“). Der Schnellmodus und „Bewegung reduzieren“ des Systems schalten sie immer ab; `html[data-liquid]` gibt es dann nicht.
+
+| Wo | Was |
+|---|---|
+| Space-Umschalter, Segment-Schalter | Die Markierung besteht aus zwei Pillen, eine eilt voraus, eine folgt. Ein Goo-Filter (`#goo-ui`: Weichzeichnen, Alpha hart schneiden) verschmilzt sie, solange sie sich bewegen (`data-flow`). In Ruhe ist es eine scharfe Pille |
+| Hell/Dunkel | Das neue Schema wächst als Kreis aus dem Klick (View Transition, `clip-path`). Zu Hell zieht sich das dunkle zurück. Ohne frischen Klick aus der Fenstermitte |
+| Befehlsleiste, Hinweis, Berechtigung, Suche, Zoom | Kommen gestaucht herein und federn auf (`--ease-wobble`) |
+| Schalter, Knöpfe | Der Knopf des Schalters zieht sich beim Drücken in die Länge; Knöpfe federn nach dem Loslassen |
+| Ladebalken | Streckt sich beim Beschleunigen, statt gleichmäßig zu gleiten |
+
+Kosten: Filter und Kreis laufen nur während der Bewegung, nichts im Leerlauf. Seiteninhalt bleibt unberührt.
+
 ## Schnellmodus
 
 Ein: Einstellungen > Aussehen > Schnellmodus, oder Befehlsleiste (`Strg L`, dann `>` „Schnellmodus“), oder in `config.toml`:

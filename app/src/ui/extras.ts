@@ -1,0 +1,516 @@
+// Gusearch UI, part two: settings pages, search engine picker, start page, interface (API) panel, pinned extensions,
+// tooltips, sidebar resizing and the three-dot menu. ui.ts owns the state and hands it over through `Ctx`.
+import { ACTIONS, type ActionName } from '../core/actions.ts'
+import { label } from '../core/keys.ts'
+import { displayUrl } from '../core/address.ts'
+import { ENGINES, engineByUrl } from '../core/engines.ts'
+import { MAX_START_LINKS, normalizeLinkUrl } from '../core/start.ts'
+import { LOOKS } from '../core/looks.ts'
+import type { ApiInfo, ConfigState, StartData, StartLink } from '../shared/types.ts'
+
+export type Ctx = {
+  gus: { invoke: <T = unknown>(ch: string, ...a: unknown[]) => Promise<T>; on: (ch: string, cb: (p: never) => void) => () => void }
+  getCfg: () => ConfigState | null
+  getScreen: () => string
+  syncSegs: () => void
+  paintFav: (el: HTMLElement, url: string, letter: string) => void
+}
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T
+const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}): HTMLElementTagNameMap[K] => Object.assign(document.createElement(tag), props)
+
+const PAGES = ['allgemein', 'aussehen', 'start', 'tabs', 'tasten', 'erweiterungen', 'datenschutz', 'sync', 'api', 'daten', 'erweitert'] as const
+export type Page = (typeof PAGES)[number]
+
+// Which shortcut belongs to which control. The tooltip shows it only when appearance.shortcut_hints is on.
+const TIP_KEYS: Record<string, ActionName> = {
+  'btn-back': 'back', 'btn-fwd': 'forward', 'btn-reload': 'reload', 'btn-sidebar': 'toggle_sidebar', 'btn-sidebar-open': 'toggle_sidebar',
+  'btn-star': 'bookmark', 'btn-notes': 'notes', 'btn-settings': 'settings', pill: 'focus_bar',
+}
+const BG_NAMES: [string, string][] = [['none', 'Schlicht'], ['dawn', 'Morgenrot'], ['ocean', 'Ozean'], ['forest', 'Wald'], ['dusk', 'Dämmerung'], ['graphite', 'Graphit']]
+
+export function mountExtras(ctx: Ctx) {
+  const { gus } = ctx
+  const cfg = () => ctx.getCfg()
+
+  // ───── settings: one page at a time ─────
+  let page: Page = 'allgemein'
+  // ───── settings search: typing shows every matching row of every page, so nobody has to know which page holds it ─────
+  const sq = $<HTMLInputElement>('s-search')
+  const sections = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('#s-main > section')]
+  const clearFilter = (): void => {
+    document.querySelectorAll('#s-main [data-nomatch]').forEach((e) => e.removeAttribute('data-nomatch'))
+    $('settings').removeAttribute('data-searching')
+    $('s-none').hidden = true
+  }
+  function filterSettings(): void {
+    const q = sq.value.trim().toLowerCase()
+    clearFilter()
+    if (!q) { showPage(page); return }
+    $('settings').setAttribute('data-searching', '')
+    document.querySelectorAll('#settings [data-page-go]').forEach((a) => a.removeAttribute('aria-current'))
+    const words = q.split(/\s+/)
+    const text = (e: HTMLElement): string => `${e.textContent ?? ''} ${[...e.querySelectorAll('[aria-label]')].map((x) => x.getAttribute('aria-label')).join(' ')}`.toLowerCase()
+    let any = false
+    for (const s of sections()) {
+      s.hidden = false
+      const rows = [...s.querySelectorAll<HTMLElement>('.row')].filter((r) => r.offsetParent !== null)
+      let hit = false
+      for (const r of rows) {
+        const t = text(r)
+        const ok = words.every((w) => t.includes(w) || (s.querySelector('h3')?.textContent ?? '').toLowerCase().includes(w))
+        if (ok) hit = true; else r.setAttribute('data-nomatch', '')
+      }
+      if (!hit) s.setAttribute('data-nomatch', '')
+      else { any = true; s.querySelectorAll<HTMLElement>('.lede').forEach((l) => l.setAttribute('data-nomatch', '')) }
+    }
+    $('s-none').hidden = any
+    $('s-main').scrollTop = 0
+  }
+  sq.addEventListener('input', filterSettings)
+  sq.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sq.value) { e.preventDefault(); e.stopPropagation(); sq.value = ''; filterSettings() } })
+
+  function showPage(p: string): void {
+    if (sq.value) { sq.value = ''; clearFilter() }
+    page = (PAGES as readonly string[]).includes(p) ? (p as Page) : 'allgemein'
+    document.querySelectorAll<HTMLElement>('#s-main > section').forEach((s) => { s.hidden = s.dataset.page !== page })
+    document.querySelectorAll<HTMLElement>('#settings [data-page-go]').forEach((a) => { if (a.dataset.pageGo === page) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current') })
+    $('s-main').scrollTop = 0
+    ctx.syncSegs()
+    if (page === 'api') void renderApi()
+    if (page === 'start') void renderStartSettings()
+  }
+  $('settings').addEventListener('click', (e) => {
+    const a = (e.target as HTMLElement).closest<HTMLElement>('[data-page-go]')
+    if (!a) return
+    e.preventDefault()
+    showPage(a.dataset.pageGo!)
+  })
+
+  // ───── search engine: a pick list, "Eigene" reveals the address field ─────
+  let customEngine = false
+  function renderEngines(): void {
+    const c = cfg()
+    if (!c) return
+    const cur = c.config.search.engine
+    const custom = !engineByUrl(cur) || customEngine
+    const input = $<HTMLInputElement>('engine')
+    input.hidden = !custom
+    $('engine-pick').replaceChildren(...ENGINES.map((en) => {
+      const b = el('button', { textContent: en.name, type: 'button' })
+      b.setAttribute('aria-pressed', String(!custom && en.url === cur))
+      b.addEventListener('click', () => { customEngine = false; void gus.invoke('config:set', 'search', 'engine', en.url) })
+      return b
+    }), (() => {
+      const b = el('button', { textContent: 'Eigene …', type: 'button' })
+      b.setAttribute('aria-pressed', String(custom))
+      b.addEventListener('click', () => { customEngine = true; renderEngines(); input.focus() })
+      return b
+    })())
+  }
+
+  // ───── start page ─────
+  let startData: StartData | null = null
+  let startKey = ''
+  let clockTimer: number | undefined
+  let wasBlank = false
+  async function loadStart(): Promise<StartData | null> {
+    const c = cfg()
+    if (!c) return startData
+    const k = JSON.stringify(c.config.start)
+    if (!startData || k !== startKey) { startKey = k; startData = await gus.invoke<StartData>('start:get') }
+    return startData
+  }
+  function tickClock(): void {
+    clearTimeout(clockTimer)
+    const box = $('start-clock')
+    if (box.hidden) return
+    const now = new Date()
+    box.textContent = now.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
+    clockTimer = window.setTimeout(tickClock, 60_000 - (now.getSeconds() * 1000 + now.getMilliseconds()))
+  }
+  async function renderStart(blank: boolean): Promise<void> {
+    const c = cfg()
+    if (!c) return
+    const s = c.config.start
+    const start = $('start')
+    start.dataset.bg = s.background
+    const d = await loadStart()
+    if (s.background === 'image' && d?.bg) start.style.backgroundImage = `url("${d.bg}")` // CSSOM, allowed under the CSP
+    else start.style.removeProperty('background-image')
+    $('start-clock').hidden = !s.clock
+    tickClock()
+    $('start-search').hidden = !s.search
+    let rows: StartLink[] = []
+    if (s.links === 'custom') rows = d?.links ?? []
+    else if (s.links === 'bookmarks') rows = (await gus.invoke<{ url: string; title: string }[]>('lib:list', 'bookmark', '')).slice(0, 8).map((r) => ({ title: r.title || displayUrl(r.url), url: r.url }))
+    // A fresh profile has no bookmarks: show the sites visited most recently, one per site, so the page is never a blank wall.
+    let fromHistory = false
+    if (!rows.length && s.links === 'bookmarks') {
+      const seen = new Set<string>()
+      for (const r of await gus.invoke<{ url: string; title: string }[]>('lib:list', 'history', '')) {
+        let host = ''
+        try { host = new URL(r.url).host } catch { continue }
+        if (seen.has(host) || !/^https?:/.test(r.url)) continue
+        seen.add(host)
+        rows.push({ title: r.title || displayUrl(r.url), url: r.url })
+        if (rows.length >= 8) break
+      }
+      fromHistory = rows.length > 0
+    }
+    const h = new Date().getHours()
+    $('start-greet').textContent = h < 5 ? 'Noch wach? Gute Nacht.' : h < 11 ? 'Guten Morgen.' : h < 17 ? 'Guten Tag.' : 'Guten Abend.'
+    const hint = $('start-hint')
+    hint.hidden = rows.length > 0 || s.links === 'off'
+    hint.textContent = 'Noch leer hier. Tipp etwas ein, danach füllt sich das von selbst. Strg+L öffnet die Suche überall.'
+    const proof = $('start-proof')
+    const st = await gus.invoke<{ today: number; total: number; since: string }>('stats:get')
+    const asleep = document.querySelectorAll('.tab[data-state="sleeping"]').length
+    const bits = [st.today ? `Heute ${st.today.toLocaleString('de-DE')} Tracker gestoppt` : '', asleep ? `${asleep} ${asleep === 1 ? 'Tab schläft' : 'Tabs schlafen'}` : ''].filter(Boolean)
+    proof.hidden = !bits.length
+    proof.textContent = bits.join(' · ')
+    proof.title = `Seit ${st.since}: ${st.total.toLocaleString('de-DE')} Anfragen gestoppt. Alles bleibt auf diesem Rechner.`
+    const chips = $('start-chips')
+    chips.title = fromHistory ? 'Zuletzt besucht' : ''
+    const key = rows.map((r) => `${r.title}\n${r.url}`).join('\n')
+    if (chips.dataset.sig !== key) {
+      chips.dataset.sig = key
+      chips.replaceChildren(...rows.map((r) => {
+        const b = el('button', { className: 'chip', type: 'button' })
+        const fav = el('span', { className: 'fav' })
+        fav.setAttribute('aria-hidden', 'true')
+        ctx.paintFav(fav, r.url, (r.title || displayUrl(r.url) || '·').trim().charAt(0))
+        b.append(fav, el('span', { textContent: r.title || displayUrl(r.url) }))
+        b.addEventListener('click', () => void gus.invoke('nav:go', r.url, false))
+        return b
+      }))
+    }
+    if (blank && !wasBlank && ctx.getScreen() === 'browse' && s.search) $<HTMLInputElement>('start-input').focus({ preventScroll: true })
+    wasBlank = blank
+  }
+  $('start-search').addEventListener('submit', (e) => {
+    e.preventDefault()
+    const i = $<HTMLInputElement>('start-input')
+    if (!i.value.trim()) return
+    void gus.invoke('nav:go', i.value, false)
+    i.value = ''
+  })
+
+  // start page settings: background chips, picture, custom links
+  async function renderStartSettings(): Promise<void> {
+    const c = cfg()
+    if (!c) return
+    const s = c.config.start
+    const d = await loadStart()
+    const hasImg = !!d?.bg
+    const names: [string, string][] = [...BG_NAMES, ['image', hasImg ? 'Eigenes Bild' : 'Bild …']]
+    $('start-bg').replaceChildren(...names.map(([v, name]) => {
+      const b = el('button', { textContent: name, type: 'button' })
+      b.setAttribute('aria-pressed', String(s.background === v))
+      b.addEventListener('click', async () => {
+        if (v === 'image' && !hasImg) { await pickImage(); return }
+        await gus.invoke('config:set', 'start', 'background', v)
+      })
+      return b
+    }))
+    $('start-clear').hidden = !hasImg
+    const edit = $('start-links-edit')
+    edit.hidden = s.links !== 'custom'
+    if (!edit.hidden) renderLinkEditor(d?.links ?? [])
+  }
+  async function pickImage(): Promise<void> {
+    startData = await gus.invoke<StartData>('start:pick-image')
+    startKey = ''
+    void renderStartSettings()
+  }
+  $('start-pick').addEventListener('click', () => void pickImage())
+  $('start-clear').addEventListener('click', async () => { startData = await gus.invoke<StartData>('start:clear-image'); startKey = ''; void renderStartSettings() })
+  function renderLinkEditor(links: StartLink[]): void {
+    $('start-links-list').replaceChildren(...links.map((l, i) => {
+      const row = el('div', { className: 'row' })
+      const lbl = el('div', { className: 'lbl' })
+      lbl.append(el('b', { textContent: l.title }), el('small', { textContent: displayUrl(l.url) }))
+      const rm = el('button', { className: 'ghost', textContent: 'Entfernen', type: 'button' })
+      rm.setAttribute('aria-label', `${l.title} entfernen`)
+      rm.addEventListener('click', () => void saveLinks(links.filter((_, j) => j !== i)))
+      row.append(lbl, rm)
+      return row
+    }))
+    ;($('start-link-add') as HTMLButtonElement).disabled = links.length >= MAX_START_LINKS
+  }
+  async function saveLinks(links: StartLink[]): Promise<void> {
+    startData = await gus.invoke<StartData>('start:links-set', links)
+    startKey = JSON.stringify(cfg()?.config.start)
+    renderLinkEditor(startData.links)
+    void renderStart(wasBlank)
+  }
+  $('start-link-add').addEventListener('click', async () => {
+    const name = $<HTMLInputElement>('start-link-name')
+    const url = $<HTMLInputElement>('start-link-url')
+    const msg = $('start-link-msg')
+    const norm = normalizeLinkUrl(url.value)
+    if (!norm) { msg.textContent = 'Das ist keine gültige Adresse (http oder https)'; msg.classList.add('bad'); return }
+    msg.classList.remove('bad')
+    msg.textContent = `Name und Adresse, höchstens ${MAX_START_LINKS}`
+    const cur = (await loadStart())?.links ?? []
+    await saveLinks([...cur, { title: name.value.trim() || displayUrl(norm), url: norm }])
+    name.value = ''
+    url.value = ''
+  })
+
+  // ───── welcome: first start in three steps (import, look, tips); also reachable as the command "Willkommen" ─────
+  const welcome = $('welcome')
+  const wStep = { n: 1 }
+  const wPicked = new Set<string>()
+  let wLook = ''
+  let wBusy = false
+  function wShow(n: number): void {
+    wStep.n = n
+    welcome.querySelectorAll<HTMLElement>('.w-step').forEach((e) => { e.hidden = Number(e.dataset.step) !== n })
+    $('w-dots').querySelectorAll('i').forEach((d, i) => d.toggleAttribute('data-on', i + 1 === n))
+    $('w-back').hidden = n === 1
+    $('w-skip').hidden = n === 3
+    $('w-next').textContent = n === 3 ? 'Los geht\u2019s' : n === 1 && wPicked.size ? 'Importieren und weiter' : 'Weiter'
+  }
+  function wClose(): void {
+    if (welcome.hidden) return
+    welcome.hidden = true
+    void gus.invoke('ui:top', false)
+    void gus.invoke('welcome:done')
+  }
+  async function wOpen(): Promise<void> {
+    wPicked.clear()
+    const found = await gus.invoke<{ id: string; name: string }[]>('import:detect')
+    $('w-msg').textContent = found.length ? '' : 'Keinen anderen Browser auf diesem PC gefunden. Lesezeichen kannst du später mit Strg+L, dann „>“ und „Lesezeichen importieren“ holen.'
+    $('w-msg').classList.remove('bad')
+    $('w-import').replaceChildren(...found.map((f) => {
+      const b = el('button', { type: 'button', textContent: f.name })
+      b.setAttribute('aria-pressed', 'false')
+      b.addEventListener('click', () => {
+        if (wPicked.has(f.id)) wPicked.delete(f.id); else wPicked.add(f.id)
+        b.setAttribute('aria-pressed', String(wPicked.has(f.id)))
+        wShow(1)
+      })
+      return b
+    }))
+    $('w-looks').replaceChildren(...LOOKS.map((l) => {
+      const b = el('button', { type: 'button' })
+      b.append(el('b', { textContent: l.name }), el('small', { textContent: l.hint }))
+      b.setAttribute('aria-pressed', String(wLook === l.id))
+      b.addEventListener('click', async () => {
+        wLook = l.id
+        $('w-looks').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)))
+        for (const [sec, key, val] of l.set) await gus.invoke('config:set', sec, key, val)
+      })
+      return b
+    }))
+    welcome.hidden = false
+    void gus.invoke('ui:top', true)
+    wShow(1)
+    $('w-next').focus()
+  }
+  async function wNext(): Promise<void> {
+    if (wBusy) return
+    if (wStep.n === 3) { wClose(); return }
+    if (wStep.n === 1 && wPicked.size) {
+      wBusy = true
+      const msg = $('w-msg')
+      msg.classList.remove('bad')
+      let bm = 0
+      let hi = 0
+      const bad: string[] = []
+      for (const id of wPicked) {
+        msg.textContent = 'Importiere …'
+        const r = await gus.invoke<{ ok: boolean; error?: string; bookmarks?: number; history?: number }>('import:run', id)
+        if (r.ok) { bm += r.bookmarks ?? 0; hi += r.history ?? 0 } else bad.push(r.error ?? 'Fehler')
+      }
+      wBusy = false
+      if (bad.length) { msg.textContent = bad[0]!; msg.classList.add('bad'); return } // stay: the person can close the other browser and retry
+      msg.textContent = `${bm} Lesezeichen und ${hi} Verlaufseinträge übernommen.`
+      void renderStart(wasBlank)
+      await new Promise((r) => setTimeout(r, 700))
+    }
+    wShow(wStep.n + 1)
+  }
+  $('looks-pick').replaceChildren(...LOOKS.map((l) => {
+    const b = el('button', { type: 'button' })
+    b.append(el('b', { textContent: l.name }), el('small', { textContent: l.hint }))
+    b.addEventListener('click', async () => { for (const [sec, key, val] of l.set) await gus.invoke('config:set', sec, key, val) })
+    return b
+  }))
+  $('w-next').addEventListener('click', () => void wNext())
+  $('w-back').addEventListener('click', () => wShow(Math.max(1, wStep.n - 1)))
+  $('w-skip').addEventListener('click', () => (wStep.n === 1 ? wShow(2) : wClose()))
+  welcome.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); wClose() } })
+  gus.on('welcome', () => void wOpen())
+  void gus.invoke<{ show: boolean }>('welcome:state').then((r) => { if (r.show) void wOpen() })
+
+  // ───── interface (API) panel ─────
+  let apiInfo: ApiInfo | null = null
+  let armed: number | undefined
+  async function renderApi(): Promise<void> {
+    const c = cfg()
+    if (!c) return
+    const on = c.config.api.enabled
+    $('api-on').hidden = !on
+    if (!on) { apiInfo = null; return }
+    apiInfo = await gus.invoke<ApiInfo>('api:info')
+    const masked = apiInfo.token ? `${'•'.repeat(12)}${apiInfo.token.slice(-4)}` : ''
+    const lines = [
+      `MCP:        ${apiInfo.mcp}`,
+      `REST:       ${apiInfo.url}/v1`,
+      `Kopfzeile:  Authorization: Bearer ${masked}`,
+    ]
+    if (apiInfo.debugUrl) lines.push(`DevTools:   ${apiInfo.debugUrl} (ohne Schlüssel)`)
+    lines.push('', `curl -H "Authorization: Bearer <Schlüssel>" ${apiInfo.url}/v1/tabs`)
+    $('api-box').textContent = lines.join('\n')
+  }
+  const flash = (btn: HTMLElement, text: string) => { btn.dataset.label ??= btn.textContent ?? ''; btn.textContent = text; setTimeout(() => { btn.textContent = btn.dataset.label ?? '' }, 1800) }
+  $('api-copy-mcp').addEventListener('click', () => { if (apiInfo) void navigator.clipboard.writeText(apiInfo.mcp).then(() => flash($('api-copy-mcp'), 'Kopiert')).catch(() => {}) })
+  $('api-copy-token').addEventListener('click', () => { if (apiInfo?.token) void navigator.clipboard.writeText(apiInfo.token).then(() => flash($('api-copy-token'), 'Kopiert')).catch(() => {}) })
+  $('api-rotate').addEventListener('click', async () => {
+    const btn = $('api-rotate')
+    btn.dataset.label ??= btn.textContent ?? ''
+    if (armed === undefined) {
+      btn.textContent = 'Wirklich? Alte Schlüssel enden'
+      armed = window.setTimeout(() => { armed = undefined; btn.textContent = btn.dataset.label ?? '' }, 4000)
+      return
+    }
+    clearTimeout(armed)
+    armed = undefined
+    btn.textContent = btn.dataset.label ?? ''
+    apiInfo = await gus.invoke<ApiInfo>('api:rotate')
+    void renderApi()
+  })
+
+  // ───── extensions: each pinned one is a block of its own ─────
+  const extEls = new Map<string, HTMLElement>()
+  function extensionEl(extId: string): HTMLElement {
+    let host = extEls.get(extId)
+    if (host) return host
+    host = document.createElement('browser-action-list')
+    host.setAttribute('alignment', 'bottom right')
+    try {
+      const sheet = new CSSStyleSheet()
+      sheet.replaceSync(`.action:not([id="${CSS.escape(extId)}.action"]) { display: none !important; }`) // this list shows only its own extension
+      host.shadowRoot?.adoptedStyleSheets.push(sheet)
+    } catch { /* the list then shows every extension */ }
+    extEls.set(extId, host)
+    return host
+  }
+  function pinSwitch(extId: string): HTMLElement | null {
+    const b = cfg()?.blocks.find((x) => x.id === `ext-${extId}`)
+    if (!b) return null
+    const sw = el('button', { className: 'switch', type: 'button' })
+    sw.setAttribute('role', 'switch')
+    sw.setAttribute('aria-checked', String(b.enabled))
+    sw.setAttribute('aria-label', `${b.name} anpinnen`)
+    sw.dataset.tip = 'In der Leiste anzeigen'
+    sw.addEventListener('click', () => void gus.invoke('block:toggle', b.id, !b.enabled))
+    return sw
+  }
+
+  // ───── tooltips: after a pause, name first, shortcut only if the user wants it ─────
+  const tip = $('tip')
+  let tipTimer: number | undefined
+  let tipFor: Element | null = null
+  const hideTip = () => { clearTimeout(tipTimer); tipFor = null; tip.hidden = true }
+  const textOf = (t: HTMLElement): string => {
+    if (t.hasAttribute('title')) { t.dataset.tip = t.getAttribute('title') ?? ''; t.removeAttribute('title') } // the native tooltip would double up
+    return t.dataset.tip || (t.matches('.icon-btn, .pill, .new-tab') ? t.getAttribute('aria-label') ?? '' : '')
+  }
+  const TIP_SEL = '[title], [data-tip], .icon-btn, .pill, .new-tab'
+  const TIP_DELAY = 350 // a label that appears only after a long pause is no label: icons are the thing people hover to learn
+  function arm(t: HTMLElement | null, delay: number): void {
+    if (t === tipFor) return
+    hideTip()
+    if (!t || ctx.getScreen() === 'layout' || document.body.hasAttribute('data-moving')) return
+    const text = textOf(t)
+    if (!text) return
+    tipFor = t
+    tipTimer = window.setTimeout(() => {
+      const c = cfg()
+      const act: ActionName | undefined = TIP_KEYS[t.id] ?? (t.classList.contains('new-tab') ? 'new_tab' : undefined)
+      tip.replaceChildren(text)
+      if (act && c?.config.appearance.shortcut_hints) tip.append(el('kbd', { textContent: label(c.config.keys[act] ?? ACTIONS[act]) }))
+      tip.hidden = false
+      const r = t.getBoundingClientRect()
+      const w = tip.offsetWidth
+      tip.style.left = `${Math.max(4, Math.min(window.innerWidth - w - 4, r.left + r.width / 2 - w / 2))}px`
+      const below = r.bottom + 8
+      tip.style.top = `${below + tip.offsetHeight > window.innerHeight ? Math.max(4, r.top - tip.offsetHeight - 8) : below}px`
+    }, delay)
+  }
+  document.addEventListener('mouseover', (e) => { if (e.target instanceof Element) arm(e.target.closest<HTMLElement>(TIP_SEL), TIP_DELAY) })
+  document.addEventListener('focusin', (e) => { if (e.target instanceof HTMLElement && e.target.matches(':focus-visible')) arm(e.target.closest<HTMLElement>(TIP_SEL), 0) }) // keyboard users get the name at once
+  for (const ev of ['mousedown', 'wheel', 'blur']) window.addEventListener(ev, hideTip, true)
+  window.addEventListener('keydown', (e) => { if (e.key !== 'Tab' && e.key !== 'Shift') hideTip() }, true) // Tab moves focus, which shows the next label; any other key dismisses it
+  document.addEventListener('mouseleave', hideTip)
+
+  // ───── sidebar width: drag the seam between sidebar and page ─────
+  const seam = $('side-resize')
+  const MIN_W = 150
+  const MAX_W = 420
+  const DEF_W = 216
+  const setWidth = (w: number) => document.documentElement.style.setProperty('--side-pref', `${w}px`)
+  const clampW = (w: number) => Math.round(Math.max(MIN_W, Math.min(MAX_W, w)))
+  let dragging = false
+  seam.addEventListener('mousedown', (e) => {
+    e.preventDefault()
+    dragging = true
+    seam.setAttribute('data-drag', '')
+    document.body.setAttribute('data-resizing', '')
+    void gus.invoke('ui:top', true) // the shell view covers the page for a moment, so the drag does not lose the mouse over it
+    const right = document.body.dataset.layout === 'right'
+    let last = 0
+    const move = (ev: MouseEvent) => { last = clampW(right ? window.innerWidth - ev.clientX : ev.clientX); setWidth(last) }
+    const up = () => {
+      window.removeEventListener('mousemove', move)
+      window.removeEventListener('mouseup', up)
+      dragging = false
+      seam.removeAttribute('data-drag')
+      document.body.removeAttribute('data-resizing')
+      void gus.invoke('ui:top', false)
+      if (last) void gus.invoke('config:set', 'appearance', 'sidebar_width', last)
+    }
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', up)
+  })
+  seam.addEventListener('dblclick', () => { setWidth(DEF_W); void gus.invoke('config:set', 'appearance', 'sidebar_width', DEF_W) })
+  seam.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+    e.preventDefault()
+    const cur = cfg()?.config.appearance.sidebar_width ?? DEF_W
+    const dir = (e.key === 'ArrowRight' ? 1 : -1) * (document.body.dataset.layout === 'right' ? -1 : 1)
+    const w = clampW(cur + dir * 12)
+    setWidth(w)
+    void gus.invoke('config:set', 'appearance', 'sidebar_width', w)
+  })
+
+  // ───── the three-dot menu ─────
+  $('btn-menu').addEventListener('click', () => void gus.invoke('menu:main'))
+
+  showPage(page) // only the first page is visible at the start
+
+  return {
+    showPage,
+    extensionEl,
+    pinSwitch,
+    renderStart,
+    leftStart: () => { wasBlank = false },
+    hideTip,
+    /** Called after every config event. */
+    onConfig(): void {
+      const c = cfg()
+      if (!c) return
+      document.documentElement.dataset.style = c.glass ? 'glass' : 'solid'
+      if (!dragging) setWidth(c.config.appearance.sidebar_width)
+      renderEngines()
+      if (ctx.getScreen() === 'settings') {
+        if (page === 'start') void renderStartSettings()
+        if (page === 'api') void renderApi()
+        if (sq.value) filterSettings() // rows that were rebuilt keep their filter
+      }
+    },
+  }
+}

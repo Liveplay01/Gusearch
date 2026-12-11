@@ -12,6 +12,19 @@ export function uniquePath(dir: string, name: string): string {
   return p
 }
 
+// Running downloads by toast id, so the toast's pause button can reach them.
+const running = new Map<string, { item: DownloadItem; push: () => void }>()
+
+// Pauses a running download or resumes a paused one. Returns the new state (true = paused), or undefined when nothing can change.
+export function togglePause(id: string): boolean | undefined {
+  const r = running.get(id)
+  if (!r || r.item.getState() !== 'progressing') return undefined
+  if (r.item.isPaused()) { if (!r.item.canResume()) return undefined; r.item.resume(); r.push(); return false }
+  r.item.pause()
+  r.push()
+  return true
+}
+
 export type Download = { name: string; path: string; ts: number }
 export type DownloadOpts = { dir: () => string; ask: () => boolean; parent: () => BaseWindow | undefined }
 
@@ -39,9 +52,12 @@ export function setupDownloads(ses: Session, send: (t: Toast) => void, remember:
     else item.setSavePath(suggested)
     let name = basename(suggested)
     const progress = () => item.getTotalBytes() > 0 ? item.getReceivedBytes() / item.getTotalBytes() : undefined
-    send({ id, text: name, progress: 0 })
-    item.on('updated', () => { name = basename(item.getSavePath() || suggested); send({ id, text: name, progress: progress() }) })
+    const push = () => send({ id, text: item.isPaused() ? `${name} (pausiert)` : name, progress: progress() ?? 0, pausable: true, paused: item.isPaused() })
+    running.set(id, { item, push })
+    send({ id, text: name, progress: 0, pausable: true })
+    item.on('updated', () => { name = basename(item.getSavePath() || suggested); push() })
     item.once('done', (_ev, state) => {
+      running.delete(id)
       const target = item.getSavePath() || suggested
       name = basename(target)
       if (state === 'completed') { remember(id, target); record?.({ name, path: target, ts: Date.now() }); send({ id, text: name, done: true, ok: true }) }

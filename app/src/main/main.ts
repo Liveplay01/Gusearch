@@ -1,13 +1,21 @@
 // Gusearch main process: window, UI view, config, shortcuts, IPC. Phase 1.
+import * as electron from 'electron'
 import { app, clipboard, ClipboardItem, BaseWindow, Menu, dialog, nativeImage, WebContentsView, globalShortcut, ipcMain, nativeTheme, session, shell } from 'electron'
-import { watch, readFileSync, readdirSync, existsSync, writeFileSync, mkdirSync } from 'node:fs'
+import { watch, readFileSync, readdirSync, existsSync, writeFileSync, mkdirSync, rmSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { tokenFrom } from '../core/apiauth.ts'
+import { parseStartLinks, type StartLink } from '../core/start.ts'
+import { ApiServer } from './api.ts'
 import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { hasKey, loadConfig, patchToml, type Config, type Issue } from '../core/config.ts'
 import { ACTIONS, type ActionName } from '../core/actions.ts'
-import { nearestPreset } from '../core/color.ts'
+import { PRESETS, nearestPreset } from '../core/color.ts'
+import { msToNextMinute, scheduleDark } from '../core/schedule.ts'
 import { matches, parseAccel, toElectronAccel, type Accel } from '../core/keys.ts'
 import { proxyConfig } from '../core/proxy.ts'
+import { effectiveProxy, VPN_OFF } from '../core/vpn.ts'
+import { Vpn } from './vpn.ts'
 import { DUSK_CSS, duskOn, toggleDusk } from '../core/dusk.ts'
 import { bookmarksToHtml, historyToJson } from '../core/exporter.ts'
 import { qrSvg } from '../core/qr.ts'
@@ -23,30 +31,43 @@ import { ALL_COMMANDS } from '../core/commands.ts'
 import { askCredentials, setupHeaders, setupScreenShare } from './webguard.ts'
 import { Data } from './data.ts'
 import { TabManager } from './tabs.ts'
-import { setupDownloads, uniquePath, type Download } from './downloads.ts'
+import { setupDownloads, togglePause, uniquePath, type Download } from './downloads.ts'
 import { Extensions } from './extensions.ts'
 import { Blocker } from './blocker.ts'
 import { SyncService } from './sync.ts'
 import { Favicons } from './favicons.ts'
-import { PICKER, READER, PIP, READ_ALOUD, applyHighlightsScript, scrollHighlightScript } from './pagescripts.ts'
+import { PICKER, READER, PIP, READ_ALOUD, REGION, applyHighlightsScript, scrollHighlightScript } from './pagescripts.ts'
 import { findCommands } from '../core/commands.ts'
 import { parseBlock, parsePlacement, placeBlock, SLOTS, TEMPLATE, validId, type Block, type Placement } from '../core/blocks.ts'
 import { PARTS, allowedIn, partById } from '../core/layout.ts'
 import { addHidden, cssFor, resetHidden, validSelector, type HiddenRules } from '../core/hide.ts'
 import { ASKABLE, decide, forget, originOf, remember, type Remembered } from '../core/permissions.ts'
 import { parseBookmarks, mergeBookmarks } from '../core/importer.ts'
+import { bump, parseStats, roll, type Stats } from '../core/stats.ts'
+import * as browserImport from './browserimport.ts'
 import { hostMatches, rulesFor } from '../core/sites.ts'
-import { addPin, addSpace, emptyWorkspace, neighbourSpace, parseWorkspace, removePin, removeSpace, renameSpace, toggleSpaceIsolation, type Workspace } from '../core/spaces.ts'
-import type { BlockInfo, ConfigState, FindState, InvokeChannel, NotesPayload, PermissionPrompt, Screen, SiteInfoState, Toast } from '../shared/types.ts'
+import { addPin, addSpace, emptyWorkspace, neighbourSpace, parseWorkspace, removePin, removeSpace, renameSpace, setSpaceColor, toggleSpaceIsolation, type Workspace } from '../core/spaces.ts'
+import { newerRelease, releaseApi } from '../core/update.ts'
+import type { ApiInfo, BlockInfo, ConfigState, FindState, InvokeChannel, NotesPayload, PermissionPrompt, Screen, SiteInfoState, StartData, Toast } from '../shared/types.ts'
 
 // Only what the shell itself needs; the tokens live in ui/tokens.css. Duplicated here for the native caption buttons.
 const CHROME = { light: { bg: '#F6F6F7', fg: '#1D1D1F' }, dark: { bg: '#0F0D0B', fg: '#EDE8E0' } }
 const MIN_SIDE = 56
 
+// Startup timing marks (ms since process start), written only when GUS_TRACE names a file. Used by the benchmark.
+const T = (name: string): void => { if (process.env.GUS_TRACE) (require('node:fs') as typeof import('node:fs')).appendFileSync(process.env.GUS_TRACE, `${name} ${Math.round(performance.now())}\n`) }
+T('main-eval')
 app.commandLine.appendSwitch('lang', 'de') // error pages, spell check and form controls in German
 if (process.env.GUS_USER_DATA) app.setPath('userData', process.env.GUS_USER_DATA)
 else app.setPath('userData', join(app.getPath('appData'), 'Gusearch'))
 if (process.env.GUS_TEST_PORT) app.commandLine.appendSwitch('remote-debugging-port', process.env.GUS_TEST_PORT) // test hook, off by default
+else {
+  // The DevTools port (Playwright, Puppeteer, Selenium) is chosen before Chromium starts, so [api] is read straight from the file here. Off by default; changes apply after a restart.
+  try {
+    const early = loadConfig(readFileSync(join(app.getPath('userData'), 'config.toml'), 'utf8'))
+    if (!early.syntaxError && early.config.api.remote_debugging) app.commandLine.appendSwitch('remote-debugging-port', String(early.config.api.debug_port))
+  } catch { /* first start: no file yet */ }
+}
 
 if (!process.env.GUS_TEST_PORT && !app.requestSingleInstanceLock()) app.quit()
 
@@ -66,6 +87,8 @@ let notes: NotesStore = emptyNotes()
 let snapshots: Snapshot[] = []
 const configuredSessions = new Set<Electron.Session>()
 let appliedProxy = ''
+let appliedVpn = ''
+let vpn: Vpn | undefined
 let launcherKey = ''
 let perms: Remembered = {}
 let readLater: ReadItem[] = []
@@ -93,18 +116,31 @@ function applyConfigText(text: string): void {
   if (!r.syntaxError) {
     config = r.config
     accels = (Object.keys(ACTIONS) as ActionName[]).flatMap((a) => { const p = parseAccel(config.keys[a]); return p ? [[a, p] as [ActionName, Accel]] : [] })
-    nativeTheme.themeSource = config.appearance.theme
+    applyTheme()
     applyIcon()
     blocker?.setEnabled(config.privacy.blocker)
+    applyVpn()
     applyProxy()
     applyLauncher()
     applySpellcheck()
+    applyApi()
     if (ui && !ui.webContents.isDestroyed()) ui.webContents.setZoomFactor(config.appearance.ui_scale / 100) // scales the whole shell; the UI reports the page rect back in real pixels
   }
   paintCaption()
   sendConfig()
   applyShellCss()
   sync?.schedule()
+}
+
+// Theme: "schedule" is dark between dark_from and dark_until; a timer re-checks at every full minute while it is active.
+let themeTimer: NodeJS.Timeout | undefined
+function applyTheme(): void {
+  clearTimeout(themeTimer)
+  const a = config.appearance
+  if (a.theme !== 'schedule') { nativeTheme.themeSource = a.theme; return }
+  nativeTheme.themeSource = scheduleDark(new Date(), a.dark_from, a.dark_until) ? 'dark' : 'light'
+  themeTimer = setTimeout(applyTheme, msToNextMinute(new Date()))
+  themeTimer.unref()
 }
 
 // Programme icon (taskbar, alt-tab): follows the accent colour unless config pins it to white or black.
@@ -116,11 +152,31 @@ function applyIcon(): void {
 }
 
 // One proxy for all sessions (pages, extensions and the browser's own requests); empty = the system's setting.
+// The built-in VPN (Tor) takes precedence over the proxy setting while it is on.
+const wantedProxy = (): string => effectiveProxy(config.privacy.proxy, config.privacy.vpn, vpn?.port ?? 0)
 function applyProxy(): void {
-  const want = config.privacy.proxy
+  const want = wantedProxy()
   if (want === appliedProxy) return
   appliedProxy = want
-  for (const s of configuredSessions) void s.setProxy(proxyConfig(want)).catch((e) => console.warn('proxy:', e))
+  // The default session carries the browser's own requests (update check). closeAllConnections: keep-alive sockets opened before the switch must not outlive it.
+  for (const s of [...configuredSessions, session.defaultSession]) void s.setProxy(proxyConfig(want)).then(() => s.closeAllConnections()).catch((e) => console.warn('proxy:', e))
+}
+
+// Start or stop Tor when [privacy] vpn / vpn_country change. Starting is synchronous up to the port, so applyProxy (called right after) already routes through the tunnel.
+function applyVpn(): void {
+  if (!vpn) return
+  const want = config.privacy.vpn ? `on:${config.privacy.vpn_country}` : 'off'
+  if (want === appliedVpn) return
+  appliedVpn = want
+  if (config.privacy.vpn) vpn.start(config.privacy.vpn_country)
+  else vpn.stop()
+  applyWebRtc()
+}
+
+// WebRTC can open UDP sockets that ignore the proxy and show the real address. With the VPN on, only proxied UDP is allowed (Tor has none, so calls stop working).
+function webRtcPolicy(): 'default' | 'disable_non_proxied_udp' { return config.privacy.vpn ? 'disable_non_proxied_udp' : 'default' }
+function applyWebRtc(): void {
+  for (const wc of electron.webContents.getAllWebContents()) { try { wc.setWebRTCIPHandlingPolicy(webRtcPolicy()) } catch { /* destroyed */ } }
 }
 
 // Spell checking is opt-in: the dictionaries are downloaded on first use, and that is a request nobody asked for otherwise.
@@ -161,12 +217,14 @@ let placement: Placement = {}
 function loadBlocks(): void {
   let enabled: string[] = []
   let hidden: string[] = [] // built-in parts the user took away; everything else of the shell is shown by default
+  let unpinned: string[] = [] // extensions the user took off the bars; a new extension is pinned at first
   let place: Placement = {}
   try {
-    const j = JSON.parse(data.read('blocks.json') ?? '{}') as { enabled?: unknown; hidden?: unknown; placement?: unknown }
+    const j = JSON.parse(data.read('blocks.json') ?? '{}') as { enabled?: unknown; hidden?: unknown; unpinned?: unknown; placement?: unknown }
     const ids = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
     enabled = ids(j.enabled)
     hidden = ids(j.hidden)
+    unpinned = ids(j.unpinned)
     place = parsePlacement(j.placement)
   } catch { /* corrupt file: nothing enabled, default layout */ }
   placement = place
@@ -176,6 +234,12 @@ function loadBlocks(): void {
     const ok = !!q && p.slots.includes(q.slot)
     out.push({ id: p.id, name: p.name, description: p.description, slot: ok ? q.slot : p.slot, order: ok ? q.order : p.order, type: 'part', label: p.name, category: 'Oberfläche', icon: '', url: '', command: '', css: '', builtin: true, enabled: !!p.locked || !hidden.includes(p.id) })
   }
+  // Every installed extension with a toolbar button is an item of its own: pinned = shown in a bar, like a pin in Chrome.
+  ;(ext?.list() ?? []).filter((e) => e.action).forEach((e, i) => {
+    const id = `ext-${e.id}`
+    const q = place[id]
+    out.push({ id, name: e.name, description: `Erweiterung, Version ${e.version}`, slot: q?.slot ?? 'topbar', order: q?.order ?? 1500 + i, type: 'extension', label: e.name, category: 'Erweiterungen', icon: '', url: '', command: '', css: '', builtin: true, enabled: !unpinned.includes(id) })
+  })
   for (const [dir, builtin] of [[join(__dirname, 'defaults', 'blocks'), true], [data.path('blocks'), false]] as const) {
     let files: string[] = []
     try { files = readdirSync(dir).filter((f) => f.endsWith('.toml')).sort() } catch { /* no folder yet */ }
@@ -194,19 +258,29 @@ function loadBlocks(): void {
   blockList = out
 }
 const visibleBlocks = () => blockList.filter((b) => b.enabled && !b.error && b.type !== 'style').sort((a, b) => a.order - b.order) as (typeof blockList[number] & { slot: Block['slot'] })[]
-const enabledBlocks = () => blockList.filter((b) => b.enabled && b.type !== 'part').map((b) => b.id)
+const enabledBlocks = () => blockList.filter((b) => b.enabled && b.type !== 'part' && b.type !== 'extension').map((b) => b.id)
 const hiddenParts = () => blockList.filter((b) => b.type === 'part' && !b.enabled).map((b) => b.id)
-const saveBlocks = (enabled: string[], hidden: string[], place: Placement = placement) => data.write('blocks.json', JSON.stringify({ enabled, hidden, placement: place }))
+const unpinnedExts = () => blockList.filter((b) => b.type === 'extension' && !b.enabled).map((b) => b.id)
+const saveBlocks = (enabled: string[], hidden: string[], place: Placement = placement, unpinned: string[] = unpinnedExts()) => data.write('blocks.json', JSON.stringify({ enabled, hidden, unpinned, placement: place }))
 
-const configState = (): ConfigState => ({ config, issues, text: configText, path: configPath(), dark: nativeTheme.shouldUseDarkColors, platform: process.platform, blocks: blockList.map(({ css: _css, ...b }) => b) })
+// The window is see-through only when the style asks for it and the system can do it (Windows 11 acrylic, macOS vibrancy).
+const glassOn = (): boolean => config.appearance.style === 'glass' && (process.platform === 'win32' || process.platform === 'darwin')
+const configState = (): ConfigState => ({ config, issues, text: configText, path: configPath(), dark: nativeTheme.shouldUseDarkColors, platform: process.platform, blocks: blockList.map(({ css: _css, ...b }) => b), glass: glassOn(), vpn: vpn?.state ?? VPN_OFF })
 function sendConfig(): void {
   const state = configState()
   send('config', state)
 }
 
 function paintCaption(): void {
+  if (!win || win.isDestroyed()) return
   const c = nativeTheme.shouldUseDarkColors ? CHROME.dark : CHROME.light
-  win?.setBackgroundColor(c.bg)
+  // Glass: the window paints nothing itself, the system blurs the desktop behind it and the shell's translucent surfaces sit on that.
+  const glass = !!config && glassOn()
+  win.setBackgroundColor(glass ? '#00000000' : c.bg)
+  try {
+    if (process.platform === 'win32') win.setBackgroundMaterial(glass ? 'acrylic' : 'none')
+    else if (process.platform === 'darwin') win.setVibrancy(glass ? 'under-window' : null)
+  } catch (e) { console.warn('glass:', e) } // older Windows 10: the translucent look then sits on plain colour
   // No native caption overlay on Windows and Linux: the shell draws its own window buttons from the theme tokens. macOS keeps its traffic lights.
 }
 const windowState = () => ({ maximized: !!win && win.isMaximized(), fullscreen: !!win && win.isFullScreen() })
@@ -307,8 +381,20 @@ function send(channel: string, payload?: unknown): void {
   if (ui && !ui.webContents.isDestroyed()) ui.webContents.send(channel, payload)
   if (LIB_EVENTS.has(channel) && libView && !libView.webContents.isDestroyed()) libView.webContents.send(channel, payload)
 }
+// One-time hints: each thing is explained the first time it happens, in a short toast, and never again (hints.json keeps the list).
+const hintsSeen = new Set<string>()
+let hintsLoaded = false
+function hintOnce(key: string, text: string): void {
+  if (!hintsLoaded) { hintsLoaded = true; try { for (const k of JSON.parse(data.read('hints.json') ?? '[]') as string[]) hintsSeen.add(k) } catch { /* damaged file: hints may show again once */ } }
+  if (hintsSeen.has(key) || !data.has('welcome.done')) return // the welcome card comes first
+  hintsSeen.add(key)
+  data.write('hints.json', JSON.stringify([...hintsSeen]))
+  toast({ id: 'hint-' + key, text, done: true, ok: false })
+}
 const pushTabs = () => {
-  send('tabs', { ...tabs.state(), spaces: ws.spaces, pins: ws.pins, space: tabs.current()?.spaceId ?? ws.spaces[0]!.id })
+  const st = tabs.state()
+  send('tabs', { ...st, spaces: ws.spaces, pins: ws.pins, space: tabs.currentSpace(ws.spaces[0]!.id) })
+  if (st.tabs.some((t) => t.sleeping)) hintOnce('sleep', 'Ein Tab schläft jetzt und braucht keinen Speicher. Ein Klick weckt ihn.')
   saveSessionSoon()
 }
 const saveWorkspace = () => { data.write('workspace.json', JSON.stringify(ws, null, 1)); pushTabs(); sync?.kick() }
@@ -317,6 +403,7 @@ let blockedTimer: NodeJS.Timeout | undefined
 const pushBlockedSoon = () => { blockedTimer ??= setTimeout(() => { blockedTimer = undefined; pushTabs() }, 500) }
 
 const revealable = new Map<string, string>()
+const openable = new Map<string, string>() // toast id -> https page that its button opens
 const toast = (t: Toast) => send('toast', t)
 
 // ───── library window: a real window of its own, so it can be moved beside the shell while arranging ─────
@@ -377,7 +464,7 @@ function toggleBookmark(): void {
 function run(a: ActionName): void {
   const cur = tabs.current()
   switch (a) {
-    case 'new_tab': tabs.create('about:blank', true); setScreen('command', ''); break
+    case 'new_tab': tabs.deselect(); setScreen('command', ''); break // "Neuer Tab" lights up; the tab itself is made when an address is entered
     case 'close_tab': if (tabs.active !== null) tabs.close(tabs.active); break
     case 'focus_bar': setScreen('command', cur && cur.url !== 'about:blank' ? cur.url : ''); break
     case 'next_tab': tabs.cycle(1); break
@@ -609,7 +696,9 @@ async function runCommand(id: string): Promise<void> {
       toast({ id: 'bma' + Date.now(), text: n ? `${n} Lesezeichen gesetzt` : 'Alle Tabs sind schon Lesezeichen', done: true, ok: false })
       return
     }
+    case 'check_update': void checkForUpdate(true); return
     case 'mute_all': for (const t of tabs.list()) if (!t.muted) tabs.toggleMute(t.id); return
+    case 'show_welcome': send('welcome'); return
     case 'import_bookmarks': {
       const r = await dialog.showOpenDialog(win as never, { title: 'Lesezeichen importieren', properties: ['openFile'], filters: [{ name: 'Lesezeichen (Chrome, Edge, Brave: Bookmarks; Firefox, Zen: HTML)', extensions: ['json', 'html', 'htm', '*'] }] })
       if (r.canceled || !r.filePaths[0]) return
@@ -666,6 +755,14 @@ async function runCommand(id: string): Promise<void> {
       }
       return
     }
+    case 'group_tab': {
+      const t = tabs.current()
+      if (!t || t.priv || t.pinId) { toast({ id: 'grp' + Date.now(), text: 'Dieser Tab lässt sich nicht gruppieren (privat oder angepinnt)', done: true, ok: false }); return }
+      if (t.groupId) { tabs.ungroupTab(t.id); return }
+      const g = tabs.groupTab(t.id, null)
+      if (g) send('group-rename', { id: g, name: '' })
+      return
+    }
     case 'rename_tab': {
       const t = tabs.current()
       if (t) send('rename', { id: t.id, title: t.customTitle || t.title || '' })
@@ -704,6 +801,12 @@ async function runCommand(id: string): Promise<void> {
       return
     }
     case 'toggle_fast': setConfigValue('appearance', 'fast_mode', !config.appearance.fast_mode); return
+    case 'toggle_vpn': {
+      setConfigValue('privacy', 'vpn', !config.privacy.vpn)
+      toast({ id: 'vpn', text: config.privacy.vpn ? 'VPN wird verbunden …' : 'VPN aus', done: true, ok: false })
+      return
+    }
+    case 'toggle_liquid': setConfigValue('appearance', 'liquid', !config.appearance.liquid); return
     case 'edit_layout': setScreen('layout'); return
     case 'open_config': void shell.openPath(configPath()); return
     case 'open_profile': void shell.openPath(data.dir); return
@@ -741,6 +844,18 @@ async function runCommand(id: string): Promise<void> {
       savedToast(file)
       return
     }
+    case 'screenshot_region': {
+      if (!wc || !host) return
+      const r = await wc.executeJavaScript(REGION, true).catch(() => null) as { x: number; y: number; width: number; height: number } | null
+      if (!r) return
+      const z = wc.getZoomFactor()
+      const img = await wc.capturePage({ x: Math.round(r.x * z), y: Math.round(r.y * z), width: Math.max(1, Math.round(r.width * z)), height: Math.max(1, Math.round(r.height * z)) })
+      const file = uniquePath(app.getPath('downloads'), `Gusearch ${fileSafe(host)} Ausschnitt ${stamp()}.png`)
+      writeFileSync(file, img.toPNG())
+      void clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(img.toPNG())], { type: 'image/png' }) })]).catch(() => {})
+      savedToast(file)
+      return
+    }
     case 'save_pdf': {
       if (!wc || !host) return
       const file = uniquePath(app.getPath('downloads'), `Gusearch ${fileSafe(host)} ${stamp()}.pdf`)
@@ -770,6 +885,147 @@ async function runCommand(id: string): Promise<void> {
   }
 }
 
+// ───── menus: the three-dot menu and the right click on the shell ─────
+// The shortcut shows beside each entry as its label only (registerAccelerator off): the real handling stays in onKey.
+const accelOf = (a: ActionName): Pick<Electron.MenuItemConstructorOptions, 'accelerator' | 'registerAccelerator'> => {
+  const p = parseAccel(config.keys[a])
+  return p && config.appearance.shortcut_hints ? { accelerator: toElectronAccel(p), registerAccelerator: false } : {}
+}
+function mainMenu(): Menu {
+  const cur = tabs.current()
+  const web = !!cur && /^https?:/i.test(cur.url)
+  const item = (label: string, a: ActionName, enabled = true): Electron.MenuItemConstructorOptions => ({ label, ...accelOf(a), enabled, click: () => run(a) })
+  const cmd = (label: string, id: string, enabled = web): Electron.MenuItemConstructorOptions => ({ label, enabled, click: () => void runCommand(id) })
+  return Menu.buildFromTemplate([
+    item('Neuer Tab', 'new_tab'),
+    item('Privater Tab', 'private_tab'),
+    item('Geschlossenen Tab wiederherstellen', 'reopen_tab'),
+    { type: 'separator' },
+    { label: 'Lesezeichen', submenu: [
+      item(cur && data.bookmarks.has(cur.url) ? 'Lesezeichen entfernen' : 'Diese Seite als Lesezeichen', 'bookmark', web),
+      { label: 'Alle Lesezeichen anzeigen', click: () => { setScreen('settings'); send('library', 'bookmark') } },
+      { type: 'separator' },
+      cmd('Lesezeichen importieren …', 'import_bookmarks', true),
+      cmd('Lesezeichen exportieren …', 'export_bookmarks', true),
+    ] },
+    item('Verlauf', 'library'),
+    item('Downloads', 'downloads'),
+    item('Notizen und Markierungen', 'notes', web),
+    { type: 'separator' },
+    { label: 'Zoom', submenu: [item('Vergrößern', 'zoom_in', web), item('Verkleinern', 'zoom_out', web), item('Zurücksetzen', 'zoom_reset', web), { type: 'separator' }, item('Vollbild', 'fullscreen')] },
+    item('Auf der Seite suchen …', 'find', web),
+    item('Drucken …', 'print', web),
+    { label: 'Weitere Werkzeuge', submenu: [
+      item('Seite speichern unter …', 'save_page', web),
+      cmd('Bildschirmfoto', 'screenshot'),
+      cmd('Als PDF speichern', 'save_pdf'),
+      cmd('Leseansicht', 'reader'),
+      cmd('Seite übersetzen', 'translate'),
+      cmd('QR-Code dieser Seite', 'qr_code'),
+      cmd('Geteilte Ansicht', 'split', true),
+      { type: 'separator' },
+      item('Seitenquelltext anzeigen', 'view_source', web),
+      item('Entwicklerwerkzeuge', 'devtools', web),
+      item('Browserdaten löschen …', 'wipe'),
+    ] },
+    { type: 'separator' },
+    { label: 'Layout anpassen …', click: () => setScreen('layout') },
+    item('Einstellungen', 'settings'),
+    { type: 'separator' },
+    { label: 'Gusearch beenden', click: () => app.quit() },
+  ])
+}
+
+// Right click on a bar, the sidebar or the start page: the things people change most, without opening the settings.
+function shellMenu(): Menu {
+  const a = config.appearance
+  const choose = (section: string, key: string, options: [string, string][], now: string): Electron.MenuItemConstructorOptions[] =>
+    options.map(([label, value]) => ({ label, type: 'radio', checked: value === now, click: () => setConfigValue(section, key, value) }))
+  return Menu.buildFromTemplate([
+    { label: 'Neuer Tab', ...accelOf('new_tab'), click: () => run('new_tab') },
+    { label: 'Layout anpassen …', click: () => setScreen('layout') },
+    { label: 'Seitenleiste ein/aus', ...accelOf('toggle_sidebar'), click: () => send('sidebar') },
+    { type: 'separator' },
+    { label: 'Tab-Leiste', submenu: choose('appearance', 'layout', [['Links', 'left'], ['Rechts', 'right'], ['Schmal (nur Symbole)', 'compact'], ['Oben', 'top']], a.layout) },
+    { label: 'Farbschema', submenu: choose('appearance', 'theme', [['Hell', 'light'], ['Dunkel', 'dark'], ['System', 'system']], a.theme) },
+    { label: 'Stil', submenu: choose('appearance', 'style', [['Standard', 'solid'], ['Glas (durchsichtig)', 'glass']], a.style) },
+    { label: 'Höhe der Leisten', submenu: choose('appearance', 'density', [['Niedrig', 'compact'], ['Normal', 'normal'], ['Hoch', 'roomy']], a.density) },
+    { type: 'separator' },
+    { label: 'Lesezeichen und Verlauf', click: () => { setScreen('settings'); send('library', 'bookmark') } },
+    { label: 'Einstellungen', ...accelOf('settings'), click: () => run('settings') },
+  ])
+}
+
+// ───── proof line: how many requests the blocker stopped, today and in total (a counter file, written at most every 20 s and on quit) ─────
+let stats: Stats | null = null
+let statsTimer: NodeJS.Timeout | undefined
+const statsNow = (): Stats => (stats = roll(stats ?? parseStats(data.read('stats.json'), Date.now()), Date.now()))
+const saveStats = (): void => { clearTimeout(statsTimer); statsTimer = undefined; if (stats) data.write('stats.json', JSON.stringify(stats)) }
+function countBlocked(): void {
+  stats = bump(statsNow(), Date.now())
+  if (stats.total === 1) hintOnce('blocker', 'Gerade wurde der erste Tracker gestoppt. Die Zahl siehst du unten links und auf der Startseite.')
+  statsTimer ??= setTimeout(saveStats, 20_000)
+}
+
+// ───── start page: quick links and a picture of the user's choice ─────
+function startLinks(): StartLink[] {
+  try { return parseStartLinks((JSON.parse(data.read('start.json') ?? '{}') as { links?: unknown }).links) } catch { return [] }
+}
+function startData(): StartData {
+  let bg: string | null = null
+  if (config.start.background === 'image') { try { bg = `data:image/jpeg;base64,${readFileSync(data.path('start-bg.jpg')).toString('base64')}` } catch { bg = null } }
+  return { links: startLinks(), bg }
+}
+async function pickStartImage(): Promise<StartData> {
+  const r = await dialog.showOpenDialog(win as never, { title: 'Bild für die Startseite', properties: ['openFile'], filters: [{ name: 'Bilder', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'avif'] }] })
+  const f = r.filePaths[0]
+  if (r.canceled || !f) return startData()
+  let img = nativeImage.createFromPath(f)
+  if (img.isEmpty()) { toast({ id: 'bg' + Date.now(), text: 'Dieses Bild lässt sich nicht lesen', done: true, ok: false }); return startData() }
+  const { width } = img.getSize()
+  if (width > 2200) img = img.resize({ width: 2200, quality: 'best' }) // a wallpaper does not need more, and it travels as a data URL
+  writeFileSync(data.path('start-bg.jpg'), img.toJPEG(84))
+  setConfigValue('start', 'background', 'image')
+  return startData()
+}
+
+// ───── local API (REST and MCP) for scripts and AI tools ─────
+let api: ApiServer | undefined
+function apiToken(): string {
+  const t = data.read('api-token')?.trim()
+  if (t && /^[0-9a-f]{64}$/.test(t)) return t
+  const fresh = tokenFrom(randomBytes(32))
+  data.write('api-token', fresh)
+  return fresh
+}
+function apiInfo(): ApiInfo {
+  const base = `http://127.0.0.1:${config.api.port}`
+  return { enabled: config.api.enabled, url: base, token: config.api.enabled ? apiToken() : '', mcp: `${base}/mcp`, debugUrl: config.api.remote_debugging ? `http://127.0.0.1:${config.api.debug_port}` : '' }
+}
+function applyApi(): void {
+  if (!api) return
+  if (config.api.enabled) void api.start().then((ok) => { if (!ok) toast({ id: 'api' + Date.now(), text: `Schnittstelle: Port ${config.api.port} ist belegt`, done: true, ok: false }) })
+  else void api.stop()
+}
+function makeApi(): ApiServer {
+  const normal = (id: number) => { const t = tabs.list().find((x) => x.id === id); return t && !t.priv ? t : undefined }
+  return new ApiServer({
+    version: app.getVersion(),
+    port: () => config.api.port,
+    token: apiToken,
+    control: () => config.api.allow_control,
+    tabs: () => tabs.list().filter((t) => !t.priv).map((t) => ({ id: t.id, url: t.url, title: t.customTitle || t.title, active: t.id === tabs.active, sleeping: t.sleeping, space: ws.spaces.find((s) => s.id === t.spaceId)?.name ?? '' })),
+    open: (url, active) => { const id = tabs.create(url, active); if (!active) tabs.ensureView(id); if (active && screen !== 'browse') setScreen('browse'); return id },
+    activate: (id) => { if (!normal(id)) return false; tabs.activate(id); if (screen !== 'browse') setScreen('browse'); return true },
+    close: (id) => { if (!normal(id)) return false; tabs.close(id); return true },
+    navigate: (url, id) => { const target = id ?? tabs.active; if (target !== null && target !== undefined && !normal(target)) return false; tabs.navigate(url, target ?? null); return true },
+    wc: (id) => { const target = id ?? tabs.active; return target === null || target === undefined || !normal(target) ? undefined : tabs.wcOf(target) },
+    bookmarks: () => data.bookmarks.all().map((b) => ({ url: b.u, title: b.t })),
+    addBookmark: (url, title) => { if (!data.bookmarks.has(url)) { data.bookmarks.toggle(url, title || url, Date.now()); data.saveBookmarks(); pushTabs(); sync?.kick() } return true },
+    history: (q, limit) => { const n = q.toLowerCase(); return data.history.recent(500).filter((v) => !n || `${v.t} ${v.u}`.toLowerCase().includes(n)).slice(0, limit).map((v) => ({ url: v.u, title: v.t, ts: v.ts })) },
+  })
+}
+
 // ───── site permissions ─────
 function askPermission(wc: Electron.WebContents, perm: string, requestingUrl: string, priv: boolean, cb: (ok: boolean) => void): void {
   const origin = originOf(requestingUrl || wc.getURL())
@@ -789,6 +1045,43 @@ function answerPermission(id: number, allow: boolean): void {
 }
 function denyPendingExcept(wcId: number | undefined): void {
   for (const [id, p] of pendingPerms) if (p.wcId !== wcId) { pendingPerms.delete(id); p.cb(false); send('permission', { id, origin: '', text: '' }) }
+}
+
+const COLOR_NAMES: Record<string, string> = { orange: 'Orange', blue: 'Blau', green: 'Grün', violet: 'Violett', rose: 'Rosa' }
+// "Tab-Gruppe" submenu of the tab context menu.
+function groupSubmenu(t: { id: number; spaceId: string; groupId?: string }): Electron.MenuItemConstructorOptions[] {
+  const others = tabs.groupList().filter((g) => g.spaceId === t.spaceId && g.id !== t.groupId)
+  return [
+    { label: 'Neue Gruppe', click: () => { const g = tabs.groupTab(t.id, null); if (g) send('group-rename', { id: g, name: '' }) } },
+    ...others.map((g) => ({ label: g.name || 'Gruppe', click: () => tabs.groupTab(t.id, g.id) })),
+    ...(t.groupId ? [{ type: 'separator' as const }, { label: 'Aus Gruppe entfernen', click: () => tabs.ungroupTab(t.id) }] : []),
+  ]
+}
+
+// ───── update check ─────
+// Looks up the newest GitHub release and only tells the user. Nothing is downloaded or installed here: the button opens the release page.
+let updateShown = ''
+async function checkForUpdate(manual: boolean): Promise<void> {
+  const say = (text: string) => toast({ id: 'upd' + Date.now(), text, done: true, ok: false })
+  try {
+    const res = await electron.net.fetch(releaseApi(config.update.repo), { headers: { accept: 'application/vnd.github+json', 'user-agent': 'Gusearch' }, signal: AbortSignal.timeout(10_000) })
+    if (res.status === 404) { if (manual) say('Noch keine veröffentlichte Version gefunden'); return } // a project without releases
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const rel = newerRelease(await res.json(), app.getVersion(), config.update.repo)
+    if (!rel) { if (manual) say(`Gusearch ${app.getVersion()} ist aktuell`); return }
+    if (!manual && updateShown === rel.version) return // once per version and session
+    updateShown = rel.version
+    const id = 'upd' + rel.version
+    openable.set(id, rel.url)
+    toast({ id, text: `Neue Version ${rel.version} ist da`, done: true, ok: false, open: 'Zur Download-Seite' })
+  } catch (e) {
+    if (manual) say(`Update-Suche fehlgeschlagen: ${e instanceof Error ? e.message : 'keine Verbindung'}`)
+  }
+}
+function scheduleUpdateChecks(): void {
+  if (process.env.GUS_TEST_PORT || !app.isPackaged) return // dev runs and tests do not call out
+  setTimeout(() => { if (config.update.check) void checkForUpdate(false) }, 20_000).unref()
+  setInterval(() => { if (config.update.check) void checkForUpdate(false) }, 24 * 3600_000).unref()
 }
 
 // ───── session ─────
@@ -812,12 +1105,13 @@ function registerIpc(): void {
       if (e.sender !== ui.webContents && !(e.sender === libView?.webContents && LIB_CALLS.has(ch))) throw new Error('forbidden') // only our own UI view may call in, the library window only for what it needs
       return fn(...a)
     })
-  on('tab:new', () => { tabs.create('about:blank', true); setScreen('command', '') })
+  on('tab:new', () => { tabs.deselect(); setScreen('command', '') })
   on('tab:new-private', () => { tabs.create('about:blank', true, '', { priv: true }); setScreen('command', '') })
   on('space:set', (id) => { if (ws.spaces.some((s) => s.id === id)) { tabs.setSpace(id as string); if (screen !== 'browse') setScreen('browse') } })
   on('space:add', (name) => { const r = addSpace(ws, str(name, 100)); if (r) { ws = r.w; saveWorkspace(); tabs.setSpace(r.id) } })
   on('space:rename', (id, name) => { ws = renameSpace(ws, str(id, 20), str(name, 100)); saveWorkspace() })
   on('space:remove', (id) => { const r = removeSpace(ws, str(id, 20)); if (r) { ws = r.w; tabs.moveSpace(id as string, r.moveTo); saveWorkspace() } })
+  on('space:color', (id, color) => { ws = setSpaceColor(ws, str(id, 20), str(color, 9)); saveWorkspace() })
   on('space:isolate', (id) => { const sid = str(id, 20); ws = toggleSpaceIsolation(ws, sid); saveWorkspace(); tabs.recreateSpaceViews(sid) })
   on('tab:rename', (id, name) => tabs.renameTab(num(id), str(name, 100)))
   on('tab:split-with', (id) => { if (!tabs.splitWith(num(id))) toast({ id: 'spl' + Date.now(), text: 'Teilen nur mit einem anderen Tab im selben Space möglich', done: true, ok: false }) })
@@ -871,6 +1165,8 @@ function registerIpc(): void {
   on('bookmark:toggle', () => toggleBookmark())
   on('toast:reveal', (id) => { const p = revealable.get(str(id, 20)); if (p) shell.showItemInFolder(p) })
   on('toast:dismiss', (id) => revealable.delete(str(id, 20)))
+  on('toast:open', (id) => { const u = openable.get(str(id, 20)); if (u) void shell.openExternal(u) })
+  on('toast:pause', (id) => { togglePause(str(id, 20)) })
   if (process.env.GUS_TEST_PORT) {
     // CDP key events skip before-input-event; sendInputEvent goes through the same path as a real key press.
     on('test:key', (accel) => {
@@ -881,6 +1177,8 @@ function registerIpc(): void {
       ui.webContents.sendInputEvent({ type: 'keyDown', keyCode, modifiers })
       ui.webContents.sendInputEvent({ type: 'keyUp', keyCode, modifiers })
     })
+    on('test:blank-tab', () => { tabs.create('about:blank', true) }) // the app starts without a tab; tests want one
+    on('test:external', () => lastExternal)
     on('test:lib', () => !!libWin && !libWin.isDestroyed() && libWin.isVisible())
   }
   on('menu:tab', (id) => {
@@ -890,6 +1188,7 @@ function registerIpc(): void {
       ...(t.priv ? [] : [{ label: t.pinId ? 'Pin lösen' : 'Anpinnen', click: () => togglePin(t.id) }]),
       { label: 'Tab umbenennen', click: () => send('rename', { id: t.id, title: t.customTitle || t.title || '' }) },
       { label: 'In geteilter Ansicht öffnen', enabled: tabs.active !== null && tabs.active !== t.id && tabs.list().some((x) => x.id === tabs.active && x.spaceId === t.spaceId && x.priv === t.priv), click: () => tabs.splitWith(t.id) },
+      ...(t.priv || t.pinId ? [] : [{ label: 'Tab-Gruppe', submenu: groupSubmenu(t) }]),
       { label: 'In Space verschieben', enabled: !t.priv && ws.spaces.length > 1, submenu: ws.spaces.filter((s) => s.id !== t.spaceId).map((s) => ({ label: s.name, click: () => tabs.moveTab(t.id, s.id) })) },
       { label: 'Nie schlafen legen', type: 'checkbox', checked: !!t.keepAwake, click: () => tabs.setKeepAwake(t.id, !t.keepAwake) },
       { label: 'Schlafen legen', enabled: !t.sleeping && tabs.active !== t.id, click: () => tabs.sleep(t.id) },
@@ -904,10 +1203,27 @@ function registerIpc(): void {
       { label: 'Tab schließen', click: () => tabs.close(t.id) },
     ]).popup()
   })
+  on('group:menu', (gid) => {
+    const g = tabs.groupList().find((x) => x.id === gid)
+    if (!g) return
+    const members = tabs.membersOf(g.id)
+    Menu.buildFromTemplate([
+      { label: 'Gruppe umbenennen', click: () => send('group-rename', { id: g.id, name: g.name }) },
+      { label: 'Farbe', submenu: Object.keys(PRESETS).map((c) => ({ label: COLOR_NAMES[c] ?? c, type: 'radio' as const, checked: g.color === c, click: () => tabs.setGroupColor(g.id, c) })) },
+      { label: g.collapsed ? 'Gruppe aufklappen' : 'Gruppe einklappen', click: () => tabs.toggleGroup(g.id) },
+      { label: 'Alle Tabs der Gruppe schlafen legen', enabled: members.some((id) => id !== tabs.active), click: () => tabs.sleepGroup(g.id) },
+      { type: 'separator' },
+      { label: 'Gruppe auflösen', click: () => tabs.ungroup(g.id) },
+      { label: `Gruppe schließen (${members.length} ${members.length === 1 ? 'Tab' : 'Tabs'})`, click: () => tabs.closeGroup(g.id) },
+    ]).popup()
+  })
   on('menu:pin', (id) => {
     const pin = ws.pins.find((p) => p.id === id)
     if (pin) Menu.buildFromTemplate([{ label: 'Pin entfernen', click: () => { const t = tabs.tabForPin(pin.id); if (t !== undefined) tabs.setPin(t, undefined); ws = removePin(ws, pin.id); saveWorkspace() } }]).popup()
   })
+  on('tab:group', (id, gid) => { if (gid === null) tabs.ungroupTab(num(id)); else tabs.groupTab(num(id), gid === 'new' ? null : str(gid, 20)) })
+  on('group:toggle', (gid) => tabs.toggleGroup(str(gid, 20)))
+  on('group:rename', (gid, name) => tabs.renameGroup(str(gid, 20), str(name, 80)))
   on('tab:move', (id, before) => tabs.move(num(id), before === null ? null : num(before)))
   on('lib:list', (kind, query) => {
     const q = str(query, 200).toLowerCase()
@@ -953,6 +1269,7 @@ function registerIpc(): void {
     const want = on === true
     if (!want && partById(k)?.locked) return // the address bar can move, not vanish
     if (b.type === 'part') { const h = new Set(hiddenParts()); if (want) h.delete(k); else h.add(k); saveBlocks(enabledBlocks(), [...h]) }
+    else if (b.type === 'extension') { const u = new Set(unpinnedExts()); if (want) u.delete(k); else u.add(k); saveBlocks(enabledBlocks(), hiddenParts(), placement, [...u]) }
     else { const s = new Set(enabledBlocks()); if (want) s.add(k); else s.delete(k); saveBlocks([...s], hiddenParts()) }
     loadBlocks(); sendConfig(); applyShellCss()
   })
@@ -966,6 +1283,7 @@ function registerIpc(): void {
     if (!b.enabled) shown.push({ id: k, slot: s as Block['slot'] })
     const place = { ...placement, ...placeBlock(shown, k, s as Block['slot'], num(index)) }
     if (b.type === 'part') saveBlocks(enabledBlocks(), hiddenParts().filter((x) => x !== k), place)
+    else if (b.type === 'extension') saveBlocks(enabledBlocks(), hiddenParts(), place, unpinnedExts().filter((x) => x !== k))
     else saveBlocks([...new Set([...enabledBlocks(), k])], hiddenParts(), place)
     loadBlocks(); sendConfig(); applyShellCss()
   })
@@ -997,8 +1315,36 @@ function registerIpc(): void {
   })
   on('profile:open', () => shell.openPath(data.dir))
   on('ext:list', () => ext.list())
-  on('ext:install', (input) => ext.install(str(input, 600)))
-  on('ext:remove', async (id) => { await ext.remove(str(id, 40)) })
+  on('ext:install', async (input) => { const r = await ext.install(str(input, 600)); loadBlocks(); sendConfig(); return r }) // the new extension shows up as an item of its own
+  on('ext:remove', async (id) => { await ext.remove(str(id, 40)); loadBlocks(); sendConfig() })
+  on('menu:main', () => mainMenu().popup())
+  on('menu:shell', () => shellMenu().popup())
+  on('start:get', () => startData())
+  on('import:detect', () => browserImport.detect().map(({ id, name }) => ({ id, name })))
+  on('import:run', (id) => {
+    const src = browserImport.detect().find((x) => x.id === str(id, 20))
+    if (!src) return { ok: false, error: 'Browser nicht gefunden' }
+    try {
+      const r = browserImport.read(src, Date.now())
+      const m = mergeBookmarks(data.bookmarks.all(), r.bookmarks)
+      data.bookmarks.load(m.list)
+      data.saveBookmarks()
+      const fresh = r.history.filter((v) => !data.history.get(v.u))
+      data.history.load(fresh)
+      data.saveHistory()
+      sync?.kick()
+      pushTabs()
+      return { ok: true, bookmarks: m.added, history: fresh.length }
+    } catch (e) { return { ok: false, error: e instanceof Error ? e.message : 'Import fehlgeschlagen' } }
+  })
+  on('welcome:state', () => ({ show: !data.has('welcome.done') && data.history.all().length === 0 && data.bookmarks.all().length === 0 && (!process.env.GUS_TEST_PORT || !!process.env.GUS_WELCOME) })) // tests start with fresh profiles: the card stays away unless a test asks for it
+  on('welcome:done', () => { data.write('welcome.done', '1') })
+  on('stats:get', () => { const s = statsNow(); return { today: s.today, total: s.total, since: s.since } })
+  on('start:links-set', (links) => { data.write('start.json', JSON.stringify({ links: parseStartLinks(links) })); return startData() })
+  on('start:pick-image', () => pickStartImage())
+  on('start:clear-image', () => { try { rmSync(data.path('start-bg.jpg'), { force: true }) } catch { /* already gone */ } if (config.start.background === 'image') setConfigValue('start', 'background', 'none'); return startData() })
+  on('api:info', () => apiInfo())
+  on('api:rotate', () => { data.write('api-token', tokenFrom(randomBytes(32))); return apiInfo() })
   on('history:clear', () => { data.history.clear(); data.saveHistory() })
   on('qr:get', () => {
     const t = tabs.current()
@@ -1072,7 +1418,7 @@ function registerIpc(): void {
 
 // ───── window ─────
 function createWindow(): void {
-  let state: { bounds?: Electron.Rectangle; maximized?: boolean; tabs?: { url: string; title: string; customTitle?: string; spaceId?: string; pinId?: string; lastActive?: number }[]; active?: number } = {}
+  let state: { bounds?: Electron.Rectangle; maximized?: boolean; tabs?: { url: string; title: string; customTitle?: string; spaceId?: string; pinId?: string; groupId?: string; lastActive?: number }[]; groups?: unknown; active?: number } = {}
   try { state = JSON.parse(data.read('session.json') ?? '{}') } catch { /* unreadable session: start fresh */ }
 
   const dark = nativeTheme.shouldUseDarkColors
@@ -1100,7 +1446,7 @@ function createWindow(): void {
     setupHeaders(s, { gpc: () => config.privacy.send_gpc, blockThirdPartyCookies: () => config.privacy.block_third_party_cookies })
     setupScreenShare(s)
     s.setSpellCheckerEnabled(spellLangs().length > 0)
-    if (config.privacy.proxy) void s.setProxy(proxyConfig(config.privacy.proxy)).catch(() => {})
+    if (wantedProxy()) void s.setProxy(proxyConfig(wantedProxy())).catch(() => {})
     blocker?.addSession(s)
     return s
   }
@@ -1128,14 +1474,21 @@ function createWindow(): void {
   uiWc.on('before-input-event', (e, input) => { if (input.type === 'keyDown' && onKey(input)) e.preventDefault() })
 
 
-  blocker = new Blocker([ses, privSes], pushBlockedSoon)
+  blocker = new Blocker([ses, privSes], () => { countBlocked(); pushBlockedSoon() })
   blocker.setEnabled(config.privacy.blocker)
+  // Load before any tab navigates, so not even the first request skips the filter. The shipped engine deserialises in tens of ms;
+  // without it (no `npm run lists` yet) the lists are parsed from text, which takes seconds on the first start.
+  try {
+    if (!blocker.load(join(__dirname, 'lists'), data.path('blocker.bin'))) console.warn('blocker: no lists found, run `npm run lists`')
+  } catch (e) { console.error('blocker:', e) }
+  T('blocker')
   ext = new Extensions(ses, win, data.dir, {
     createTab: (url, active) => tabs.ensureView(tabs.create(url, active)),
     selectTab: (wc) => tabs.activateByWc(wc),
     removeTab: (wc) => tabs.closeByWc(wc),
   })
-  void ext.load().catch((e) => console.error('extensions:', e))
+  void ext.load().then(() => { loadBlocks(); sendConfig() }).catch((e) => console.error('extensions:', e)) // each extension with a button becomes an item of its own
+  T('blocker+ext')
 
   tabs = new TabManager({
     win, ui,
@@ -1152,7 +1505,7 @@ function createWindow(): void {
     onMainNavigation: (id) => blocker.reset(id),
     onPageReady: applySiteRules,
     onFavicon: (wc, urls, priv) => { if (!priv) { const h = hostOf(wc.getURL()); if (h) void favicons.fetchFor(h, urls, wc.session) } },
-    onViewCreated: (wc) => ext.api.addTab(wc, win as never),
+    onViewCreated: (wc) => { wc.setWebRTCIPHandlingPolicy(webRtcPolicy()); ext.api.addTab(wc, win as never) },
     onActivated: (wc) => { ext.api.selectTab(wc); denyPendingExcept(wc.id) },
     engine: () => ({ template: config.search.engine, httpsUpgrade: config.privacy.https_upgrade, keywords: config.keywords }),
     cleanLinks: () => config.privacy.clean_links,
@@ -1173,6 +1526,8 @@ function createWindow(): void {
     onPopupBlocked: () => toast({ id: 'popup', text: 'Pop-up blockiert', done: true, ok: false }),
     onExternal: (url) => askExternal(url),
     readLater: (url, title) => addToReadLater(url, title),
+    runAction: (a) => { if (a in ACTIONS) run(a as ActionName) },
+    runCommand: (id) => void runCommand(id),
     sleepAfterMinutes: () => config.tabs.sleep_after_minutes,
     maxAwake: () => config.tabs.max_awake,
     onChange: pushTabs,
@@ -1184,9 +1539,13 @@ function createWindow(): void {
     isBookmarked: (u) => data.bookmarks.has(u),
     settingsOpen: () => screen === 'settings' || screen === 'layout', // both replace the page
   })
+  api = makeApi()
+  applyApi()
 
   layoutUi()
   uiWc.loadFile(join(__dirname, 'ui', 'index.html'))
+  T('ui-load-start')
+  uiWc.once('did-finish-load', () => T('ui-loaded'))
   uiWc.once('did-finish-load', () => {
     uiWc.setZoomFactor(config.appearance.ui_scale / 100)
     sendConfig()
@@ -1199,27 +1558,24 @@ function createWindow(): void {
   // Restore: only the active tab gets a renderer, every other tab starts asleep.
   const saved = config.tabs.restore_session ? state.tabs ?? [] : []
   if (saved.length) {
+    tabs.restoreGroups(state.groups, ws.spaces.map((s) => s.id))
     const ids = saved.map((t) => {
       const space = ws.spaces.some((s) => s.id === t.spaceId) ? t.spaceId! : ws.spaces[0]!.id
-      return tabs.createSleeping(t.url, t.title, space, ws.pins.some((p) => p.id === t.pinId) ? t.pinId : undefined, typeof t.lastActive === 'number' ? t.lastActive : undefined, t.customTitle)
+      return tabs.createSleeping(t.url, t.title, space, ws.pins.some((p) => p.id === t.pinId) ? t.pinId : undefined, typeof t.lastActive === 'number' ? t.lastActive : undefined, t.customTitle, t.groupId)
     })
+    tabs.reconcile(ws.spaces.map((s) => s.id), ws.pins.map((p) => p.id)) // drops groups that lost their tabs
     tabs.activate(ids[Math.min(state.active ?? 0, ids.length - 1)]!)
-  } else {
-    tabs.create(config.tabs.home || 'about:blank', true)
-  }
+  } else if (config.tabs.home) {
+    tabs.create(config.tabs.home, true)
+  } // otherwise no tab at all: the start page shows and "Neuer Tab" is the highlighted entry
   const args = urlsFromArgv(process.argv.slice(app.isPackaged ? 1 : 2), existsSync)
   for (const a of args) tabs.create(a, true)
+  T('tabs-created')
+  scheduleUpdateChecks()
+  tabs.currentWc()?.once('did-finish-load', () => T('page-loaded'))
 
   win.show()
-  // Lists load after the window is up: the first start parses them (seconds), later starts read the cache.
-  setImmediate(() => {
-    try {
-      const r = blocker.load(join(__dirname, 'lists'), data.path('blocker.bin'))
-      if (!r) console.warn('blocker: no lists found, run `npm run lists`')
-    } catch (e) { console.error('blocker:', e) }
-  })
   if (process.env.GUS_TEST_PORT) win.setAlwaysOnTop(true, 'screen-saver') // test runs: keeps other windows out of screen grabs
-  if (!process.env.GUS_TEST_PORT && !saved.length && !args.length && !config.tabs.home) setScreen('command', '')
   // Test hook only exists when the debug port env is set: faster scan and a clock skew, so sleeping is testable without waiting 20 minutes.
   const test = !!process.env.GUS_TEST_PORT
   const skew = test ? Number(process.env.GUS_TEST_SKEW_MIN ?? 0) * 60_000 : 0
@@ -1234,7 +1590,7 @@ app.on('second-instance', (_e, argv) => {
   for (const a of urlsFromArgv(argv.slice(1), existsSync)) tabs.create(a, true)
 })
 app.on('window-all-closed', () => app.quit())
-app.on('will-quit', () => globalShortcut.unregisterAll())
+app.on('will-quit', () => { globalShortcut.unregisterAll(); saveStats(); void api?.stop(); vpn?.stop() })
 
 // HTTP login prompts (basic auth). One window per server and realm, however many requests ask at once.
 const pendingAuth = new Map<string, Promise<{ username: string; password: string } | null>>()
@@ -1259,7 +1615,13 @@ app.on('before-quit', (e) => {
   void Promise.all(sessions.map((s) => s.clearStorageData({ storages: ['cookies'] }).catch(() => {}))).finally(() => app.quit())
 })
 
-app.whenReady().then(() => {
+// Widevine (Netflix, Spotify, Disney+): only the castlabs build of Electron has the Component Updater that installs the CDM, and only it exports `components`.
+// On stock Electron there is nothing to wait for. See docs/18-weiteres.md for how to switch the engine.
+type Components = { whenReady: () => Promise<void> }
+const widevine = (): Components | undefined => (electron as unknown as { components?: Components }).components
+app.whenReady().then(async () => {
+  try { await widevine()?.whenReady() } catch (e) { console.error('widevine: not available:', e instanceof Error ? e.message : e) }
+  T('ready')
   data = new Data(app.getPath('userData'))
   if (!data.has('config.toml')) data.write('config.toml', readFileSync(join(__dirname, 'defaults', 'config.toml'), 'utf8'))
   try { hidden = JSON.parse(data.read('hidden.json') ?? '{}') as HiddenRules } catch { hidden = {} }
@@ -1276,6 +1638,9 @@ app.whenReady().then(() => {
   favicons = new Favicons(data.dir, (host) => send('favicon', host))
   try { ws = parseWorkspace(JSON.parse(data.read('workspace.json') ?? 'null')) } catch { ws = emptyWorkspace() }
   loadBlocks()
+  // A process cannot start from inside the asar archive; electron-builder unpacks dist/tor next to it.
+  vpn = new Vpn(join(__dirname, 'tor').replace(/app\.asar([\\/])/, 'app.asar.unpacked$1'), data.path('vpn'), () => { applyProxy(); sendConfig() })
+  vpn.rebound = applyProxy
   applyConfigText(data.read('config.toml') ?? '')
   // Reload when the file changes on disk. Our own writes arrive with identical text and are skipped.
   let t: NodeJS.Timeout | undefined
@@ -1311,8 +1676,10 @@ app.whenReady().then(() => {
     intervalMinutes: () => config.sync.interval_minutes,
     onStatus: (s) => send('sync', s),
   })
+  T('data')
   registerIpc()
   createWindow()
+  T('window-done')
   sync.schedule()
   if (sync.status().enabled) setTimeout(() => void sync.now(), 3000).unref()
 })

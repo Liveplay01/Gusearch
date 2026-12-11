@@ -23,6 +23,7 @@ cpSync('src/ui/shell.css', 'dist/ui/shell.css')
 cpSync('src/ui/fonts', 'dist/ui/fonts', { recursive: true })
 cpSync('build/icons', 'dist/icons', { recursive: true, filter: (p) => !p.endsWith('.ico') }) // window icon at runtime; .ico files are for the exe and shortcuts
 cpSync('defaults', 'dist/defaults', { recursive: true })
+if (existsSync('vendor/tor')) cpSync('vendor/tor', 'dist/tor', { recursive: true }) // the built-in VPN; `npm run tor` fetches it, without it the VPN switch reports that Tor is missing
 // With a prebuilt engine the text lists stay out of the app (4 MB less, nothing to parse at start).
 const prebuilt = existsSync('lists/engine.bin')
 if (existsSync('lists')) cpSync('lists', 'dist/lists', { recursive: true, filter: (p) => !p.endsWith('.gitkeep') && !(prebuilt && p.endsWith('.txt')) })

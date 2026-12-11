@@ -52,6 +52,23 @@ export function deriveAccent(hex: string, dark: boolean): Derived {
   return { accent: rgbToHex(base), text: rgbToHex(text), pale: rgbToHex(pale), ink }
 }
 
+// theme-color of a page ("#rgb", "#rrggbb", "rgb(r, g, b)") as a usable accent, or null.
+// Greys, near-black and near-white say nothing about a brand: they are dropped. Saturation is capped so the UI never screams.
+export function pageAccent(css: string, maxSat = 0.85): string | null {
+  const t = css.trim()
+  let rgb: Rgb | null = null
+  const h = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(t)
+  if (h) rgb = hexToRgb('#' + (h[1]!.length === 3 ? [...h[1]!].map((c) => c + c).join('') : h[1]!))
+  else {
+    const m = /^rgba?\(\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*[, ]\s*(\d{1,3})/i.exec(t)
+    if (m) rgb = [Number(m[1]), Number(m[2]), Number(m[3])]
+  }
+  if (!rgb || rgb.some((v) => v > 255)) return null
+  const [hue, s, v] = rgbToHsv(rgb)
+  if (s < 0.15 || v < 0.2) return null
+  return rgbToHex(hsvToRgb(hue, Math.min(s, maxSat), v))
+}
+
 // The programme icon only exists in the preset colours: pick the closest one for a custom colour.
 export function nearestPreset(accent: string): string {
   if (Object.hasOwn(PRESETS, accent)) return accent

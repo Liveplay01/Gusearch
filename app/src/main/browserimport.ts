@@ -1,0 +1,85 @@
+// Import from browsers installed on this PC: bookmarks and history, read-only. Chrome-family browsers keep a JSON file and a SQLite
+// "History"; Firefox and Zen keep one SQLite "places.sqlite". The running browser holds a lock, so we read a copy.
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { parseChromeBookmarks } from '../core/importer.ts'
+import type { Bookmark, Visit } from '../core/history.ts'
+
+export type Source = { id: string; name: string; kind: 'chromium' | 'firefox'; dir: string }
+export type Imported = { bookmarks: Bookmark[]; history: Visit[] }
+
+const MAX_VISITS = 5000
+const WEBKIT_EPOCH_MS = 11_644_473_600_000 // 1601-01-01 to 1970-01-01
+
+/** Chrome stores microseconds since 1601. */
+export const webkitToMs = (us: number): number => Math.floor(us / 1000) - WEBKIT_EPOCH_MS
+/** Firefox stores microseconds since 1970. */
+export const firefoxToMs = (us: number): number => Math.floor(us / 1000)
+
+const CHROMIUM: [id: string, name: string, base: (e: NodeJS.ProcessEnv) => string | undefined][] = [
+  ['chrome', 'Google Chrome', (e) => e.LOCALAPPDATA && join(e.LOCALAPPDATA, 'Google', 'Chrome', 'User Data')],
+  ['edge', 'Microsoft Edge', (e) => e.LOCALAPPDATA && join(e.LOCALAPPDATA, 'Microsoft', 'Edge', 'User Data')],
+  ['brave', 'Brave', (e) => e.LOCALAPPDATA && join(e.LOCALAPPDATA, 'BraveSoftware', 'Brave-Browser', 'User Data')],
+  ['vivaldi', 'Vivaldi', (e) => e.LOCALAPPDATA && join(e.LOCALAPPDATA, 'Vivaldi', 'User Data')],
+]
+const FIREFOX: [id: string, name: string, base: (e: NodeJS.ProcessEnv) => string | undefined][] = [
+  ['firefox', 'Firefox', (e) => e.APPDATA && join(e.APPDATA, 'Mozilla', 'Firefox', 'Profiles')],
+  ['zen', 'Zen', (e) => e.APPDATA && join(e.APPDATA, 'zen', 'Profiles')],
+]
+
+const mtime = (p: string): number => { try { return statSync(p).mtimeMs } catch { return 0 } }
+const dirs = (p: string): string[] => { try { return readdirSync(p, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => join(p, d.name)) } catch { return [] } }
+
+/** One entry per installed browser: the profile that was used most recently. */
+export function detect(env: NodeJS.ProcessEnv = process.env): Source[] {
+  const out: Source[] = []
+  for (const [id, name, base] of CHROMIUM) {
+    const b = base(env)
+    if (!b || !existsSync(b)) continue
+    const best = dirs(b).filter((d) => existsSync(join(d, 'History')) || existsSync(join(d, 'Bookmarks'))).sort((x, y) => mtime(join(y, 'History')) - mtime(join(x, 'History')))[0]
+    if (best) out.push({ id, name, kind: 'chromium', dir: best })
+  }
+  for (const [id, name, base] of FIREFOX) {
+    const b = base(env)
+    if (!b || !existsSync(b)) continue
+    const best = dirs(b).filter((d) => existsSync(join(d, 'places.sqlite'))).sort((x, y) => mtime(join(y, 'places.sqlite')) - mtime(join(x, 'places.sqlite')))[0]
+    if (best) out.push({ id, name, kind: 'firefox', dir: best })
+  }
+  return out
+}
+
+/** Copies a database (and its write-ahead log) to a temp folder and queries the copy. Throws a readable message if the copy is locked. */
+function query<T>(dir: string, file: string, sql: string): T[] {
+  const tmp = mkdtempSync(join(tmpdir(), 'gus-imp-'))
+  try {
+    for (const ext of ['', '-wal']) {
+      const src = join(dir, file + ext)
+      if (!existsSync(src)) continue
+      try { copyFileSync(src, join(tmp, file + ext)) } catch { throw new Error('Schließe den Browser und versuche es noch einmal') }
+    }
+    const db = new DatabaseSync(join(tmp, file), { readOnly: true })
+    try { return db.prepare(sql).all() as T[] } finally { db.close() }
+  } finally { rmSync(tmp, { recursive: true, force: true }) }
+}
+
+const web = (u: unknown): u is string => typeof u === 'string' && /^https?:\/\//i.test(u)
+
+export function read(src: Source, now: number): Imported {
+  const bookmarks: Bookmark[] = []
+  const history: Visit[] = []
+  if (src.kind === 'chromium') {
+    try { bookmarks.push(...parseChromeBookmarks(readFileSync(join(src.dir, 'Bookmarks'), 'utf8'), now)) } catch { /* no bookmarks file */ }
+    if (existsSync(join(src.dir, 'History'))) {
+      const rows = query<{ url: string; title: string; visit_count: number; last_visit_time: number }>(src.dir, 'History', `SELECT url, title, visit_count, last_visit_time FROM urls WHERE hidden = 0 ORDER BY last_visit_time DESC LIMIT ${MAX_VISITS}`)
+      for (const r of rows) if (web(r.url)) history.push({ u: r.url, t: r.title ?? '', ts: webkitToMs(Number(r.last_visit_time)), n: Math.max(1, Number(r.visit_count)) })
+    }
+  } else {
+    const bm = query<{ url: string; title: string | null }>(src.dir, 'places.sqlite', `SELECT p.url AS url, b.title AS title FROM moz_bookmarks b JOIN moz_places p ON p.id = b.fk WHERE b.type = 1 AND p.url LIKE 'http%'`)
+    for (const r of bm) if (web(r.url)) bookmarks.push({ u: r.url, t: r.title ?? '', ts: now })
+    const rows = query<{ url: string; title: string | null; visit_count: number; last_visit_date: number }>(src.dir, 'places.sqlite', `SELECT url, title, visit_count, last_visit_date FROM moz_places WHERE visit_count > 0 AND last_visit_date IS NOT NULL AND hidden = 0 ORDER BY last_visit_date DESC LIMIT ${MAX_VISITS}`)
+    for (const r of rows) if (web(r.url)) history.push({ u: r.url, t: r.title ?? '', ts: firefoxToMs(Number(r.last_visit_date)), n: Math.max(1, Number(r.visit_count)) })
+  }
+  return { bookmarks, history: history.filter((v) => v.ts > 0 && v.ts <= now + 86_400_000) }
+}

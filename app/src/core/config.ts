@@ -5,18 +5,24 @@ import { ACTIONS, type ActionName } from './actions.ts'
 import { validateSite, type SiteRule } from './sites.ts'
 import { validateKeyword, type Keyword } from './keywords.ts'
 import { validProxy } from './proxy.ts'
+import { validCountry, VPN_COUNTRIES } from './vpn.ts'
 import { validMailTemplate } from './mail.ts'
 import { isAccent } from './color.ts'
+import { validTime } from './schedule.ts'
+import { validRepo } from './update.ts'
 
 export { ACTIONS, type ActionName }
 
 export type Config = {
-  appearance: { theme: 'light' | 'dark' | 'system'; accent: string; icon: 'accent' | 'white' | 'black'; tab_radius: string; layout: 'left' | 'right' | 'compact' | 'top'; density: 'compact' | 'normal' | 'roomy'; ui_scale: number; theme_css: string; fast_mode: boolean }
+  appearance: { theme: 'light' | 'dark' | 'system' | 'schedule'; dark_from: string; dark_until: string; style: 'solid' | 'glass'; accent: string; accent_from_page: boolean; sidebar_tint: 'off' | 'soft' | 'bold'; icon: 'accent' | 'white' | 'black'; tab_radius: string | number; layout: 'left' | 'right' | 'compact' | 'top'; density: 'compact' | 'normal' | 'roomy'; ui_scale: number; sidebar_width: number; shortcut_hints: boolean; theme_css: string; fast_mode: boolean; liquid: boolean }
+  start: { background: 'none' | 'dawn' | 'ocean' | 'forest' | 'dusk' | 'graphite' | 'image'; search: boolean; links: 'bookmarks' | 'custom' | 'off'; clock: boolean }
+  api: { enabled: boolean; port: number; allow_control: boolean; remote_debugging: boolean; debug_port: number }
   search: { engine: string; mail: string; translate: string }
   tabs: { sleep_after_minutes: number; max_awake: number; restore_session: boolean; close_after_hours: number; auto_pip: boolean; mouse_gestures: boolean; home: string }
-  privacy: { https_upgrade: boolean; blocker: boolean; clean_links: boolean; block_popups: boolean; proxy: string; send_gpc: boolean; block_third_party_cookies: boolean; clear_on_exit: boolean }
+  privacy: { https_upgrade: boolean; blocker: boolean; clean_links: boolean; block_popups: boolean; proxy: string; vpn: boolean; vpn_country: string; send_gpc: boolean; block_third_party_cookies: boolean; clear_on_exit: boolean }
   web: { spellcheck: string }
   downloads: { dir: string; ask: boolean }
+  update: { check: boolean; repo: string }
   window: { launcher_key: string }
   sync: { interval_minutes: number }
   keys: Record<ActionName, string>
@@ -31,25 +37,37 @@ type Rule =
   | { t: 'engine'; def: string }
   | { t: 'name'; def: string }
   | { t: 'proxy'; def: string }
+  | { t: 'country'; def: string }
   | { t: 'mail'; def: string }
   | { t: 'accel'; def: string }
   | { t: 'accent'; def: string }
+  | { t: 'time'; def: string }
+  | { t: 'radius'; def: string }
   | { t: 'url'; def: string }
   | { t: 'langs'; def: string }
   | { t: 'dir'; def: string }
+  | { t: 'repo'; def: string }
   | { t: 'wrap'; def: string }
 
 const SCHEMA: Record<string, Record<string, Rule>> = {
   appearance: {
-    theme: { t: 'enum', values: ['light', 'dark', 'system'], def: 'system' },
+    theme: { t: 'enum', values: ['light', 'dark', 'system', 'schedule'], def: 'system' },
+    dark_from: { t: 'time', def: '20:00' },
+    dark_until: { t: 'time', def: '07:00' },
     accent: { t: 'accent', def: 'orange' },
+    accent_from_page: { t: 'bool', def: false },
+    sidebar_tint: { t: 'enum', values: ['off', 'soft', 'bold'], def: 'off' },
+    style: { t: 'enum', values: ['solid', 'glass'], def: 'solid' },
     icon: { t: 'enum', values: ['accent', 'white', 'black'], def: 'accent' },
-    tab_radius: { t: 'enum', values: ['pill', 'round', 'square'], def: 'round' },
+    tab_radius: { t: 'radius', def: 'round' },
     layout: { t: 'enum', values: ['left', 'right', 'compact', 'top'], def: 'left' },
     density: { t: 'enum', values: ['compact', 'normal', 'roomy'], def: 'normal' },
     ui_scale: { t: 'int', min: 70, max: 160, def: 100 },
+    sidebar_width: { t: 'int', min: 150, max: 420, def: 216 },
+    shortcut_hints: { t: 'bool', def: true },
     theme_css: { t: 'name', def: '' },
     fast_mode: { t: 'bool', def: false },
+    liquid: { t: 'bool', def: true },
   },
   search: {
     engine: { t: 'engine', def: 'https://duckduckgo.com/?q=%s' },
@@ -71,12 +89,28 @@ const SCHEMA: Record<string, Record<string, Rule>> = {
     clean_links: { t: 'bool', def: true },
     block_popups: { t: 'bool', def: true },
     proxy: { t: 'proxy', def: '' },
+    vpn: { t: 'bool', def: false },
+    vpn_country: { t: 'country', def: '' },
     send_gpc: { t: 'bool', def: true },
     block_third_party_cookies: { t: 'bool', def: false },
     clear_on_exit: { t: 'bool', def: false },
   },
+  start: {
+    background: { t: 'enum', values: ['none', 'dawn', 'ocean', 'forest', 'dusk', 'graphite', 'image'], def: 'none' },
+    search: { t: 'bool', def: true },
+    links: { t: 'enum', values: ['bookmarks', 'custom', 'off'], def: 'bookmarks' },
+    clock: { t: 'bool', def: false },
+  },
+  api: {
+    enabled: { t: 'bool', def: false },
+    port: { t: 'int', min: 1024, max: 65535, def: 7788 },
+    allow_control: { t: 'bool', def: false },
+    remote_debugging: { t: 'bool', def: false },
+    debug_port: { t: 'int', min: 1024, max: 65535, def: 9222 },
+  },
   web: { spellcheck: { t: 'langs', def: '' } },
   downloads: { dir: { t: 'dir', def: '' }, ask: { t: 'bool', def: false } },
+  update: { check: { t: 'bool', def: true }, repo: { t: 'repo', def: 'Liveplay01/Gusearch' } },
   window: { launcher_key: { t: 'accel', def: '' } },
   sync: { interval_minutes: { t: 'int', min: 0, max: 1440, def: 15 } },
 }
@@ -106,12 +140,16 @@ function check(rule: Rule, v: unknown): string | null {
     case 'name': return typeof v === 'string' && /^[\w-]{0,40}$/.test(v) ? null : 'erwartet einen Dateinamen ohne Endung (Buchstaben, Ziffern, - und _)'
     case 'engine': return typeof v === 'string' && v.startsWith('https://') && v.includes('%s') ? null : 'erwartet eine https-Adresse mit %s'
     case 'proxy': return typeof v === 'string' && validProxy(v) ? null : 'erwartet leer oder z. B. socks5://127.0.0.1:9050 (http, https, socks4, socks5)'
+    case 'country': return validCountry(v) ? null : `erwartet leer (Tor wählt selbst) oder einen Ländercode: ${Object.keys(VPN_COUNTRIES).join(', ')}`
     case 'mail': return typeof v === 'string' && validMailTemplate(v) ? null : 'erwartet leer oder eine https-Adresse mit %s für den Empfänger'
     case 'accent': return isAccent(v) ? null : 'erlaubt: orange, blue, green, violet, rose oder eine Farbe wie #2F6FE4'
     case 'url': return typeof v === 'string' && (v === '' || /^(https?:\/\/|file:\/\/)\S+$/i.test(v)) && v.length <= 500 ? null : 'erwartet leer oder eine Adresse mit https://'
+    case 'repo': return typeof v === 'string' && validRepo(v) ? null : 'erwartet "Besitzer/Name" eines GitHub-Projekts'
     case 'langs': return typeof v === 'string' && /^([a-z]{2,3}(-[A-Za-z]{2,4})?)?(\s*,\s*[a-z]{2,3}(-[A-Za-z]{2,4})?)*$/.test(v.trim()) ? null : 'erwartet leer oder Sprachcodes wie "de,en-US"'
     case 'dir': return typeof v === 'string' && v.length <= 260 && !/[<>"|?*\0]/.test(v) ? null : 'erwartet leer (Downloads-Ordner) oder einen Ordnerpfad'
     case 'wrap': return typeof v === 'string' && v.startsWith('https://') && v.includes('%s') && v.length <= 500 ? null : 'erwartet eine https-Adresse mit %s (die Seitenadresse)'
+    case 'time': return validTime(v) ? null : 'erwartet eine Uhrzeit wie 20:00'
+    case 'radius': return v === 'pill' || v === 'round' || v === 'square' || (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 24) ? null : 'erlaubt: pill, round, square oder eine Zahl von 0 bis 24 (Pixel)'
     case 'accel': return typeof v === 'string' && (v === '' || parseAccel(v)) ? null : 'erwartet leer oder ein Kürzel wie Ctrl+Alt+Space'
   }
 }

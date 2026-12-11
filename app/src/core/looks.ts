@@ -1,0 +1,10 @@
+// Ready-made looks: a few settings changed together, so customizing starts from a picture instead of a list of switches. Pure.
+export type Look = { id: string; name: string; hint: string; set: [section: string, key: string, value: string | number | boolean][] }
+
+export const LOOKS: Look[] = [
+  { id: 'ruhig', name: 'Ruhig', hint: 'Hell, warm, rund. Das Original.', set: [['appearance', 'theme', 'system'], ['appearance', 'accent', 'orange'], ['appearance', 'style', 'solid'], ['appearance', 'sidebar_tint', 'off'], ['appearance', 'tab_radius', 'round'], ['appearance', 'density', 'normal'], ['appearance', 'ui_scale', 100], ['start', 'background', 'none']] },
+  { id: 'nacht', name: 'Nacht', hint: 'Dunkel mit blauem Schimmer.', set: [['appearance', 'theme', 'dark'], ['appearance', 'accent', 'blue'], ['appearance', 'style', 'solid'], ['appearance', 'sidebar_tint', 'soft'], ['appearance', 'tab_radius', 'round'], ['appearance', 'density', 'normal'], ['appearance', 'ui_scale', 100], ['start', 'background', 'dusk']] },
+  { id: 'glas', name: 'Glas', hint: 'Durchscheinend, Pillen-Tabs, Farbverlauf.', set: [['appearance', 'theme', 'system'], ['appearance', 'accent', 'violet'], ['appearance', 'style', 'glass'], ['appearance', 'sidebar_tint', 'soft'], ['appearance', 'tab_radius', 'pill'], ['appearance', 'density', 'roomy'], ['appearance', 'ui_scale', 100], ['start', 'background', 'ocean']] },
+  { id: 'papier', name: 'Papier', hint: 'Hell, eckig, grün. Wie ein Notizbuch.', set: [['appearance', 'theme', 'light'], ['appearance', 'accent', 'green'], ['appearance', 'style', 'solid'], ['appearance', 'sidebar_tint', 'off'], ['appearance', 'tab_radius', 'square'], ['appearance', 'density', 'normal'], ['appearance', 'ui_scale', 100], ['start', 'background', 'forest']] },
+  { id: 'dicht', name: 'Dicht', hint: 'Klein und eng: viele Tabs, wenig Rand.', set: [['appearance', 'theme', 'system'], ['appearance', 'accent', 'rose'], ['appearance', 'style', 'solid'], ['appearance', 'sidebar_tint', 'off'], ['appearance', 'tab_radius', 'square'], ['appearance', 'density', 'compact'], ['appearance', 'ui_scale', 90], ['start', 'background', 'graphite']] },
+]

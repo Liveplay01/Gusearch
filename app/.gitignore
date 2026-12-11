@@ -1,4 +1,6 @@
 node_modules/
 dist/
+vendor/
 lists/*.txt
 lists/engine.bin
+release/

@@ -35,6 +35,7 @@ test('library lists, filters and removes bookmarks; start page shows them', asyn
   await h.ui.click('#btn-star')
   await until(() => h.ui.evaluate(() => document.getElementById('btn-star').getAttribute('aria-pressed') === 'true'), 'bookmarked')
   await h.ui.click('#btn-settings')
+  await h.ui.click('[data-page-go="daten"]')
   await until(() => h.ui.evaluate(() => document.querySelectorAll('#lib-list .lib-row').length === 1), 'one bookmark listed')
   await h.ui.fill('#lib-q', 'zzz')
   await until(() => h.ui.evaluate(() => document.querySelectorAll('#lib-list .lib-row').length === 0), 'filter hides it')
@@ -45,6 +46,7 @@ test('library lists, filters and removes bookmarks; start page shows them', asyn
   await h.ui.keyboard.press('Escape') // a new tab opens the command bar
   await until(async () => (await h.screen()) === 'browse', 'bar closed')
   await h.ui.click('#btn-settings')
+  await h.ui.click('[data-page-go="daten"]')
   await h.ui.click('#lib-list .lib-row .ghost')
   await until(() => h.ui.evaluate(() => document.querySelectorAll('#lib-list .lib-row').length === 0), 'removed')
 })

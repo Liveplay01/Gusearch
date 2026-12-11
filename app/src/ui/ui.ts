@@ -1,10 +1,13 @@
 // Gusearch UI: sidebar, topbar, command bar, settings. Vanilla TS; talks to main only through window.gus.
 import { ACTION_LABELS, ACTIONS, type ActionName } from '../core/actions.ts'
 import { fromEvent, label } from '../core/keys.ts'
-import { isHex, PRESETS } from '../core/color.ts'
+import { VPN_COUNTRIES } from '../core/vpn.ts'
+import { isHex, pageAccent, PRESETS } from '../core/color.ts'
 import { applyAccent, mountWheel } from './accent.ts'
 import { displayUrl, isSecure, isLocal } from '../core/address.ts'
 import { PARTS, allowedIn, partById, type Zone } from '../core/layout.ts'
+import type { TabGroup } from '../core/groups.ts'
+import { mountExtras } from './extras.ts'
 import type { BlockInfo, SyncStatus, ConfigState, FindState, NotesPayload, Screen, ScreenEvent, SiteInfoState, Suggestion, TabInfo, TabsState, Toast } from '../shared/types.ts'
 
 type Gus = { invoke: <T = unknown>(ch: string, ...a: unknown[]) => Promise<T>; on: (ch: string, cb: (p: never) => void) => () => void }
@@ -18,6 +21,38 @@ const root = document.documentElement
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const motionOn = () => !root.hasAttribute('data-fast') && !reducedMotion.matches
 const EXIT_MS = 140 // same as --dur-exit in tokens.css
+// Liquid mode (appearance.liquid): html[data-liquid] is set from the config and never together with fast mode; reduced motion also switches it off.
+const liquidOn = () => root.hasAttribute('data-liquid') && !reducedMotion.matches
+// A marker that moves is two pills that the goo filter fuses; the filter only runs while data-flow is set, at rest the pill is crisp.
+const flowing = new WeakMap<HTMLElement, number>()
+function flow(el: HTMLElement, ms = 760): void {
+  if (!liquidOn()) return
+  clearTimeout(flowing.get(el))
+  el.setAttribute('data-flow', '')
+  flowing.set(el, window.setTimeout(() => { flowing.delete(el); el.removeAttribute('data-flow') }, ms))
+}
+let press = { x: 0, y: 0, t: -1e9 } // where the last click was: a new colour scheme spreads from there
+addEventListener('pointerdown', (e) => { press = { x: e.clientX, y: e.clientY, t: performance.now() } }, true)
+let themeRun: ViewTransition | null = null
+// The new scheme grows out of the click as a circle (to dark) or the old one draws back into it (to light), as on gustaff.dev.
+function revealScheme(change: () => void, toDark: boolean): void {
+  const fresh = performance.now() - press.t < 1500
+  const x = fresh ? press.x : innerWidth / 2
+  const y = fresh ? press.y : innerHeight / 2
+  const far = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))
+  const at = ` at ${x}px ${y}px)`
+  const circles = [`circle(0px${at}`, `circle(${far}px${at}`]
+  root.classList.add('vt-reveal')
+  root.classList.toggle('vt-back', !toDark)
+  const run = themeRun = document.startViewTransition(change)
+  run.ready.then(() => {
+    root.animate({ clipPath: toDark ? circles : circles.slice().reverse() }, {
+      duration: 650, easing: 'cubic-bezier(.32,.72,0,1)', fill: 'both',
+      pseudoElement: toDark ? '::view-transition-new(root)' : '::view-transition-old(root)',
+    })
+  }).catch(() => {})
+  void run.finished.finally(() => { if (themeRun === run) root.classList.remove('vt-reveal', 'vt-back') })
+}
 // Plays a one-shot CSS class (spin, pop, swap, swap-list) from the start, even if it is still running.
 function kick(el: Element, cls: string, ms: number): void {
   if (!motionOn()) return
@@ -46,13 +81,14 @@ function syncSegs(): void {
     const on = seg.querySelector<HTMLElement>('button[aria-pressed="true"]')
     seg.toggleAttribute('data-thumb', !!on)
     if (!on) return
+    if (seg.hasAttribute('data-ready') && thumb.style.getPropertyValue('--x') !== `${on.offsetLeft}px`) flow(thumb)
     thumb.style.setProperty('--x', `${on.offsetLeft}px`)
     thumb.style.setProperty('--w', `${on.offsetWidth}px`)
     if (!seg.hasAttribute('data-ready')) requestAnimationFrame(() => requestAnimationFrame(() => seg.setAttribute('data-ready', ''))) // first placement does not slide
   })
 }
 
-let tabsState: TabsState = { split: null, splitRatio: 0.5, peekUrl: null, spaces: [], pins: [], space: '', active: null, tabs: [], canBack: false, canForward: false, bookmarked: false, zoom: 100, blocked: 0 }
+let tabsState: TabsState = { split: null, splitRatio: 0.5, peekUrl: null, spaces: [], pins: [], groups: [], space: '', active: null, tabs: [], canBack: false, canForward: false, bookmarked: false, zoom: 100, blocked: 0 }
 let cfg: ConfigState | null = null
 let screen: Screen = 'browse'
 let returnTo: Screen = 'browse'
@@ -80,6 +116,9 @@ function paintFav(el: HTMLElement, url: string, letter: string): void {
   if (!img || img.tagName !== 'IMG') { img = document.createElement('img'); img.alt = ''; el.replaceChildren(img) }
   if (img.src !== d) img.src = d
 }
+
+// Settings pages, start page, API panel, tooltips, sidebar resizing and pinned extensions live in extras.ts.
+const extras = mountExtras({ gus, getCfg: () => cfg, getScreen: () => screen, syncSegs, paintFav })
 
 // ───── tabs ─────
 const tabEls = new Map<number, HTMLElement>()
@@ -114,6 +153,70 @@ tabList.addEventListener('drop', (e) => {
   const id = dragId
   clearDrop()
   void gus.invoke('tab:move', id, d.before)
+})
+
+// ───── tab groups: a header row above a run of tabs; a collapsed group hides its tabs except the selected one ─────
+const groupEls = new Map<string, HTMLElement>()
+const groupColor = (c: string): string => (isHex(c) ? c : PRESETS[c] ?? PRESETS.blue!)
+function groupEl(g: TabGroup): HTMLElement {
+  let el = groupEls.get(g.id)
+  if (el) return el
+  el = document.createElement('div')
+  el.className = 'tab-group'
+  el.dataset.group = g.id
+  el.tabIndex = 0
+  el.setAttribute('role', 'button')
+  const chev = svg('i-down')
+  chev.classList.add('gchev')
+  el.append(chev, Object.assign(document.createElement('span'), { className: 'gdot' }), Object.assign(document.createElement('span'), { className: 'gname' }), Object.assign(document.createElement('span'), { className: 'gcount' }))
+  const toggle = () => void gus.invoke('group:toggle', g.id)
+  el.addEventListener('click', (e) => { if (!(e.target instanceof HTMLInputElement)) toggle() })
+  el.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === el) { e.preventDefault(); toggle() } })
+  el.addEventListener('contextmenu', (e) => { e.preventDefault(); void gus.invoke('group:menu', g.id) })
+  el.addEventListener('dblclick', (e) => { e.preventDefault(); const cur = tabsState.groups.find((x) => x.id === g.id); if (cur) startGroupRename(g.id, cur.name) })
+  el.addEventListener('dragover', (e) => { if (dragId === null) return; e.preventDefault(); e.stopPropagation(); clearDrop(); el!.setAttribute('data-drop', 'on') }) // dropping a tab on the header adds it to the group
+  el.addEventListener('dragleave', () => el!.removeAttribute('data-drop'))
+  el.addEventListener('drop', (e) => { if (dragId === null) return; e.preventDefault(); e.stopPropagation(); const id = dragId; clearDrop(); void gus.invoke('tab:group', id, g.id) })
+  groupEls.set(g.id, el)
+  return el
+}
+function paintGroup(el: HTMLElement, g: TabGroup, n: number): void {
+  el.style.setProperty('--gc', groupColor(g.color))
+  el.setAttribute('aria-expanded', String(!g.collapsed))
+  el.dataset.collapsed = g.collapsed ? 'true' : 'false'
+  const label = g.name || 'Gruppe'
+  el.setAttribute('aria-label', `${label}, ${n} ${n === 1 ? 'Tab' : 'Tabs'}`)
+  el.title = `${label}: Klick klappt ${g.collapsed ? 'auf' : 'ein'}, Rechtsklick für mehr`
+  const name = el.querySelector('.gname')!
+  if (!name.querySelector('input')) name.textContent = label
+  el.querySelector('.gcount')!.textContent = String(n)
+}
+function startGroupRename(id: string, current: string): void {
+  const el = groupEls.get(id)
+  const name = el?.querySelector('.gname')
+  if (!el || !name) return
+  const inp = Object.assign(document.createElement('input'), { className: 'tab-rename-input', value: current, maxLength: 24, placeholder: 'Gruppe' })
+  name.replaceChildren(inp)
+  inp.focus(); inp.select()
+  let done = false
+  const finish = (save: boolean) => {
+    if (done) return
+    done = true
+    name.textContent = (save ? inp.value.trim() : current) || 'Gruppe' // the input must leave the DOM first: renderTabs keeps a header that is still being edited
+    if (save) void gus.invoke('group:rename', id, inp.value)
+    renderTabs()
+  }
+  inp.addEventListener('click', (e) => e.stopPropagation())
+  inp.addEventListener('keydown', (e) => {
+    e.stopPropagation()
+    if (e.key === 'Enter') { e.preventDefault(); finish(true) }
+    else if (e.key === 'Escape') { e.preventDefault(); finish(false) }
+  })
+  inp.addEventListener('blur', () => finish(true))
+}
+gus.on('group-rename', ({ id, name }: { id: string; name: string }) => {
+  if (groupEls.has(id)) startGroupRename(id, name)
+  else requestAnimationFrame(() => startGroupRename(id, name)) // the tabs update may land a moment later
 })
 
 function tabEl(t: TabInfo): HTMLElement {
@@ -168,10 +271,25 @@ function renderTabs(): void {
   lastSpace = tabsState.space
   enterNew = animate
   for (const [id, el] of tabEls) if (!live.has(id)) { tabEls.delete(id); retire(el, animate) }
+  const groups = new Map(tabsState.groups.map((g) => [g.id, g]))
+  const sizes = new Map<string, number>()
+  for (const t of shown) if (t.groupId) sizes.set(t.groupId, (sizes.get(t.groupId) ?? 0) + 1)
+  for (const [id, el] of groupEls) if (!sizes.has(id) || !groups.has(id)) { groupEls.delete(id); el.remove() }
   let cursor: Element | null = tabList.firstElementChild // moving only what is out of order keeps running animations and focus intact
+  const place = (el: HTMLElement): void => {
+    while (cursor?.hasAttribute('data-closing')) cursor = cursor.nextElementSibling
+    if (cursor === el) cursor = cursor.nextElementSibling
+    else tabList.insertBefore(el, cursor)
+  }
+  let prevGroup: string | undefined
   for (const t of shown) {
+    const g = t.groupId ? groups.get(t.groupId) : undefined
+    if (g && g.id !== prevGroup) { const h = groupEl(g); paintGroup(h, g, sizes.get(g.id) ?? 0); place(h) }
+    prevGroup = g?.id
     const el = tabEl(t)
     const selected = t.id === tabsState.active
+    if (g) { el.dataset.group = g.id; el.style.setProperty('--gc', groupColor(g.color)) } else { delete el.dataset.group; el.style.removeProperty('--gc') }
+    el.hidden = !!g?.collapsed && !selected
     const split = !!tabsState.split?.includes(t.id)
     const st = t.priv ? 'private' : t.audible || t.muted ? 'audio' : split ? 'split' : t.sleeping ? 'sleeping' : ''
     el.setAttribute('aria-selected', String(selected))
@@ -182,18 +300,20 @@ function renderTabs(): void {
     paintFav(fav!, t.url, initial(t))
     if (!title!.querySelector('input')) title!.textContent = t.customTitle || t.title || displayUrl(t.url) || 'Neuer Tab'
     el.title = t.customTitle ? `${t.customTitle} (${t.title || t.url})` : (t.title || t.url)
-    state!.replaceChildren(...(st === 'private' ? [svg('i-lock')] : st === 'audio' ? [svg(t.muted ? 'i-mute' : 'i-sound')] : st === 'split' ? [svg('i-split')] : st === 'sleeping' ? [svg('i-moon')] : []))
-    state!.title = st === 'private' ? 'Privater Tab, nichts wird gespeichert' : st === 'audio' ? (t.muted ? 'Stumm, Klick hebt es auf' : 'Spielt Ton, Klick schaltet stumm') : st === 'split' ? 'Geteilte Ansicht' : st === 'sleeping' ? 'Schläft, kostet keinen Speicher' : ''
-    while (cursor?.hasAttribute('data-closing')) cursor = cursor.nextElementSibling
-    if (cursor === el) cursor = cursor.nextElementSibling
-    else tabList.insertBefore(el, cursor)
+    state!.replaceChildren(...(st === 'private' ? [svg('i-private')] : st === 'audio' ? [svg(t.muted ? 'i-mute' : 'i-sound')] : st === 'split' ? [svg('i-split')] : st === 'sleeping' ? [svg('i-sleep')] : []))
+    state!.title = st === 'private' ? 'Privater Tab: Verlauf und Cookies werden nicht gespeichert' : st === 'audio' ? (t.muted ? 'Tab ist stumm. Klick schaltet den Ton wieder an' : 'Tab spielt Ton. Klick schaltet ihn stumm') : st === 'split' ? 'Teil der geteilten Ansicht' : st === 'sleeping' ? 'Tab schläft und braucht keinen Speicher. Klick weckt ihn' : ''
+    place(el)
   }
   tabList.append(newTabBtn)
+  newTabBtn.toggleAttribute('data-active', tabsState.active === null) // no tab yet: only "New tab" is highlighted
   if (hadFocus && document.activeElement === document.body) tabEls.get(tabsState.active ?? -1)?.focus()
 
   const sleeping = tabsState.tabs.filter((t) => t.sleeping).length
-  const parts = [sleeping ? `${sleeping} schlafen` : '', tabsState.blocked ? `${tabsState.blocked} blockiert` : ''].filter(Boolean)
-  $('stat').textContent = parts.join(' · ') // quiet when there is nothing to report
+  const stat = $('stat')
+  stat.replaceChildren(
+    ...(sleeping ? [Object.assign(document.createElement('span'), { textContent: `${sleeping} schlafen`, title: `${sleeping} ${sleeping === 1 ? 'Tab schläft' : 'Tabs schlafen'} und ${sleeping === 1 ? 'braucht' : 'brauchen'} keinen Speicher` })] : []),
+    ...(tabsState.blocked ? [Object.assign(document.createElement('span'), { textContent: `${tabsState.blocked} blockiert`, title: `${tabsState.blocked} Tracker und Werbeanfragen auf dieser Seite blockiert` })] : []),
+  ) // quiet when there is nothing to report
 }
 
 // ───── spaces and pins ─────
@@ -202,17 +322,25 @@ const pinsEl = $('pins')
 function renderSpaces(): void {
   const { spaces, space } = tabsState
   spacesEl.style.setProperty('--n', String(Math.max(1, spaces.length)))
-  spacesEl.style.setProperty('--i', String(Math.max(0, spaces.findIndex((s) => s.id === space))))
+  const at = String(Math.max(0, spaces.findIndex((s) => s.id === space)))
+  if (spacesEl.style.getPropertyValue('--i') !== '' && spacesEl.style.getPropertyValue('--i') !== at) flow(spacesEl.querySelector<HTMLElement>('.mark')!)
+  spacesEl.style.setProperty('--i', at)
   const btns = spaces.map((s) => {
     const b = document.createElement('button')
     b.textContent = s.name
     if (s.isolated) {
       const dot = document.createElement('span')
       dot.className = 'space-iso'
-      dot.title = 'Eigene Cookies (Container)'
+      dot.title = 'Eigene Cookies und Logins'
       b.append(dot)
     }
-    b.title = s.isolated ? `${s.name} (Container)` : s.name
+    if (s.color) {
+      const dot = document.createElement('span')
+      dot.className = 'space-dot'
+      dot.style.setProperty('--sc', isHex(s.color) ? s.color : PRESETS[s.color] ?? 'transparent')
+      b.prepend(dot)
+    }
+    b.title = s.isolated ? `${s.name} (eigene Cookies und Logins)` : s.name
     b.setAttribute('aria-pressed', String(s.id === space))
     b.addEventListener('click', () => void gus.invoke('space:set', s.id))
     return b
@@ -260,12 +388,11 @@ function renderTopbar(): void {
   body.toggleAttribute('data-blank', blank)
   pill.dataset.state = blank ? 'blank' : isSecure(url) || isLocal(url) ? 'secure' : 'insecure'
   $('pill-text').textContent = blank ? 'Suchen oder Adresse eingeben' : displayUrl(url)
-  pill.firstElementChild!.replaceChildren(Object.assign(document.createElementNS('http://www.w3.org/2000/svg', 'use'), {}))
-  pill.firstElementChild!.firstElementChild!.setAttribute('href', blank ? '#i-search' : pill.dataset.state === 'insecure' ? '#i-warn' : '#i-lock')
   ;($('btn-back') as HTMLButtonElement).disabled = screen !== 'layout' && !tabsState.canBack // a disabled button cannot be picked up, so arranging enables them
   ;($('btn-fwd') as HTMLButtonElement).disabled = screen !== 'layout' && !tabsState.canForward
   const star = $('btn-star')
   star.setAttribute('aria-pressed', String(tabsState.bookmarked))
+  star.setAttribute('aria-label', tabsState.bookmarked ? 'Lesezeichen entfernen' : 'Lesezeichen setzen')
   if (tabsState.bookmarked && !prevStar.on && prevStar.url === url) kick(star, 'pop', 450) // only when this page was just bookmarked, not on a tab switch
   prevStar = { url, on: tabsState.bookmarked }
   ;(star as HTMLButtonElement).disabled = blank && screen !== 'layout'
@@ -280,7 +407,7 @@ function renderTopbar(): void {
   $('fail').hidden = !fail
   body.toggleAttribute('data-error', !!fail)
   if (fail) { $('fail-title').textContent = fail.title; $('fail-hint').textContent = fail.hint }
-  if (blank) void renderStart()
+  if (blank) renderStart(); else extras.leftStart()
   const z = $('zoom')
   z.hidden = tabsState.zoom === 100
   z.textContent = `${tabsState.zoom} %`
@@ -289,6 +416,7 @@ function renderTopbar(): void {
   siBtn.hidden = blank
   siBtn.dataset.state = pill.dataset.state
   siBtn.firstElementChild!.firstElementChild!.setAttribute('href', pill.dataset.state === 'insecure' ? '#i-warn' : '#i-lock')
+  siBtn.setAttribute('aria-label', pill.dataset.state === 'insecure' ? 'Nicht verschlüsselt. Website-Info und Datenschutz' : 'Verbindung ist verschlüsselt. Website-Info und Datenschutz')
 
   const peekBar = $('peek-bar')
   peekBar.hidden = !tabsState.peekUrl
@@ -310,7 +438,7 @@ $('btn-sidebar').addEventListener('click', toggleSidebar)
 $('btn-sidebar-open').addEventListener('click', toggleSidebar)
 $('fail-retry').addEventListener('click', () => void gus.invoke('nav:reload'))
 $('btn-settings').addEventListener('click', () => void gus.invoke('screen:set', screen === 'settings' ? 'browse' : 'settings'))
-$('zoom').addEventListener('click', () => { /* reset zoom through the shortcut path */ void gus.invoke('screen:set', 'browse') })
+$('zoom').addEventListener('click', () => void gus.invoke('cmd:run', 'zoom_reset'))
 pill.addEventListener('click', () => {
   const url = tabsState.tabs.find((t) => t.id === tabsState.active)?.url ?? ''
   void gus.invoke('screen:set', 'command', url === 'about:blank' ? '' : url)
@@ -320,24 +448,8 @@ function toggleSidebar(): void {
   else body.dataset.sidebar = 'hidden'
 }
 
-// ───── start page: a few bookmarks, nothing else ─────
-let chipsKey = ''
-async function renderStart(): Promise<void> {
-  const rows = (await gus.invoke<{ url: string; title: string }[]>('lib:list', 'bookmark', '')).slice(0, 6)
-  const k = rows.map((r) => r.url).join('\n')
-  if (k === chipsKey) return
-  chipsKey = k
-  $('start-chips').replaceChildren(...rows.map((r) => {
-    const b = document.createElement('button')
-    b.className = 'chip'
-    const fav = Object.assign(document.createElement('span'), { className: 'fav' })
-    fav.setAttribute('aria-hidden', 'true')
-    paintFav(fav, r.url, initial(r))
-    b.append(fav, Object.assign(document.createElement('span'), { textContent: r.title || displayUrl(r.url) }))
-    b.addEventListener('click', () => void gus.invoke('nav:go', r.url, false))
-    return b
-  }))
-}
+// ───── start page: background, clock, search and quick links (extras.ts) ─────
+function renderStart(): void { void extras.renderStart(true) }
 
 // ───── find in page ─────
 const findForm = $('find')
@@ -411,7 +523,7 @@ function renderRows(): void {
       fav.append(dot)
     } else {
       const glyph = r.kind === 'search' ? 'i-search' : r.kind === 'go' ? 'i-go' : r.kind === 'command' ? 'i-cmd' : r.kind === 'calc' ? 'i-calc' : ''
-      if (glyph) fav.append(svg(glyph)); else fav.textContent = initial(r)
+      if (glyph) fav.append(svg(glyph)); else paintFav(fav, r.url, initial(r))
     }
     fav.setAttribute('aria-hidden', 'true')
     const isAction = r.kind === 'go' || r.kind === 'search' || r.kind === 'command' || r.kind === 'calc'
@@ -419,6 +531,8 @@ function renderRows(): void {
     const u = Object.assign(document.createElement('span'), { className: 'u', textContent: r.snippet ? r.snippet : isAction ? (r.kind === 'search' ? 'Suche' : '') : displayUrl(r.url) })
     el.append(fav, t, u)
     if (HINT[r.kind]) el.append(Object.assign(document.createElement('span'), { className: 'hint', textContent: HINT[r.kind] }))
+    // A command with a shortcut shows it, so the palette teaches the keys while it is used.
+    if (r.kind === 'command' && Object.hasOwn(ACTIONS, r.url)) el.append(Object.assign(document.createElement('kbd'), { className: 'cmd-kbd', textContent: key(r.url as ActionName) }))
     el.addEventListener('click', () => commit(i, false))
     frag.append(el)
   })
@@ -464,6 +578,7 @@ cmdInput.addEventListener('keydown', (e) => {
   else if (e.key === 'Tab') e.preventDefault() // focus stays in the field: it is the only control
 })
 overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) closeCommand() })
+overlay.querySelectorAll<HTMLElement>('.cmd-foot [data-prefix]').forEach((b) => b.addEventListener('click', () => { cmdInput.value = b.dataset.prefix!; cmdInput.focus(); void refresh() })) // the hints are buttons: no need to remember the sign
 
 // Back online: a tab that failed for lack of network tries again by itself.
 window.addEventListener('online', () => { if (tabsState.tabs.find((t) => t.id === tabsState.active)?.error) void gus.invoke('nav:reload') })
@@ -529,6 +644,10 @@ function renderSettings(): void {
     else if (el instanceof HTMLInputElement) { if (document.activeElement !== el) el.value = String(v) }
     else el.querySelectorAll<HTMLElement>('[data-v]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === String(v))))
   })
+  const rad = cfg.config.appearance.tab_radius
+  const radPx = typeof rad === 'number' ? rad : rad === 'pill' ? 24 : rad === 'square' ? 4 : 10
+  if (document.activeElement !== radiusRange) radiusRange.value = String(radPx)
+  $('radius-val').textContent = rad === 'pill' ? 'Pille' : `${radPx} px`
   const acc = cfg.config.appearance.accent
   accentCustom.setAttribute('aria-pressed', String(isHex(acc)))
   if (isHex(acc)) accentCustom.style.setProperty('--c', acc); else accentCustom.style.removeProperty('--c')
@@ -558,10 +677,24 @@ function renderSettings(): void {
     return li
   }))
   $('hist-msg').textContent = 'Lokal gespeichert, wird nie synchronisiert'
+  renderVpn()
   void renderExtensions()
   void renderPerms()
   if (screen === 'settings') void renderLibrary()
   syncSegs()
+}
+
+// VPN: status line under the switch, exit-country list. The switch itself is a plain data-set bool.
+const vpnCountry = $<HTMLSelectElement>('vpn-country')
+vpnCountry.replaceChildren(new Option('Automatisch', ''), ...Object.entries(VPN_COUNTRIES).map(([code, name]) => new Option(name, code)))
+vpnCountry.addEventListener('change', () => void gus.invoke('config:set', 'privacy', 'vpn_country', vpnCountry.value))
+function renderVpn(): void {
+  if (!cfg) return
+  const v = cfg.vpn
+  if (document.activeElement !== vpnCountry) vpnCountry.value = cfg.config.privacy.vpn_country
+  const msg = $('vpn-msg')
+  msg.classList.toggle('bad', v.phase === 'error')
+  msg.textContent = v.phase === 'connecting' ? `Verbindet … ${v.percent} %` : v.phase === 'on' ? 'Verbunden. Dieser Browser läuft über das Tor-Netz' : v.phase === 'error' ? v.message : 'Gratis, ohne Konto. Leitet nur diesen Browser über das Tor-Netz, nicht den ganzen Rechner. Langsamer als normal'
 }
 
 $('settings').addEventListener('click', async (e) => {
@@ -625,6 +758,7 @@ async function captureKey(action: ActionName, kbd: HTMLElement, btn: HTMLElement
   btn.textContent = 'Ändern'
 }
 $('css-open').addEventListener('click', () => void gus.invoke('custom:open'))
+$('blocks-open').addEventListener('click', () => void gus.invoke('profile:open'))
 $('profile-open').addEventListener('click', () => void gus.invoke('profile:open'))
 function renderSpaceSettings(): void {
   const list = $('space-list')
@@ -636,12 +770,19 @@ function renderSpaceSettings(): void {
     input.setAttribute('aria-label', `Name von ${s.name}`)
     input.spellcheck = false
     input.addEventListener('change', () => void gus.invoke('space:rename', s.id, input.value))
-    const iso = Object.assign(document.createElement('button'), { className: 'ghost', textContent: s.isolated ? 'Container ✓' : 'Container', title: 'Cookies und Anmeldung von anderen Spaces trennen' })
+    const iso = Object.assign(document.createElement('button'), { className: 'ghost', textContent: 'Eigene Cookies', title: s.isolated ? 'Dieser Space hat eigene Cookies und Logins. Klick hebt das auf' : 'Cookies und Logins von den anderen Spaces trennen, zum Beispiel für ein zweites Konto' })
     iso.setAttribute('aria-pressed', String(!!s.isolated))
     iso.addEventListener('click', () => void gus.invoke('space:isolate', s.id))
     const rm = Object.assign(document.createElement('button'), { className: 'ghost', textContent: 'Entfernen', disabled: tabsState.spaces.length < 2 })
     rm.addEventListener('click', () => void gus.invoke('space:remove', s.id))
-    row.append(input, iso, rm)
+    // own accent colour per space: the system colour dialog is the wheel, "Standard" goes back to the global accent
+    const col = Object.assign(document.createElement('input'), { type: 'color', className: 'space-color', value: (s.color ? (isHex(s.color) ? s.color : PRESETS[s.color]!) : cfg ? accentHex() : '#E8651A').toLowerCase(), title: 'Eigene Akzentfarbe dieses Spaces' })
+    col.setAttribute('aria-label', `Akzentfarbe von ${s.name}`)
+    col.dataset.own = s.color ? '1' : '' // dimmed while the space uses the global accent
+    col.addEventListener('change', () => void gus.invoke('space:color', s.id, col.value.toUpperCase()))
+    const clr = Object.assign(document.createElement('button'), { className: 'ghost', textContent: 'Standard', hidden: !s.color, title: 'Akzentfarbe des Spaces zurücksetzen' })
+    clr.addEventListener('click', () => void gus.invoke('space:color', s.id, ''))
+    row.append(input, col, clr, iso, rm)
     return row
   }))
 }
@@ -670,13 +811,34 @@ function updateLive(): void {
   if (document.querySelector('.block[data-live="clock"], .block[data-live="date"], .block[data-live="greeting"]')) liveTimer = window.setTimeout(updateLive, 60_000 - (now.getSeconds() * 1000 + now.getMilliseconds())) // once a minute, only while such a block is shown
 }
 // ───── layout: zones hold parts (the shell's own controls) and blocks in the user's order; in layout mode every item can be dragged ─────
-const zones: Record<Zone, HTMLElement> = { topbar: $('blocks-topbar'), bottombar: $('blocks-bottombar'), sidebar: $('blocks-sidebar'), start: $('blocks-start') }
+const zones: Record<Zone, HTMLElement> = { topbar: $('blocks-topbar'), bottombar: $('blocks-bottombar'), sidebar: $('blocks-sidebar'), sidetop: $('blocks-sidetop'), start: $('blocks-start') }
 const partEl = new Map(PARTS.map((p) => [p.id, $(p.el)])) // looked up once: getElementById cannot find a part that a zone just took out of the document
 const park = Object.assign(document.createElement('div'), { className: 'park' }) // hidden parts wait here, still alive, so their code keeps working
 body.append(park)
 const xBtn = $('layout-x')
 let dragItem: string | null = null
 let xFor: HTMLElement | null = null
+// Quick move: double click an element (or press again right after the first press) and drag it away. Only that element is grabbable,
+// every zone shows where it can land, and the mode ends with the drop, Escape or a click elsewhere. No library window involved.
+let lifted: HTMLElement | null = null
+const arranging = () => screen === 'layout' || lifted !== null
+function liftItem(item: HTMLElement): void {
+  if (lifted === item) return
+  endMove()
+  lifted = item
+  item.draggable = true
+  item.setAttribute('data-lifted', '')
+  body.setAttribute('data-moving', '')
+  extras.hideTip()
+}
+function endMove(): void {
+  if (!lifted) return
+  lifted.draggable = screen === 'layout'
+  lifted.removeAttribute('data-lifted')
+  lifted = null
+  body.removeAttribute('data-moving')
+  clearBlockDrop()
+}
 
 // Moves only what is out of order, so focus and running animations of untouched elements survive.
 function syncChildren(parent: HTMLElement, wanted: HTMLElement[]): void {
@@ -717,6 +879,7 @@ function startDrag(ev: DragEvent, id: string, el: HTMLElement): void {
   hideX()
 }
 function endDrag(notify = true): void {
+  endMove()
   if (notify && dragItem) void gus.invoke('drag:set', null, 'ui')
   dragItem = null
   document.querySelectorAll('.dragging').forEach((e) => e.classList.remove('dragging'))
@@ -735,10 +898,10 @@ gus.on('drag', (d: { id: string | null; src: 'ui' | 'lib' }) => {
 })
 const wired = new WeakSet<HTMLElement>()
 function wireItem(el: HTMLElement): void {
-  el.draggable = screen === 'layout'
+  el.draggable = screen === 'layout' || el === lifted
   if (wired.has(el)) return
   wired.add(el)
-  el.addEventListener('dragstart', (e) => { if (screen === 'layout' && e.target === el) startDrag(e, el.dataset.item!, el) })
+  el.addEventListener('dragstart', (e) => { if (arranging() && e.target === el) startDrag(e, el.dataset.item!, el) })
 }
 
 // Where would the dragged item land? The nearest item decides, before or after it; the others keep their order.
@@ -762,7 +925,7 @@ function dropAt(zone: HTMLElement, e: DragEvent): { index: number; el: HTMLEleme
 Object.values(zones).forEach((zone) => {
   const slot = zone.dataset.slot!
   zone.addEventListener('dragover', (e) => {
-    if (!dragItem || screen !== 'layout' || !allowedIn(dragItem, slot)) return
+    if (!dragItem || !arranging() || !allowedIn(dragItem, slot)) return
     e.preventDefault()
     e.dataTransfer!.dropEffect = 'move'
     clearBlockDrop()
@@ -772,7 +935,7 @@ Object.values(zones).forEach((zone) => {
   })
   zone.addEventListener('dragleave', (e) => { if (!zone.contains(e.relatedTarget as Node | null)) clearBlockDrop() })
   zone.addEventListener('drop', (e) => {
-    if (!dragItem || screen !== 'layout' || !allowedIn(dragItem, slot)) return
+    if (!dragItem || !arranging() || !allowedIn(dragItem, slot)) return
     e.preventDefault()
     const id = dragItem
     const d = dropAt(zone, e)
@@ -781,8 +944,20 @@ Object.values(zones).forEach((zone) => {
   })
 })
 // While arranging, nothing acts: a click on the back button must not go back. A small cross hides the item under the pointer.
-document.addEventListener('click', (e) => { if (screen === 'layout' && (e.target as Element).closest?.('[data-item]')) { e.preventDefault(); e.stopPropagation() } }, true)
-document.addEventListener('submit', (e) => { if (screen === 'layout') e.preventDefault() }, true)
+document.addEventListener('click', (e) => { if (arranging() && (e.target as Element).closest?.('[data-item]')) { e.preventDefault(); e.stopPropagation() } }, true)
+document.addEventListener('submit', (e) => { if (arranging()) e.preventDefault() }, true)
+const MOVE_SKIP = '.tab, .tab-group, .pin, .new-tab, #tabs, #spaces button, input, textarea, #site, .toast, .find' // these keep their own double click
+let lastDown: { el: HTMLElement | null; t: number } = { el: null, t: 0 }
+document.addEventListener('mousedown', (e) => {
+  if (screen !== 'browse' || e.button !== 0 || !(e.target instanceof Element)) return
+  const item = e.target.closest<HTMLElement>('[data-item]')
+  if (lifted && item !== lifted && !e.target.closest('.zone')) endMove() // a click elsewhere cancels
+  if (!item || e.target.closest(MOVE_SKIP) || partById(item.dataset.item!)?.locked) { lastDown = { el: null, t: 0 }; return }
+  const now = performance.now()
+  if (lastDown.el === item && now - lastDown.t < 420) liftItem(item)
+  lastDown = { el: item, t: now }
+}, true)
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && lifted) { e.preventDefault(); endMove() } })
 document.addEventListener('mouseover', (e) => {
   if (screen !== 'layout' || !(e.target instanceof Element) || e.target.closest('#layout-x')) return
   const it = e.target.closest<HTMLElement>('[data-item]')
@@ -796,12 +971,12 @@ document.addEventListener('mouseover', (e) => {
 })
 xBtn.addEventListener('click', () => { if (xFor?.dataset.item) void gus.invoke('block:toggle', xFor.dataset.item, false); hideX() })
 // Right click on a bar: the same menu Zen offers on its toolbar.
-for (const sel of ['.topbar', '.bottombar', '.side-top']) {
+for (const sel of ['.topbar', '.bottombar', '.side', '.start']) {
   document.querySelector(sel)!.addEventListener('contextmenu', (e) => {
     const t = e.target as Element
-    if (screen === 'layout' || t.closest('input, browser-action-list')) return
+    if (screen === 'layout' || e.defaultPrevented || t.closest('input, textarea, browser-action-list')) return // a tab, pin or group already opened its own menu
     e.preventDefault()
-    void gus.invoke('menu:layout')
+    void gus.invoke('menu:shell')
   })
 }
 
@@ -812,6 +987,14 @@ function renderBlocks(): void {
   const made = new Map<string, HTMLElement>()
   for (const b of list) {
     if (!b.enabled || b.error || b.type === 'style' || b.type === 'part') continue
+    if (b.type === 'extension') { // a pinned extension: its own toolbar button, built once and moved like any other element
+      const x = extras.extensionEl(b.id.slice(4))
+      x.dataset.block = b.id
+      x.dataset.item = b.id
+      wireItem(x)
+      made.set(b.id, x)
+      continue
+    }
     const button = b.type === 'link' || b.type === 'command'
     const el = document.createElement(b.type === 'search' ? 'form' : button ? 'button' : 'span')
     el.className = 'block'
@@ -824,6 +1007,13 @@ function renderBlocks(): void {
       input.setAttribute('aria-label', b.name)
       el.append(input)
       el.addEventListener('submit', (e) => { e.preventDefault(); if (input.value.trim()) { void gus.invoke('nav:go', input.value, false); input.value = '' } })
+    } else if (b.type === 'note') { // a small notepad that keeps its text on this device
+      el.classList.add('note-block')
+      const area = Object.assign(document.createElement('textarea'), { placeholder: b.label || 'Notiz …', rows: 3, spellcheck: false, disabled: editing })
+      area.setAttribute('aria-label', b.name)
+      try { area.value = localStorage.getItem(`note:${b.id}`) ?? '' } catch { /* storage unavailable */ }
+      area.addEventListener('input', () => { try { localStorage.setItem(`note:${b.id}`, area.value) } catch { /* storage unavailable */ } })
+      el.append(area)
     } else el.append(Object.assign(document.createElement('span'), { className: 'block-label', textContent: b.label }))
     el.title = b.label || b.name
     if (b.type === 'link') el.addEventListener('click', () => void gus.invoke('nav:go', b.url, false))
@@ -876,7 +1066,7 @@ async function renderLibrary(): Promise<void> {
   if (libKind === 'snapshot') {
     const snaps = await gus.invoke<{ id: string; name: string; ts: number; tabs: { url: string; title: string }[] }[]>('snap:list')
     const filtered = snaps.filter((s) => !q || s.name.toLowerCase().includes(q.toLowerCase()))
-    if (!filtered.length) { list.replaceChildren(Object.assign(document.createElement('p'), { className: 'lib-empty', textContent: q ? 'Nichts gefunden.' : 'Noch keine Sitzung gespeichert.' })); return }
+    if (!filtered.length) { list.replaceChildren(Object.assign(document.createElement('p'), { className: 'lib-empty', textContent: q ? 'Nichts gefunden.' : 'Noch keine Sitzung. Speichere deine offenen Tabs, dann holst du sie jederzeit zurück.' })); return }
     list.replaceChildren(...filtered.map((s) => {
       const row = document.createElement('div')
       row.className = 'lib-row'
@@ -895,7 +1085,7 @@ async function renderLibrary(): Promise<void> {
     return
   }
   const rows = await gus.invoke<{ url: string; title: string }[]>('lib:list', libKind, q)
-  if (!rows.length) { list.replaceChildren(Object.assign(document.createElement('p'), { className: 'lib-empty', textContent: q ? 'Nichts gefunden.' : libKind === 'bookmark' ? 'Noch keine Lesezeichen. Der Stern oben speichert die aktuelle Seite.' : libKind === 'download' ? 'Noch keine Downloads.' : 'Der Verlauf ist leer.' })); return }
+  if (!rows.length) { list.replaceChildren(Object.assign(document.createElement('p'), { className: 'lib-empty', textContent: q ? 'Nichts gefunden.' : libKind === 'bookmark' ? 'Noch keine Lesezeichen. Der Stern oben rechts merkt sich die Seite, auf der du gerade bist.' : libKind === 'download' ? 'Noch nichts heruntergeladen. Was du lädst, liegt hier und lässt sich pausieren.' : 'Der Verlauf ist leer. Was du besuchst, bleibt nur auf diesem Rechner.' })); return }
   list.replaceChildren(...rows.map((r) => {
     const row = document.createElement('div')
     row.className = 'lib-row'
@@ -993,7 +1183,10 @@ async function renderExtensions(): Promise<void> {
     lbl.append(Object.assign(document.createElement('b'), { textContent: e.name }), Object.assign(document.createElement('small'), { textContent: `Version ${e.version}` }))
     const rm = Object.assign(document.createElement('button'), { className: 'ghost', textContent: 'Entfernen' })
     rm.addEventListener('click', async () => { await gus.invoke('ext:remove', e.id); void renderExtensions() })
-    row.append(lbl, rm)
+    const pin = extras.pinSwitch(e.id)
+    const side = Object.assign(document.createElement('div'), { className: 'inline' })
+    side.append(...(pin ? [pin] : []), rm)
+    row.append(lbl, side)
     return row
   }))
 }
@@ -1015,32 +1208,66 @@ $('hist-clear').addEventListener('click', async () => { await gus.invoke('histor
 
 // ───── appearance from config ─────
 const RADIUS: Record<string, string> = { pill: '999px', round: '10px', square: '4px' }
+const radiusCss = (v: string | number): string => typeof v === 'number' ? `${v}px` : RADIUS[v] ?? RADIUS.pill!
 let themeSeen = false // the first config only sets the scheme, it does not fade
 let wheelPreview: string | null = null // colour under the wheel, shown until the saved config catches up
-function applyAppearance(): void {
+
+// Which accent is in force: the wheel while dragging, then the page's own colour (if asked for), then the space's colour, then the global one.
+function effectiveAccent(): string {
+  const a = cfg!.config.appearance
+  if (wheelPreview) return wheelPreview
+  if (a.accent_from_page) {
+    const t = tabsState.tabs.find((x) => x.id === tabsState.active)
+    const p = t?.themeColor ? pageAccent(t.themeColor) : null
+    if (p) return p
+  }
+  return tabsState.spaces.find((s) => s.id === tabsState.space)?.color ?? a.accent
+}
+// Scheme + accent. Cheap enough to run on every tab update, so a page or space change recolours at once.
+function applyColors(): void {
   if (!cfg) return
   const a = cfg.config.appearance
   if (wheelPreview && wheelPreview.toLowerCase() === a.accent.toLowerCase()) wheelPreview = null
-  const theme = cfg.dark ? 'dark' : 'light' // main resolves "system"; matchMedia in this view did not follow Windows
-  root.toggleAttribute('data-fast', a.fast_mode)
-  if (themeSeen && motionOn() && (root.dataset.theme !== theme || root.dataset.accent !== (isHex(a.accent) ? 'custom' : a.accent))) { // colours fade for a moment instead of snapping
+  const theme = cfg.dark ? 'dark' : 'light' // main resolves "system" and "schedule"; matchMedia in this view did not follow Windows
+  const acc = effectiveAccent()
+  const paint = (): void => {
+    root.dataset.theme = theme
+    root.dataset.tint = a.sidebar_tint
+    applyAccent(root, acc, cfg!.dark)
+  }
+  if (themeSeen && root.dataset.theme !== theme && liquidOn() && typeof document.startViewTransition === 'function') { // a new scheme spreads as a circle instead of fading
+    revealScheme(paint, theme === 'dark')
+    return
+  }
+  if (themeSeen && motionOn() && (root.dataset.theme !== theme || root.dataset.accent !== (isHex(acc) ? 'custom' : acc) || root.style.getPropertyValue('--accent').toUpperCase() !== (isHex(acc) ? acc.toUpperCase() : ''))) { // colours fade for a moment instead of snapping
     root.setAttribute('data-switching', '')
     window.setTimeout(() => root.removeAttribute('data-switching'), 350)
   }
   themeSeen = true
-  root.dataset.theme = theme
-  applyAccent(root, wheelPreview ?? a.accent, cfg.dark)
+  paint()
+}
+function applyAppearance(): void {
+  if (!cfg) return
+  const a = cfg.config.appearance
+  root.toggleAttribute('data-fast', a.fast_mode)
+  root.toggleAttribute('data-liquid', a.liquid && !a.fast_mode)
+  applyColors()
   root.dataset.icon = a.icon
   body.dataset.layout = a.layout
   body.dataset.density = a.density
   tabList.setAttribute('aria-orientation', a.layout === 'top' ? 'horizontal' : 'vertical')
   body.dataset.platform = cfg.platform
-  root.style.setProperty('--radius-tab', RADIUS[a.tab_radius] ?? RADIUS.pill!)
-  newTabBtn.title = key('new_tab')
-  $('start-key').textContent = key('focus_bar')
-  $('btn-sidebar').title = key('toggle_sidebar')
+  root.style.setProperty('--radius-tab', radiusCss(a.tab_radius))
   reportRect()
 }
+
+// ───── tab radius slider ─────
+const radiusRange = $<HTMLInputElement>('radius-range')
+radiusRange.addEventListener('input', () => { // live while dragging, saved on release
+  root.style.setProperty('--radius-tab', `${radiusRange.value}px`)
+  $('radius-val').textContent = `${radiusRange.value} px`
+})
+radiusRange.addEventListener('change', () => void gus.invoke('config:set', 'appearance', 'tab_radius', Number(radiusRange.value)))
 
 // ───── accent wheel ─────
 const accentPop = $('accent-pop')
@@ -1066,6 +1293,7 @@ const toastEl = $('toast')
 let toastTimer: number | undefined
 let toastId = ''
 let toastUndo = false
+let toastOpen = false
 function showToast(t: Toast): void {
   toastId = t.id
   setShown(toastEl, true)
@@ -1076,11 +1304,18 @@ function showToast(t: Toast): void {
   toastUndo = !!t.undo
   $('toast-reveal').textContent = t.undo ? 'Rückgängig' : 'Im Ordner zeigen'
   $('toast-reveal').hidden = !(t.done && (t.ok || t.undo))
+  toastOpen = !!t.open
+  if (t.open) { $('toast-reveal').textContent = t.open; $('toast-reveal').hidden = false }
+  $('toast-pause').hidden = !t.pausable || !!t.done
+  $('toast-pause').textContent = t.paused ? 'Fortsetzen' : 'Pausieren'
+  $('toast-text').textContent = t.pausable && t.paused ? t.text : $('toast-text').textContent
   clearTimeout(toastTimer)
-  if (t.done) toastTimer = window.setTimeout(() => { setShown(toastEl, false); void gus.invoke('toast:dismiss', t.id) }, t.undo ? 6000 : 10_000)
+  if (t.done) toastTimer = window.setTimeout(() => { setShown(toastEl, false); void gus.invoke('toast:dismiss', t.id) }, t.undo ? 6000 : t.open ? 30_000 : 10_000)
 }
+$('toast-pause').addEventListener('click', () => void gus.invoke('toast:pause', toastId))
 $('toast-reveal').addEventListener('click', () => {
-  if (toastUndo) { setShown(toastEl, false); void gus.invoke('tab:reopen') } else void gus.invoke('toast:reveal', toastId)
+  if (toastOpen) void gus.invoke('toast:open', toastId)
+  else if (toastUndo) { setShown(toastEl, false); void gus.invoke('tab:reopen') } else void gus.invoke('toast:reveal', toastId)
 })
 
 // ───── page rect: tells main where the page view goes ─────
@@ -1155,9 +1390,9 @@ function renderSiteInfo(s: SiteInfoState | null): void {
   if (!s) return
   $('si-host').textContent = s.host
   const badge = $('si-sec')
-  badge.textContent = s.secure ? 'HTTPS' : s.local ? 'Lokal' : 'Unsicher'
+  badge.textContent = s.secure ? 'Verschlüsselt' : s.local ? 'Lokal' : 'Nicht verschlüsselt'
   badge.dataset.sec = s.secure ? 'secure' : s.local ? 'local' : 'insecure'
-  $('si-blocked').textContent = `${s.blocked} Tracker/Werbung auf dieser Seite blockiert`
+  $('si-blocked').textContent = s.blocked === 0 ? 'Bisher nichts blockiert' : `${s.blocked} Tracker und Werbeanfragen blockiert`
   $('si-dusk').setAttribute('aria-checked', String(s.dusk))
   $('si-blocker').setAttribute('aria-checked', String(!s.blockerOff))
   $('si-js').setAttribute('aria-checked', String(!s.jsOff))
@@ -1243,11 +1478,12 @@ window.addEventListener('keydown', (e) => {
 // ───── wiring ─────
 gus.on('tabs', (s: TabsState) => {
   tabsState = s
+  applyColors()
   renderSpaces(); renderPins(); renderTabs(); renderTopbar(); renderSpaceSettings(); updateLive()
   if (!notesDrawer.hidden) void gus.invoke<NotesPayload>('notes:get').then(renderNotes)
 })
 gus.on('screen', applyScreen)
-gus.on('config', (c: ConfigState) => { cfg = c; applyAppearance(); renderSettings(); renderBlocks(); renderTabs(); renderTopbar() })
+gus.on('config', (c: ConfigState) => { cfg = c; applyAppearance(); extras.onConfig(); renderSettings(); renderBlocks(); renderTabs(); renderTopbar() })
 gus.on('find', renderFind)
 gus.on('toast', showToast)
 gus.on('favicon', (host: string) => { favCache.delete(host); renderTabs(); renderPins() })
@@ -1261,6 +1497,6 @@ gus.on('window', (s: { maximized: boolean; fullscreen: boolean }) => {
   b.setAttribute('aria-label', s.maximized ? 'Verkleinern' : 'Maximieren')
   b.firstElementChild!.firstElementChild!.setAttribute('href', s.maximized ? '#i-win-restore' : '#i-win-max')
 })
-gus.on('library', (kind: 'bookmark' | 'history' | 'download' | 'snapshot') => { libKind = kind; $('lib-kind').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.v === kind))); void renderLibrary() })
+gus.on('library', (kind: 'bookmark' | 'history' | 'download' | 'snapshot') => { extras.showPage('daten'); libKind = kind; $('lib-kind').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.v === kind))); void renderLibrary() })
 gus.on('sync', (s: SyncStatus) => { lastSync = s; renderSync(s) })
 void gus.invoke<SyncStatus>('sync:status').then((s) => { lastSync = s; renderSync(s) })

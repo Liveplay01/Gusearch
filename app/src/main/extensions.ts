@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { parseExtensionId } from '../core/extid.ts'
 import type { BaseWindow, Session, WebContents } from 'electron'
 
-export type ExtInfo = { id: string; name: string; version: string }
+export type ExtInfo = { id: string; name: string; version: string; action: boolean } // action: it has a toolbar button, so it can be pinned
 
 export type ExtHost = {
   createTab: (url: string, active: boolean) => WebContents
@@ -35,7 +35,10 @@ export class Extensions {
   }
 
   list(): ExtInfo[] {
-    return this.ses.extensions.getAllExtensions().map((e) => ({ id: e.id, name: e.name, version: e.version }))
+    return this.ses.extensions.getAllExtensions().map((e) => {
+      const m = e.manifest as { action?: unknown; browser_action?: unknown }
+      return { id: e.id, name: e.name, version: e.version, action: !!(m.action ?? m.browser_action) }
+    })
   }
 
   async install(input: string): Promise<{ ok: boolean; error?: string }> {

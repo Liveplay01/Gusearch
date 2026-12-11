@@ -1,0 +1,161 @@
+// New shell behaviour: no tab at first, settings pages, engine presets, sidebar resize, tooltips, quick move, glass, local API.
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { launch, until, wait } from './harness.mjs'
+
+let h
+before(async () => { h = await launch({ port: 9360, pages: { '/a': '<title>Seite A</title><h1>Hallo</h1>' } }) })
+after(() => h?.close())
+const cfgText = () => readFileSync(join(h.profile, 'config.toml'), 'utf8')
+const set = (s, k, v) => h.ui.evaluate(([a, b, c]) => window.gus.invoke('config:set', a, b, c), [s, k, v])
+
+test('"New tab" only highlights: the start page shows, no tab is made until something is opened', async () => {
+  const n = (await h.tabs()).length
+  await h.press('Ctrl+T')
+  await until(async () => (await h.screen()) === 'command', 'address bar open')
+  await h.ui.keyboard.press('Escape')
+  assert.equal((await h.tabs()).length, n)
+  assert.equal(await h.ui.evaluate(() => document.querySelector('.new-tab').hasAttribute('data-active')), true)
+  assert.equal(await h.ui.evaluate(() => getComputedStyle(document.getElementById('start')).display !== 'none'), true, 'start page visible')
+  assert.equal((await h.tabs()).some((t) => t.selected), false, 'no tab is selected')
+  await h.go(`${h.origin}/a`)
+  await until(async () => (await h.tabs()).some((t) => t.title === 'Seite A' && t.selected), 'tab made on navigation')
+})
+
+test('settings show one page at a time', async () => {
+  await h.ui.click('#btn-settings')
+  await until(async () => (await h.screen()) === 'settings', 'settings')
+  const visible = () => h.ui.evaluate(() => [...document.querySelectorAll('#s-main > section')].filter((s) => s.offsetParent).map((s) => s.id))
+  assert.deepEqual(await visible(), ['s-suche'])
+  await h.ui.click('[data-page-go="tabs"]')
+  assert.deepEqual(await visible(), ['s-spaces', 's-tabs'])
+  await h.ui.click('[data-page-go="api"]')
+  assert.deepEqual(await visible(), ['s-api'])
+  assert.equal(await h.ui.locator('[data-page-go="api"]').getAttribute('aria-current'), 'page')
+})
+
+test('search engine is a pick list; "Eigene" reveals the address field', async () => {
+  await h.ui.click('[data-page-go="allgemein"]')
+  assert.equal(await h.ui.locator('#engine').isVisible(), false)
+  await h.ui.locator('#engine-pick button', { hasText: 'Google' }).click()
+  await until(() => /engine = "https:\/\/www\.google\.com\/search\?q=%s"/.test(cfgText()), 'google saved')
+  await until(() => h.ui.locator('#engine-pick button[aria-pressed="true"]').textContent().then((t) => t === 'Google'), 'google marked')
+  await h.ui.locator('#engine-pick button', { hasText: 'Eigene' }).click()
+  assert.equal(await h.ui.locator('#engine').isVisible(), true)
+  await h.ui.locator('#engine-pick button', { hasText: 'DuckDuckGo' }).click()
+  await until(() => /duckduckgo/.test(cfgText()), 'back to the default')
+})
+
+test('start page: background, clock and custom links', async () => {
+  await h.press('Ctrl+T') // no tab selected: the start page is what is behind the settings
+  await until(async () => (await h.screen()) === 'command', 'address bar')
+  await h.ui.keyboard.press('Escape')
+  await until(async () => (await h.screen()) === 'settings', 'back in settings')
+  await h.ui.click('[data-page-go="start"]')
+  await h.ui.locator('#start-bg button', { hasText: 'Ozean' }).click()
+  await until(() => h.ui.evaluate(() => document.getElementById('start').dataset.bg === 'ocean'), 'ocean background')
+  await set('start', 'clock', true)
+  await until(() => h.ui.evaluate(() => /^\d\d:\d\d$/.test(document.getElementById('start-clock').textContent)), 'clock shows HH:MM')
+  await h.ui.locator('[data-set="start.links"] [data-v="custom"]').click()
+  await h.ui.fill('#start-link-name', 'Beispiel')
+  await h.ui.fill('#start-link-url', 'example.org')
+  await h.ui.click('#start-link-add')
+  await until(() => h.ui.evaluate(() => [...document.querySelectorAll('#start-chips .chip')].some((c) => c.lastElementChild.textContent === 'Beispiel')), 'custom link chip')
+  await h.ui.fill('#start-link-url', 'javascript:alert(1)')
+  await h.ui.click('#start-link-add')
+  assert.match(await h.ui.locator('#start-link-msg').textContent(), /keine gültige/)
+  await set('start', 'clock', false)
+  await set('start', 'background', 'none')
+  await h.ui.click('#btn-settings')
+  await until(async () => (await h.screen()) === 'browse', 'browse')
+  await h.go(`${h.origin}/a`)
+})
+
+test('sidebar width: dragging the seam saves it, double click resets', async () => {
+  await until(async () => (await h.screen()) === 'browse', 'browse')
+  const box = await h.ui.locator('#side-resize').boundingBox()
+  await h.ui.mouse.move(box.x + 3, box.y + 40)
+  await h.ui.mouse.down()
+  await h.ui.mouse.move(box.x + 83, box.y + 40, { steps: 4 })
+  await h.ui.mouse.up()
+  await until(() => /sidebar_width = (2[89]\d|3\d\d)/.test(cfgText()), 'wider width written')
+  assert.ok((await h.ui.evaluate(() => document.querySelector('.side').getBoundingClientRect().width)) > 270)
+  await h.ui.locator('#side-resize').dblclick()
+  await until(() => /sidebar_width = 216/.test(cfgText()), 'reset to 216')
+})
+
+test('tooltip: appears after a pause with the shortcut; the switch removes the shortcut', async () => {
+  const tip = () => h.ui.evaluate(() => { const t = document.getElementById('tip'); return t.hidden ? null : { text: t.textContent, kbd: !!t.querySelector('kbd') } })
+  await h.ui.hover('#btn-reload')
+  assert.equal(await tip(), null, 'not at once')
+  await until(async () => (await tip())?.kbd === true, 'tooltip with shortcut', 3000)
+  await set('appearance', 'shortcut_hints', false)
+  await h.ui.hover('#btn-sidebar')
+  await h.ui.hover('#btn-reload')
+  await until(async () => (await tip())?.kbd === false, 'tooltip without shortcut', 3000)
+  await set('appearance', 'shortcut_hints', true)
+})
+
+test('quick move: press twice on an element, drag it into the sidebar, the mode ends with the drop', async () => {
+  const el = h.ui.locator('#btn-reload')
+  await el.click()
+  const b = await el.boundingBox()
+  await h.ui.mouse.move(b.x + 5, b.y + 5)
+  await h.ui.mouse.down()
+  await h.ui.mouse.up()
+  await h.ui.mouse.down() // the second press lifts it
+  await until(() => h.ui.evaluate(() => document.body.hasAttribute('data-moving') && document.getElementById('btn-reload').draggable), 'moving mode on')
+  assert.equal(await h.ui.evaluate(() => document.getElementById('btn-back').draggable), false, 'only the lifted element is grabbable')
+  await h.ui.mouse.up()
+  await el.dragTo(h.ui.locator('#blocks-sidebar'))
+  await until(() => h.ui.evaluate(() => !!document.querySelector('#blocks-sidebar #btn-reload')), 'moved into the sidebar')
+  assert.equal(await h.ui.evaluate(() => document.body.hasAttribute('data-moving')), false, 'mode ended')
+  assert.equal(await h.ui.evaluate(() => (document.getElementById('lib-win') ?? null) === null), true)
+  assert.equal(await h.ui.evaluate(() => window.gus.invoke('test:lib')), false, 'no library window opened')
+  await h.ui.evaluate(() => window.gus.invoke('layout:reset'))
+})
+
+test('Escape and an outside click cancel quick move', async () => {
+  const b = await h.ui.locator('#btn-reload').boundingBox()
+  await h.ui.mouse.move(b.x + 5, b.y + 5)
+  await h.ui.mouse.down(); await h.ui.mouse.up(); await h.ui.mouse.down(); await h.ui.mouse.up()
+  await until(() => h.ui.evaluate(() => document.body.hasAttribute('data-moving')), 'moving')
+  await h.ui.keyboard.press('Escape')
+  await until(() => h.ui.evaluate(() => !document.body.hasAttribute('data-moving')), 'Escape ends it')
+})
+
+test('glass style sets the attribute; the menu button exists', async () => {
+  await set('appearance', 'style', 'glass')
+  await until(() => h.ui.evaluate(() => document.documentElement.dataset.style === 'glass'), 'glass')
+  await set('appearance', 'style', 'solid')
+  await until(() => h.ui.evaluate(() => document.documentElement.dataset.style === 'solid'), 'solid')
+  assert.equal(await h.ui.locator('#btn-menu').isVisible(), true)
+})
+
+test('local API: off by default; with the token it lists tabs, without it or from a web page it refuses', async () => {
+  const port = 7791
+  await set('api', 'port', port)
+  assert.equal(await fetch(`http://127.0.0.1:${port}/v1`).then(() => true, () => false), false, 'nothing listens while it is off')
+  await set('api', 'enabled', true)
+  await until(() => fetch(`http://127.0.0.1:${port}/v1`).then(() => true, () => false), 'server up')
+  const token = readFileSync(join(h.profile, 'api-token'), 'utf8').trim()
+  const auth = { authorization: `Bearer ${token}` }
+  assert.equal((await fetch(`http://127.0.0.1:${port}/v1/tabs`)).status, 401)
+  assert.equal((await fetch(`http://127.0.0.1:${port}/v1/tabs`, { headers: { ...auth, origin: 'https://evil.example' } })).status, 403)
+  const ok = await fetch(`http://127.0.0.1:${port}/v1/tabs`, { headers: auth })
+  assert.equal(ok.status, 200)
+  assert.ok(JSON.stringify(await ok.json()).includes('Seite A'))
+  assert.equal((await fetch(`http://127.0.0.1:${port}/v1/eval`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: '{"code":"1"}' })).status >= 400, true, 'control is off')
+  const mcp = await fetch(`http://127.0.0.1:${port}/mcp`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) })
+  const names = (await mcp.json()).result.tools.map((t) => t.name)
+  assert.ok(names.includes('list_tabs') && !names.includes('run_javascript'))
+  await set('api', 'enabled', false)
+  await until(() => fetch(`http://127.0.0.1:${port}/v1`).then(() => false, () => true), 'server down again')
+})
+
+test('no console errors', async () => {
+  await wait(200)
+  assert.deepEqual(h.errors, [])
+})

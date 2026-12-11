@@ -19,7 +19,7 @@ test('a second space appears in the switcher and starts empty; tabs stay in thei
   await h.ui.evaluate(() => window.gus.invoke('space:add', 'Code'))
   await until(async () => (await spaceButtons()).length === 2, 'two spaces')
   assert.deepEqual((await spaceButtons()).map((b) => b.on), [false, true])
-  assert.deepEqual(await titles(), ['Neuer Tab'])
+  assert.deepEqual(await titles(), [], 'an empty space shows the start page, no blank tab')
   await h.go(`${h.origin}/b`)
   await until(async () => (await titles()).includes('Seite B'), 'B open')
   await h.ui.locator('#spaces button').first().click()

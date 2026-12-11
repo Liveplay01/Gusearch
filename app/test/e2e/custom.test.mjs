@@ -12,6 +12,7 @@ after(() => h?.close())
 test('shortcut editor: pick a new combination, it lands in [keys] and works', async () => {
   await h.press('Ctrl+,')
   await until(async () => (await h.screen()) === 'settings', 'settings')
+  await h.ui.click('[data-page-go="tasten"]')
   const row = h.ui.locator('#keys .row', { hasText: 'Neuer Tab' })
   await row.locator('button').click()
   await until(async () => /Taste drücken/.test(await row.locator('kbd').textContent()), 'listening')
@@ -19,15 +20,16 @@ test('shortcut editor: pick a new combination, it lands in [keys] and works', as
   await until(() => /new_tab = "Ctrl\+Alt\+N"/.test(readFileSync(join(h.profile, 'config.toml'), 'utf8')), 'written to file')
   await h.press('Ctrl+,')
   await until(async () => (await h.screen()) === 'browse', 'settings closed')
-  const before = (await h.tabs()).length
   await h.press('Ctrl+Alt+N')
-  await until(async () => (await h.tabs()).length === before + 1, 'new tab from the new shortcut')
+  await until(async () => (await h.screen()) === 'command', 'new tab from the new shortcut opens the address bar') // a new tab is only a real tab once something is opened
+  await until(() => h.ui.evaluate(() => document.querySelector('.new-tab').hasAttribute('data-active')), 'New tab is highlighted')
   await h.ui.keyboard.press('Escape')
 })
 
 test('shortcut editor refuses a combination that another action already uses', async () => {
   await h.press('Ctrl+,')
   await until(async () => (await h.screen()) === 'settings', 'settings')
+  await h.ui.click('[data-page-go="tasten"]')
   const row = h.ui.locator('#keys .row', { hasText: 'Tab schließen' })
   await row.locator('button').click()
   await h.ui.keyboard.press('Control+r') // reload

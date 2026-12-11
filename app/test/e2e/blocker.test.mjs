@@ -10,8 +10,8 @@ const page = '<title>Ads</title><img src="https://googleads.g.doubleclick.net/pa
 before(async () => { h = await launch({ port: 9339, pages: { '/ads': page } }) })
 after(() => h?.close())
 
-test('ad and tracker requests are blocked and counted; the engine cache is written', async () => {
-  await until(() => existsSync(join(h.profile, 'blocker.bin')), 'blocker lists loaded', 60000)
+test('ad and tracker requests are blocked and counted; the engine is loaded before the first tab navigates', async () => {
+  // The shipped engine (lists/engine.bin) loads synchronously at start, so no waiting for a cache file: the first page is already filtered.
   await h.go(`${h.origin}/ads`)
   await until(async () => /\d+ blockiert/.test(await h.ui.locator('#stat').textContent()), 'blocked count shown', 15000)
   const n = Number(/(\d+) blockiert/.exec(await h.ui.locator('#stat').textContent())[1])

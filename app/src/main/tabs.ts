@@ -8,6 +8,8 @@ import { cleanUrl } from '../core/cleanlink.ts'
 import { popupAllowed } from '../core/popups.ts'
 import { mailUrl } from '../core/mail.ts'
 import type { Keyword } from '../core/keywords.ts'
+import { isAccent } from '../core/color.ts'
+import { cleanGroupName, groupAfterDrop, nextGroupColor, nextGroupId, parseGroups, placeInGroup, type TabGroup } from '../core/groups.ts'
 import { friendlyError } from '../core/errors.ts'
 import { AUTO_PIP_ENTER, AUTO_PIP_EXIT, EXTRACT_TEXT, PIP, linkStatusScript } from './pagescripts.ts'
 import type { TabInfo, TabsState, FindState } from '../shared/types.ts'
@@ -28,8 +30,10 @@ type Tab = {
   muted?: boolean
   spaceId: string
   pinId?: string
+  groupId?: string
   priv: boolean
   keepAwake?: boolean
+  themeColor?: string // <meta name="theme-color"> of the page, for accent_from_page
   error?: { title: string; hint: string }
 }
 
@@ -71,15 +75,20 @@ export type TabHost = {
   onExternal?: (url: string) => void // a link wants another app (zoommtg:, steam: …): the shell asks first
   spellcheck?: () => boolean // opt-in: the dictionaries come from a download
   readLater?: (url: string, title: string) => void
+  runAction?: (action: string) => void // a shortcut action of the shell (bookmark, save_page …), for the context menu
+  runCommand?: (id: string) => void // a command of the palette (reader, translate …), for the context menu
 }
 
 const BLANK = 'about:blank'
+const PAGE_RADIUS = 12 // the page card; keep in sync with --radius-md in tokens.css
 
 export class TabManager {
   private tabs = new Map<number, Tab>()
+  private groups: TabGroup[] = []
   private order: number[] = []
   private nextId = 1
   active: number | null = null
+  private space: string | null = null // the space in front while no tab is selected ("Neuer Tab" is highlighted instead)
   private closed: { url: string; title: string }[] = []
   private rect: Rect = { x: 248, y: 48, width: 800, height: 600 }
   private fullscreen = false
@@ -96,7 +105,7 @@ export class TabManager {
 
   // ───── state ─────
   private info(t: Tab): TabInfo {
-    return { id: t.id, url: t.url, title: t.title, ...(t.customTitle ? { customTitle: t.customTitle } : {}), sleeping: !t.view && t.url !== BLANK, audible: t.audible, muted: t.muted, loading: t.loading, spaceId: t.spaceId, pinId: t.pinId, priv: t.priv, keepAwake: t.keepAwake, error: t.error }
+    return { id: t.id, url: t.url, title: t.title, ...(t.customTitle ? { customTitle: t.customTitle } : {}), sleeping: !t.view && t.url !== BLANK, audible: t.audible, muted: t.muted, loading: t.loading, spaceId: t.spaceId, pinId: t.pinId, ...(t.groupId ? { groupId: t.groupId } : {}), priv: t.priv, keepAwake: t.keepAwake, ...(t.themeColor ? { themeColor: t.themeColor } : {}), error: t.error }
   }
 
   state(): Omit<TabsState, 'spaces' | 'pins' | 'space'> {
@@ -105,6 +114,7 @@ export class TabManager {
     return {
       active: this.active,
       tabs: this.order.map((id) => this.info(this.tabs.get(id)!)),
+      groups: this.groups,
       canBack: !!wc && wc.navigationHistory.canGoBack(),
       canForward: !!wc && wc.navigationHistory.canGoForward(),
       bookmarked: !!t && this.h.isBookmarked(t.url),
@@ -130,6 +140,23 @@ export class TabManager {
     return this.active === null ? undefined : this.tabs.get(this.active)
   }
 
+  // The space in front, also when no tab is open in it.
+  currentSpace(fallback: string): string {
+    return this.current()?.spaceId ?? this.space ?? fallback
+  }
+
+  // "Neuer Tab" instead of a tab: nothing is selected, the start page shows, the next address opens a tab of its own.
+  deselect(): void {
+    const prev = this.current()
+    if (prev) { prev.lastActive = Date.now(); this.space = prev.spaceId }
+    this.closePeek()
+    this.pair = null
+    this.active = null
+    this.h.onFind({ open: false, active: 0, total: 0 })
+    this.syncVisibility()
+    this.h.onChange()
+  }
+
   currentWc(): WebContents | undefined {
     return this.current()?.view?.webContents
   }
@@ -139,10 +166,11 @@ export class TabManager {
   }
 
   // Private tabs never reach the disk.
-  snapshot(): { tabs: { url: string; title: string; customTitle?: string; spaceId: string; pinId?: string; lastActive: number }[]; active: number } {
+  snapshot(): { tabs: { url: string; title: string; customTitle?: string; spaceId: string; pinId?: string; groupId?: string; lastActive: number }[]; groups: TabGroup[]; active: number } {
     const kept = this.order.filter((id) => !this.tabs.get(id)!.priv)
     return {
-      tabs: kept.map((id) => { const t = this.tabs.get(id)!; return { url: t.url, title: t.title, ...(t.customTitle ? { customTitle: t.customTitle } : {}), spaceId: t.spaceId, pinId: t.pinId, lastActive: t.lastActive } }),
+      tabs: kept.map((id) => { const t = this.tabs.get(id)!; return { url: t.url, title: t.title, ...(t.customTitle ? { customTitle: t.customTitle } : {}), spaceId: t.spaceId, pinId: t.pinId, ...(t.groupId ? { groupId: t.groupId } : {}), lastActive: t.lastActive } }),
+      groups: this.groups.filter((g) => kept.some((id) => this.tabs.get(id)!.groupId === g.id)),
       active: this.active === null ? 0 : Math.max(0, kept.indexOf(this.active)),
     }
   }
@@ -183,12 +211,12 @@ export class TabManager {
         const v = this.tabs.get(id)?.view
         if (!v) return
         v.setBounds({ x: this.rect.x + (i === 0 ? 0 : left + gap), y: this.rect.y, width: i === 0 ? left : this.rect.width - left - gap, height: this.rect.height })
-        v.setBorderRadius(16)
+        v.setBorderRadius(PAGE_RADIUS)
       })
       return
     }
     t.view.setBounds(this.rect)
-    t.view.setBorderRadius(16)
+    t.view.setBorderRadius(PAGE_RADIUS)
   }
 
   private showsPage(t: Tab | undefined): boolean {
@@ -246,7 +274,7 @@ export class TabManager {
           const code = g.dirs.slice(0, 2).join('')
           if (code === 'L') this.back()
           else if (code === 'R') this.forward()
-          else if (code === 'D') { this.create(BLANK, true); this.h.onOpenCommand?.() }
+          else if (code === 'D') { this.deselect(); this.h.onOpenCommand?.() }
           else if (code === 'DR') this.close(t.id)
           else if (code === 'U') void wc.executeJavaScript('window.scrollTo({top:0,behavior:"smooth"})', true).catch(() => {})
           else if (code === 'UD') wc.reload()
@@ -255,7 +283,7 @@ export class TabManager {
     })
     wc.setWindowOpenHandler(({ url }) => {
       if (/^mailto:/i.test(url)) { this.openMail(url); return { action: 'deny' } }
-      if (!/^https?:/i.test(url)) { this.externalFrom(url, t.lastInput ?? 0); return { action: 'deny' } }
+      if (!/^https?:/i.test(url)) { this.externalFrom(url, Math.max(t.lastInput ?? 0, t.prevInput ?? 0)); return { action: 'deny' } }
       if (Date.now() - (t.lastShift ?? 0) < 600) { t.lastShift = 0; this.peek(url); return { action: 'deny' } }
       if (this.h.blockPopups?.() && !popupAllowed(t.lastInput ?? 0, Date.now())) { this.h.onPopupBlocked?.(); return { action: 'deny' } }
       t.lastInput = 0 // one window per gesture
@@ -264,7 +292,7 @@ export class TabManager {
     })
     wc.on('will-navigate', (e) => {
       if (/^mailto:/i.test(e.url)) { e.preventDefault(); this.openMail(e.url); return }
-      if (classifyScheme(e.url) === 'ask') { e.preventDefault(); this.externalFrom(e.url, t.lastInput ?? 0); return }
+      if (classifyScheme(e.url) === 'ask') { e.preventDefault(); this.externalFrom(e.url, Math.max(t.lastInput ?? 0, t.prevInput ?? 0)); return }
       if (Date.now() - (t.lastShift ?? 0) < 600 && /^https?:/i.test(e.url)) {
         t.lastShift = 0; e.preventDefault(); this.peek(e.url); return
       }
@@ -277,6 +305,7 @@ export class TabManager {
       t.prevInput = t.lastInput
       t.lastInput = 0 // a click belongs to the page it was made on: the next page must be clicked again before it may open a window
       t.content = undefined
+      if (t.themeColor) { t.themeColor = undefined; sync() } // the next page brings its own colour, or none
       this.h.onMainNavigation?.(wc.id)
       if (t.error) { t.error = undefined; if (t.id === this.active) this.syncVisibility() }
     })
@@ -289,6 +318,7 @@ export class TabManager {
       if (t.id === this.active) this.syncVisibility()
       sync()
     })
+    wc.on('did-change-theme-color', (_e, color) => { t.themeColor = typeof color === 'string' && color.length < 40 ? color : undefined; sync() })
     wc.on('page-favicon-updated', (_e, urls) => this.h.onFavicon?.(wc, urls, t.priv))
     wc.on('focus', () => { if (this.pair?.includes(t.id) && this.active !== t.id) { this.active = t.id; this.lastBySpace.set(t.spaceId, t.id); this.h.onChange() } })
     wc.on('dom-ready', () => this.h.onPageReady?.(wc))
@@ -388,22 +418,39 @@ export class TabManager {
         { type: 'separator' },
       )
     }
+    const page = /^https?:/i.test(wc.getURL())
+    const cmd = (id: string) => () => this.h.runCommand?.(id)
     items.push(
       { label: 'Zurück', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() },
       { label: 'Vor', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() },
       { label: 'Neu laden', click: () => wc.reload() },
       { type: 'separator' },
+      { label: this.h.isBookmarked(wc.getURL()) ? 'Lesezeichen entfernen' : 'Lesezeichen setzen', enabled: page, click: () => this.h.runAction?.('bookmark') },
       { label: 'Adresse kopieren', click: () => clipboard.writeText(wc.getURL()) },
+      { label: 'Seite speichern unter …', enabled: page, click: () => this.h.runAction?.('save_page') },
       { label: 'Drucken …', click: () => wc.print() },
+      { label: 'Mehr', enabled: page, submenu: [
+        { label: 'Leseansicht', click: cmd('reader') },
+        { label: 'Seite übersetzen', click: cmd('translate') },
+        { label: 'QR-Code dieser Seite', click: cmd('qr_code') },
+        { label: 'Zur Leseliste', click: cmd('read_later') },
+        { type: 'separator' },
+        { label: 'Bildschirmfoto', click: cmd('screenshot') },
+        { label: 'Als PDF speichern', click: cmd('save_pdf') },
+        { label: 'Seitenquelltext anzeigen', click: () => this.h.runAction?.('view_source') },
+      ] },
+      { type: 'separator' },
       { label: 'Element untersuchen', click: () => { if (!wc.isDevToolsOpened()) wc.openDevTools({ mode: 'detach' }); wc.inspectElement(p.x, p.y) } },
     )
     Menu.buildFromTemplate(items).popup()
   }
 
   create(input: string = BLANK, focus = true, title = '', o: { priv?: boolean; spaceId?: string; pinId?: string; afterTabId?: number; customTitle?: string } = {}): number {
-    const t: Tab = { id: this.nextId++, url: BLANK, title, ...(o.customTitle ? { customTitle: o.customTitle } : {}), view: null, lastActive: Date.now(), loading: false, audible: false, spaceId: o.spaceId ?? this.current()?.spaceId ?? this.h.spaceId(), pinId: o.pinId, priv: !!o.priv }
+    const t: Tab = { id: this.nextId++, url: BLANK, title, ...(o.customTitle ? { customTitle: o.customTitle } : {}), view: null, lastActive: Date.now(), loading: false, audible: false, spaceId: o.spaceId ?? this.currentSpace(this.h.spaceId()), pinId: o.pinId, priv: !!o.priv }
     this.tabs.set(t.id, t)
     const afterIdx = o.afterTabId !== undefined ? this.order.indexOf(o.afterTabId) : -1
+    const after = afterIdx >= 0 ? this.tabs.get(o.afterTabId!) : undefined
+    if (after?.groupId && after.spaceId === t.spaceId && !t.priv && !o.pinId) t.groupId = after.groupId // a link opened from a grouped tab stays in the group
     if (afterIdx >= 0) this.order.splice(afterIdx + 1, 0, t.id)
     else this.order.push(t.id)
     if (input !== BLANK) t.url = this.resolve(input)
@@ -413,8 +460,8 @@ export class TabManager {
   }
 
   // Restore a tab as sleeping: no view, no renderer, until it is activated.
-  createSleeping(url: string, title: string, spaceId: string, pinId?: string, lastActive = Date.now(), customTitle?: string): number {
-    const t: Tab = { id: this.nextId++, url, title, ...(customTitle ? { customTitle } : {}), view: null, lastActive, loading: false, audible: false, spaceId, pinId, priv: false }
+  createSleeping(url: string, title: string, spaceId: string, pinId?: string, lastActive = Date.now(), customTitle?: string, groupId?: string): number {
+    const t: Tab = { id: this.nextId++, url, title, ...(customTitle ? { customTitle } : {}), view: null, lastActive, loading: false, audible: false, spaceId, pinId, ...(groupId && !pinId ? { groupId } : {}), priv: false }
     this.tabs.set(t.id, t)
     this.order.push(t.id)
     return t.id
@@ -524,6 +571,7 @@ export class TabManager {
     }
     if (this.pair && !this.pair.includes(id)) this.pair = null // leaving the pair ends the split
     this.active = id
+    this.space = t.spaceId
     this.lastBySpace.set(t.spaceId, id)
     t.lastActive = Date.now()
     if (t.url !== BLANK && !t.view) {
@@ -571,10 +619,14 @@ export class TabManager {
     const next = nextActiveAfterClose(this.inSpace(t.spaceId), id, this.active)
     this.order = this.order.filter((x) => x !== id)
     this.tabs.delete(id)
+    this.pruneGroups()
     if (this.pair?.includes(id)) this.pair = null
     this.destroyView(t)
     this.lastBySpace.delete(t.spaceId)
-    if (next === null) { this.active = null; this.create(BLANK, true, '', { spaceId: t.spaceId }) }
+    if (next === null) { // the last tab of the space: nothing replaces it, "Neuer Tab" lights up
+      if (this.active === id || this.active === null) { this.active = null; this.space = t.spaceId; this.syncVisibility() }
+      this.h.onChange()
+    }
     else if (this.active === id || this.active !== next) this.activate(next)
     else this.h.onChange()
     if (t.priv && ![...this.tabs.values()].some((x) => x.priv)) this.h.onPrivateEmpty?.()
@@ -627,11 +679,20 @@ export class TabManager {
     const last = this.lastBySpace.get(spaceId)
     const pick = last !== undefined && ids.includes(last) ? last : ids.find((i) => !this.tabs.get(i)!.priv) ?? ids[0]
     if (pick !== undefined) this.activate(pick)
-    else this.create(BLANK, true, '', { spaceId })
+    else { // an empty space shows the start page, no tab is made for it
+      this.closePeek()
+      this.pair = null
+      this.active = null
+      this.space = spaceId
+      this.syncVisibility()
+      this.h.onChange()
+    }
   }
 
   moveSpace(from: string, to: string): void {
+    if (this.space === from) this.space = to
     for (const t of this.tabs.values()) if (t.spaceId === from) t.spaceId = to
+    for (const g of this.groups) if (g.spaceId === from) g.spaceId = to
     this.lastBySpace.delete(from)
   }
 
@@ -641,8 +702,12 @@ export class TabManager {
     const rest = this.order.filter((x) => x !== id)
     const at = beforeId === null ? rest.length : rest.indexOf(beforeId)
     if (at < 0) return
+    const t = this.tabs.get(id)!
+    const g = t.pinId || t.priv ? undefined : groupAfterDrop(rest, beforeId, (x) => this.tabs.get(x)!.groupId)
     rest.splice(at, 0, id)
     this.order = rest
+    if (g && this.tabs.get(beforeId!)!.spaceId === t.spaceId) t.groupId = g; else delete t.groupId
+    this.pruneGroups()
     this.h.onChange()
   }
 
@@ -660,6 +725,8 @@ export class TabManager {
     if (!t || t.spaceId === spaceId) return
     const oldSes = t.view ? this.h.sessionFor(t.priv, t.spaceId) : null
     t.spaceId = spaceId
+    delete t.groupId
+    this.pruneGroups()
     const newSes = this.h.sessionFor(t.priv, spaceId)
     if (t.view && oldSes !== newSes) {
       this.destroyView(t)
@@ -684,6 +751,8 @@ export class TabManager {
       if (!spaceIds.includes(t.spaceId)) t.spaceId = spaceIds[0]!
       if (t.pinId && !pinIds.includes(t.pinId)) t.pinId = undefined
     }
+    this.groups = this.groups.filter((g) => spaceIds.includes(g.spaceId))
+    this.pruneGroups()
     this.h.onChange()
   }
 
@@ -699,7 +768,96 @@ export class TabManager {
 
   setPin(id: number, pinId: string | undefined): void {
     const t = this.tabs.get(id)
-    if (t) { t.pinId = pinId; this.h.onChange() }
+    if (!t) return
+    t.pinId = pinId
+    if (pinId) { delete t.groupId; this.pruneGroups() } // a pinned tab lives in the pin grid, not in a group
+    this.h.onChange()
+  }
+
+  // ───── groups ─────
+  // A group exists only while a tab of the same space belongs to it.
+  private pruneGroups(): void {
+    for (const t of this.tabs.values()) {
+      if (!t.groupId) continue
+      const g = this.groups.find((x) => x.id === t.groupId)
+      if (!g || g.spaceId !== t.spaceId) delete t.groupId
+    }
+    this.groups = this.groups.filter((g) => [...this.tabs.values()].some((t) => t.groupId === g.id))
+  }
+
+  restoreGroups(raw: unknown, spaceIds: string[]): void {
+    this.groups = parseGroups(raw, spaceIds)
+  }
+
+  groupOf(id: number): TabGroup | undefined {
+    const gid = this.tabs.get(id)?.groupId
+    return gid ? this.groups.find((g) => g.id === gid) : undefined
+  }
+
+  groupList(): TabGroup[] {
+    return this.groups
+  }
+
+  // Puts a tab in a group (existing id) or in a new one (null). Returns the group id, or undefined when the tab cannot be grouped.
+  groupTab(id: number, groupId: string | null): string | undefined {
+    const t = this.tabs.get(id)
+    if (!t || t.priv || t.pinId) return undefined
+    let gid = groupId
+    if (gid === null) {
+      gid = nextGroupId(this.groups)
+      this.groups.push({ id: gid, name: '', color: nextGroupColor(this.groups), spaceId: t.spaceId })
+    }
+    const g = this.groups.find((x) => x.id === gid)
+    if (!g || g.spaceId !== t.spaceId) return undefined
+    t.groupId = gid
+    this.order = placeInGroup(this.order, id, (x) => this.tabs.get(x)!.groupId, gid)
+    delete g.collapsed // adding to a group opens it
+    this.pruneGroups()
+    this.h.onChange()
+    return gid
+  }
+
+  ungroupTab(id: number): void {
+    const t = this.tabs.get(id)
+    if (!t?.groupId) return
+    delete t.groupId
+    this.pruneGroups()
+    this.h.onChange()
+  }
+
+  ungroup(groupId: string): void {
+    for (const t of this.tabs.values()) if (t.groupId === groupId) delete t.groupId
+    this.pruneGroups()
+    this.h.onChange()
+  }
+
+  renameGroup(groupId: string, name: string): void {
+    const g = this.groups.find((x) => x.id === groupId)
+    if (g) { g.name = cleanGroupName(name); this.h.onChange() }
+  }
+
+  setGroupColor(groupId: string, color: string): void {
+    const g = this.groups.find((x) => x.id === groupId)
+    if (g && isAccent(color)) { g.color = color; this.h.onChange() }
+  }
+
+  toggleGroup(groupId: string): void {
+    const g = this.groups.find((x) => x.id === groupId)
+    if (!g) return
+    if (g.collapsed) delete g.collapsed; else g.collapsed = true
+    this.h.onChange()
+  }
+
+  membersOf(groupId: string): number[] {
+    return this.order.filter((id) => this.tabs.get(id)!.groupId === groupId)
+  }
+
+  closeGroup(groupId: string): void {
+    for (const id of this.membersOf(groupId)) this.close(id, true)
+  }
+
+  sleepGroup(groupId: string): number {
+    return this.membersOf(groupId).filter((id) => this.sleep(id)).length
   }
 
   // ───── page commands ─────
@@ -809,7 +967,7 @@ export class TabManager {
       else if (input.key === 'Enter' && input.control) { e.preventDefault(); this.keepPeek() }
     })
     this.h.win.contentView.addChildView(view)
-    view.setBorderRadius(16)
+    view.setBorderRadius(PAGE_RADIUS)
     this.layoutPeek()
     wc.loadURL(this.clean(url)).catch(() => {})
     wc.focus()

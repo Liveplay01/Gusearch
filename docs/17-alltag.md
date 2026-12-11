@@ -26,15 +26,24 @@ Stand: 2026-12-11. Quellen: Funktionsvergleich Zen, Vivaldi, Arc/Dia, Chrome, Fi
 | Alltag | Als Standardbrowser festlegen, Dateien und Links von außen öffnen (HTML, PDF, Bilder) | Befehl |
 | Alltag | Befehle: eine Ebene höher (Alt+Pfeil hoch), Startseite der Website, Seite +1/−1, alle Tab-Adressen kopieren, Links aus der Zwischenablage öffnen, Seite vorlesen, Seite übersetzen (`search.translate`), Archiv-Version, alle Tabs als Lesezeichen, alle stumm, Fenster im Vordergrund | `>` |
 | Kontextmenü | Link privat öffnen, Link zur Leseliste, Link zu markierter Textstelle, Video-Adresse, Medium speichern, Bild-in-Bild | Rechtsklick |
+| Alltag | Download pausieren und fortsetzen | Knopf in der Download-Meldung |
+| Alltag | Tab-Gruppen: Name, Farbe, ein- und ausklappen, per Ziehen auf die Kopfzeile hinzufügen, Gruppe auflösen, schließen, schlafen legen. Links aus einem Gruppen-Tab öffnen in derselben Gruppe. Bleiben nach dem Neustart erhalten | Rechtsklick auf Tab (Tab-Gruppe) oder Gruppenkopf, Befehl „Tab gruppieren“ |
+| Alltag | Update-Hinweis: fragt täglich bei GitHub nach der neuesten Version und meldet sie, installiert nichts von allein | `[update]`, Befehl „Nach Updates suchen“ |
 | Kürzel | F5, Strg+F5, F6, Strg+BildAb/Auf, Strg+G, F3, Umschalt+F3, Strg+J, Strg+Umschalt+Entf | fest oder in `[keys]` |
 
 Außerdem behoben: die Befehlspalette führte nur die ersten 12 Tastenkürzel-Aktionen aus; Pointer Lock (Spiele, 3D) wird erlaubt.
 
 ## Nicht geprüft oder offen
 
-- Nur in der echten App getestet: Link-Anzeige und Strg+U (`test/e2e/everyday.test.mjs`). Alles andere hat Unit-Tests der reinen Module (`test/unit/everyday.test.ts`), aber **keinen Lauf in der App**: Anmeldedialog, Bildschirmfreigabe, Fremd-App-Frage, „Seite verlassen?“, Absturzseite, Strg+Mausrad, Rechtschreibung, Download-Optionen, Cookies beim Beenden, Speicherliste.
+- In der echten App getestet: Link-Anzeige, Strg+U (`everyday.test.mjs`), Sec-GPC, Anmeldedialog und die Frage vor Fremd-App-Links (`guard.test.mjs`; dabei fiel ein Fehler auf: die Klick-Zeit war schon gelöscht, behoben). Alles andere hat Unit-Tests der reinen Module (`test/unit/everyday.test.ts`), aber **keinen Lauf in der App**: Bildschirmfreigabe, „Seite verlassen?“, Absturzseite, Strg+Mausrad, Rechtschreibung, Download-Optionen, Cookies beim Beenden, Speicherliste.
 - Standardbrowser: Windows verlangt die Auswahl in den Einstellungen; ohne Installer gibt es nur den Dialog dort.
-- Cookie-Banner-Liste: in `scripts/fetch-lists.mjs` eingetragen, wirkt erst nach `npm run lists`.
+- Cookie-Banner-Liste (uBlock annoyances-cookies) ist geladen und im Blocker; Wirkung auf echten Seiten nicht geprüft.
+- Neu: Befehl „Ausschnitt der Seite als Bild speichern“ (Rechteck ziehen, Esc bricht ab), nicht in der App geprüft.
 - Rechtschreibung lädt beim ersten Einschalten Wörterbücher von Google-Servern.
 - Drittanbieter-Cookies: erkennt die Seite ohne Public-Suffix-Liste (letzte zwei Labels, `co.uk` und ähnliche gesondert).
-- Nicht gebaut: weiteres Fenster (Strg+N), Tab-Gruppen, Widevine (Netflix, Spotify braucht eine andere Electron-Variante), Regionsscreenshot, Download pausieren, Passkeys, Auto-Update.
+- Tab-Gruppen: Test `groups.test.mjs` (Gruppe anlegen, hinzufügen, einklappen, umbenennen, Sitzungsdatei, Herausziehen). Nicht synchronisiert (nur lokal). Gepinnte und private Tabs lassen sich nicht gruppieren. Echtes Ziehen mit der Maus ist nicht geprüft, nur die Kanäle, die das Ziehen nutzt.
+- Download pausieren: Test `downloadpause.test.mjs` mit einem langsamen Server (Pause hält den Fortschritt an, Fortsetzen schließt die Datei ab). Nach einem Neustart der App ist ein pausierter Download weg (kein Wiederaufnehmen aus der Vorsitzung).
+- Passkeys: Die Engine bringt WebAuthn mit (`navigator.credentials`, Sicherheitsschlüssel, Handy per QR-Code; Test `webauthn.test.mjs`). **Windows Hello wurde nicht geprüft**: auf dem Testrechner meldet `isUserVerifyingPlatformAuthenticatorAvailable()` `false` (Hello vermutlich nicht eingerichtet). Ein eigener Passkey-Tresor oder Sync über Geräte ist nicht gebaut; das übernimmt Windows Hello oder ein Passwortmanager.
+- Update-Hinweis statt Auto-Update: Es gibt noch keinen Installer, also nichts, was sich selbst austauschen könnte. Der Hinweis erscheint nur in der gepackten App (nicht im Entwicklungslauf, nicht in Tests). `[update] check = false` schaltet ihn ab. Gegen ein echtes GitHub-Release nicht geprüft (das Projekt hat noch keins; ohne Release meldet der Befehl „Noch keine veröffentlichte Version“).
+- **Widevine (Netflix, Spotify): Code vorbereitet, Engine nicht getauscht.** Der Start wartet jetzt auf `components.whenReady()`, wenn die Engine es anbietet; mit dem normalen Electron passiert nichts. Widevine braucht die castlabs-Variante von Electron: in `package.json` `"electron": "https://github.com/castlabs/electron-releases#v45.5.0+wvcus"` statt `^45.7.0`, danach `npm install`. Ohne das bleibt DRM-Video schwarz oder meldet einen Fehler. Offen: Netflix verlangt zusätzlich eine VMP-Signatur der App (kostenloses Konto bei castlabs EVS, `python -m castlabs_evs.vmp sign-pkg`); Spotify läuft meist ohne. castlabs-Stand 45.5.0 liegt hinter Electron 45.7.0 (Sicherheitsfixes). Nicht installiert und nicht getestet.
+- Nicht gebaut: weiteres Fenster (Strg+N).

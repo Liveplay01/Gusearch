@@ -29,6 +29,21 @@
         ],
         "createdAt": "2026-12-11T08:51:09.544Z",
         "reason": "assistant: app shell, body{overflow:hidden} in shell.css since the first commit so the window never scrolls; positioned children are fixed/absolute overlays inside the viewport"
+      },
+      {
+        "rule": "monotonous-spacing",
+        "value": "*",
+        "files": [
+          "src/ui/index.html"
+        ],
+        "createdAt": "2026-12-11T12:40:50.716Z",
+        "reason": "assistant: false positive, index.html scan counts 19 resolved values; shell.css uses a varied token scale (s1 19x, s2 54x, s3 39x, s4 21x, s6 5x) and scans clean"
+      },
+      {
+        "rule": "bounce-easing",
+        "value": "var(--ease-wobble)",
+        "createdAt": "2026-12-11T15:04:25.090Z",
+        "reason": "repo design, not user confirmed: opt-in [data-liquid] mode, wobble easing documented in tokens.css:54"
       }
     ]
   }

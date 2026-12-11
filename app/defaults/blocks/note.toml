@@ -1,0 +1,5 @@
+name = "Notizzettel"
+description = "Kleiner Notizblock auf der Startseite, bleibt auf diesem Gerät"
+slot = "start"
+type = "note"
+label = "Notiz …"

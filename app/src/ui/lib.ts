@@ -9,7 +9,7 @@ const gus = window.gus
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T
 const root = document.documentElement
 
-const TYPE_ICON: Record<string, string> = { link: 'go', command: 'cmd', search: 'search', text: 'info', style: 'brush', clock: 'clock', date: 'calendar', greeting: 'info', tabcount: 'tabs', blocked: 'lock' }
+const TYPE_ICON: Record<string, string> = { extension: 'block', link: 'globe', command: 'cmd', search: 'search', text: 'info', style: 'brush', clock: 'clock', date: 'calendar', greeting: 'sun', tabcount: 'tabs', blocked: 'shield', note: 'note' }
 const iconFor = (b: BlockInfo): string => partById(b.id)?.icon ?? (b.icon || TYPE_ICON[b.type] || 'block')
 const svg = (id: string) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', 'ico'); const u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', `#${id}`); s.append(u); return s }
 
@@ -59,21 +59,55 @@ function make(b: BlockInfo): HTMLElement {
   return row
 }
 
+// Four calm views instead of one long list: the shell's own elements, small blocks (groups folded), extensions, and what is on right now.
+type View = 'parts' | 'blocks' | 'ext' | 'active'
+let view: View = 'parts'
+const open = new Set<string>() // folded groups the user opened in the block view
+
 function render(): void {
   const list = [...blocks].sort((a, b) => a.order - b.order)
   const rows = $('block-list')
   const focusedId = rows.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.id : undefined // keyboard users keep their place
   const q = $<HTMLInputElement>('block-q').value.trim().toLowerCase()
-  const shown = list.filter((b) => !q || `${b.name} ${b.description} ${b.category}`.toLowerCase().includes(q))
-  const own = list.filter((b) => b.type !== 'part')
-  $('block-count').textContent = `${own.filter((b) => b.enabled).length} von ${own.length} Bausteinen aktiv`
-  const cats = ['Oberfläche', 'Knöpfe', 'Verknüpfungen', 'Info', 'Stil', ...new Set(shown.map((b) => b.category))].filter((c, i, a) => a.indexOf(c) === i)
-  rows.replaceChildren(...cats.flatMap((c) => {
-    const inCat = shown.filter((b) => b.category === c).sort((a, b) => (c === 'Oberfläche' ? a.order - b.order : a.name.localeCompare(b.name, 'de')))
-    return inCat.length ? [Object.assign(document.createElement('h4'), { className: 'grp', textContent: c }), ...inCat.map(make)] : []
-  }), ...(shown.length ? [] : [Object.assign(document.createElement('p'), { className: 'lib-empty', textContent: 'Nichts gefunden.' })]))
+  const own = list.filter((b) => b.type !== 'part' && b.type !== 'extension')
+  $('block-count').textContent = `${list.filter((b) => b.enabled).length} aktiv`
+  document.querySelectorAll<HTMLElement>('#lib-view button').forEach((x) => x.setAttribute('aria-pressed', String(!q && x.dataset.v === view)))
+  const inView = (b: BlockInfo): boolean => view === 'parts' ? b.type === 'part' : view === 'ext' ? b.type === 'extension' : view === 'active' ? b.enabled : b.type !== 'part' && b.type !== 'extension'
+  const shown = q ? list.filter((b) => `${b.name} ${b.description} ${b.category}`.toLowerCase().includes(q)) : list.filter(inView) // a search looks everywhere
+  const nodes: HTMLElement[] = []
+  const grouped = q || view === 'blocks' || view === 'active'
+  if (!grouped) nodes.push(...shown.map(make))
+  else {
+    const cats = ['Oberfläche', 'Knöpfe', 'Verknüpfungen', 'Info', 'Stil', 'Erweiterungen', ...new Set(shown.map((b) => b.category))].filter((c, i, a) => a.indexOf(c) === i)
+    for (const c of cats) {
+      const inCat = shown.filter((b) => b.category === c).sort((a, b) => (c === 'Oberfläche' ? a.order - b.order : a.name.localeCompare(b.name, 'de')))
+      if (!inCat.length) continue
+      const fold = !q && view === 'blocks' // only the block view folds; a search or "Aktiv" shows everything
+      const isOpen = !fold || open.has(c)
+      const on = inCat.filter((b) => b.enabled).length
+      const head = Object.assign(document.createElement('button'), { className: 'grp grp-toggle', type: 'button' })
+      head.append(Object.assign(document.createElement('span'), { textContent: c }), Object.assign(document.createElement('span'), { className: 'count', textContent: fold ? `${on ? `${on} an · ` : ''}${inCat.length}` : String(inCat.length) }))
+      head.setAttribute('aria-expanded', String(isOpen))
+      head.disabled = !fold
+      head.addEventListener('click', () => { if (open.has(c)) open.delete(c); else open.add(c); render() })
+      nodes.push(head)
+      if (isOpen) nodes.push(...inCat.map(make))
+    }
+  }
+  if (!nodes.length) {
+    const hint = q ? 'Nichts gefunden.' : view === 'ext' ? 'Keine Erweiterung installiert. Installieren geht in den Einstellungen unter „Erweiterungen“.' : view === 'active' ? 'Noch nichts eingeschaltet.' : own.length ? 'Nichts hier.' : 'Noch keine Bausteine.'
+    nodes.push(Object.assign(document.createElement('p'), { className: 'lib-empty', textContent: hint }))
+  }
+  rows.replaceChildren(...nodes)
   if (focusedId) rows.querySelector<HTMLElement>(`.switch[data-id="${focusedId}"]`)?.focus()
 }
+$('lib-view').addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>('[data-v]')
+  if (!b) return
+  view = b.dataset.v as View
+  $<HTMLInputElement>('block-q').value = ''
+  render()
+})
 
 function apply(c: ConfigState): void {
   root.dataset.theme = c.dark ? 'dark' : 'light'

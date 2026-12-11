@@ -1,0 +1,7 @@
+name = "VPN-Knopf"
+description = "VPN (Tor) ein und aus, unten in der Seitenleiste"
+slot = "sidebar"
+type = "command"
+label = "VPN"
+icon = "shield"
+command = "toggle_vpn"

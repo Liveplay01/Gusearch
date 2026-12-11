@@ -47,16 +47,22 @@ test('typed address loads a page, title and address pill follow', async () => {
 
 test('new tab, second page, close picks the neighbour', async () => {
   await press('Ctrl+T')
-  await until(async () => (await tabs()).length === 2, 'second tab')
   await until(async () => (await screen()) === 'command', 'command open for new tab')
+  assert.equal((await tabs()).length, 1, 'a new tab is not a real tab until something is opened')
+  assert.equal(await ui.evaluate(() => document.querySelector('.new-tab').hasAttribute('data-active')), true, 'only "New tab" is highlighted')
   await ui.fill('#cmd-input', `${origin}/b`)
   await until(() => ui.evaluate(() => document.querySelectorAll('.cmd-row').length > 0), 'rows')
   await ui.keyboard.press('Enter')
   await until(async () => (await tabs())[1]?.title === 'Seite B', 'title B')
+  assert.equal(await ui.evaluate(() => document.querySelector('.new-tab').hasAttribute('data-active')), false)
   await go(`${origin}/c`) // navigates tab 2 to C
   await press('Ctrl+T')
+  await until(async () => (await screen()) === 'command', 'command open again')
+  await ui.fill('#cmd-input', `${origin}/a`)
+  await until(() => ui.evaluate(() => document.querySelectorAll('.cmd-row').length > 0), 'rows again')
+  await ui.keyboard.press('Enter')
   await until(async () => (await tabs()).length === 3, 'third tab')
-  await ui.keyboard.press('Escape')
+  await until(async () => (await screen()) === 'browse', 'back to browse')
   // select the first tab, close it: the neighbour that slides in is the second
   await ui.locator('.tab').first().click()
   await press('Ctrl+W')
@@ -87,6 +93,7 @@ test('find in page counts matches', async () => {
 test('settings: accent change writes the file, keeps comments, applies live', async () => {
   await ui.locator('#btn-settings').click()
   await until(async () => (await screen()) === 'settings', 'settings')
+  await ui.locator('[data-page-go="aussehen"]').click()
   await ui.locator('[data-set="appearance.accent"] [data-v="blue"]').click()
   await until(() => ui.evaluate(() => document.documentElement.dataset.accent === 'blue'), 'accent applied')
   const text = readFileSync(cfgPath, 'utf8')
@@ -95,6 +102,8 @@ test('settings: accent change writes the file, keeps comments, applies live', as
 })
 
 test('settings: invalid search engine is refused and the file stays valid', async () => {
+  await ui.locator('[data-page-go="allgemein"]').click()
+  await ui.locator('#engine-pick button').last().click() // "Eigene …" reveals the address field
   await ui.fill('#engine', 'http://insecure/?q=%s')
   await ui.locator('#engine').dispatchEvent('change')
   await until(() => ui.locator('#engine-msg').textContent().then((t) => /https/.test(t)), 'error shown')

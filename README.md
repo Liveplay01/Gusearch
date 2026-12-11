@@ -36,6 +36,8 @@ Stand: 2026-12-10. Status: **Recherche und Plan, noch kein Produktcode.**
 | [docs/12-erweiterungen.md](docs/12-erweiterungen.md) | Erweiterungen: was getestet ist |
 | [docs/13-weitere-systeme.md](docs/13-weitere-systeme.md) | macOS und Linux: vorbereitet, ungetestet |
 | [docs/14-bausteine.md](docs/14-bausteine.md) | Eigene UI-Bausteine als Textdateien, Bibliothek in den Einstellungen |
+| [docs/19-schnittstellen.md](docs/19-schnittstellen.md) | REST, MCP und DevTools-Port für KI und Skripte, mit Sicherheitsregeln |
+| [docs/20-gefuehl.md](docs/20-gefuehl.md) | Gefühl und Wert: Befund der App, Recherche zu Produkten die begeistern, Maßnahmenliste |
 | [docs/quellen.md](docs/quellen.md) | Quellenliste und Lücken der Recherche |
 
 ## Wie verlässlich ist das hier?

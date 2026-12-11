@@ -42,7 +42,8 @@ Die Dark-Variante ist **warm** (Braunton im Schwarz, cremeweißer Text), nicht k
 - Dauer: 150 ms (schnell), 300 ms (Standard), 600 ms (langsam).
 - Schatten warm getönt (`rgba(28,20,16,…)`), vier Stufen sm/card/float/xl.
 - Touch-/Klickfläche: mindestens 44 px (`--tap`).
-- Fokus: 2 px Outline in `accent-text`, Offset 3 px.
+- Fokus: 2 px Outline in `text` (Tinte), Offset 3 px.
+- **Orange ist selten, keine zweite Grundfarbe.** Wie auf gustaff.dev tragen Schwarz und Weiß (`text`, `chrome`, `soft`) die ganze Oberfläche: Auswahl, Schalter, Fokus, Hover und Primärknöpfe sind Tinte, nicht Akzent. Der Akzent färbt nur Besonderes: Logo, Ladebalken, Lesezeichen-Stern, wacher-Tab-Punkt, Ton/Privat/Geteilt-Symbole, Space-Punkt. Die Akzentfarbe bleibt wählbar, wirkt aber nur dort.
 
 ## Muster der Seite, die zum Browser passen
 

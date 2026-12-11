@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
@@ -20,8 +20,9 @@ export async function until(fn, what, ms = 8000) {
   }
 }
 
-export async function launch({ port, env = {}, pages = {}, args = [] }) {
+export async function launch({ port, env = {}, pages = {}, args = [], config = '' }) {
   const profile = mkdtempSync(join(tmpdir(), 'gus-e2e-'))
+  if (config) writeFileSync(join(profile, 'config.toml'), config) // a profile that already has a config file
   const server = createServer((req, res) => {
     const html = pages[req.url?.split('?')[0] ?? ''] ?? '<title>404</title>'
     res.writeHead(200, { 'content-type': 'text/html' }).end(html)
@@ -43,6 +44,9 @@ export async function launch({ port, env = {}, pages = {}, args = [] }) {
   const errors = []
   ui.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
   ui.on('pageerror', (e) => errors.push(String(e)))
+  // The app opens without a tab (only "New tab" is highlighted). Wait for the shell, then open a blank tab so the tests keep their one-tab start.
+  await until(() => ui.evaluate(() => !!document.querySelector('.new-tab') && !!document.body.dataset.screen), 'shell ready')
+  await ui.evaluate(() => window.gus.invoke('test:blank-tab'))
   await until(() => ui.evaluate(() => document.querySelectorAll('.tab:not([data-closing])').length === 1), 'first tab')
 
   const h = {
@@ -50,6 +54,12 @@ export async function launch({ port, env = {}, pages = {}, args = [] }) {
     page: (part) => browser.contexts()[0].pages().find((p) => p.url().includes(part)),
     tabs: () => ui.evaluate(() => [...document.querySelectorAll('.tab:not([data-closing])')].map((e) => ({ title: e.querySelector('.title').textContent, selected: e.getAttribute('aria-selected') === 'true', state: e.dataset.state ?? '' }))),
     screen: () => ui.evaluate(() => document.body.dataset.screen),
+    // Ctrl+T only highlights "New tab" now; tests that need a second real tab open a blank one.
+    async newTab() {
+      const n = (await h.tabs()).length
+      await ui.evaluate(() => window.gus.invoke('test:blank-tab'))
+      await until(async () => (await h.tabs()).length === n + 1, 'blank tab opened')
+    },
     press: (accel) => ui.evaluate((a) => window.gus.invoke('test:key', a), accel),
     async go(text) {
       await h.press('Ctrl+L')
@@ -64,7 +74,7 @@ export async function launch({ port, env = {}, pages = {}, args = [] }) {
       proc.kill()
       server.close()
       await wait(300)
-      rmSync(profile, { recursive: true, force: true })
+      try { rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }) } catch { /* Windows still holds a file of the dying app; the temp folder is cleaned later */ }
     },
   }
   return h

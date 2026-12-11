@@ -200,3 +200,21 @@ export const READ_ALOUD = `(() => {
   for (const c of chunks) { const u = new SpeechSynthesisUtterance(c); u.lang = lang; s.speak(u) }
   return 'speaking'
 })()`
+
+// Drag a rectangle over the page; resolves with {x, y, width, height} in CSS pixels, or null (Esc, or a click without a drag).
+export const REGION = `new Promise((resolve) => {
+  const o = document.createElement('div')
+  o.style.cssText = 'all:initial;position:fixed;inset:0;z-index:2147483647;cursor:crosshair;background:rgba(0,0,0,.28)'
+  const b = document.createElement('div')
+  b.style.cssText = 'position:fixed;border:2px solid #E8651A;background:rgba(255,255,255,.12);display:none;pointer-events:none'
+  o.appendChild(b)
+  let sx = 0, sy = 0, drag = false
+  const done = (r) => { removeEventListener('keydown', key, true); o.remove(); resolve(r) }
+  const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); done(null) } }
+  const rect = (e) => ({ x: Math.min(sx, e.clientX), y: Math.min(sy, e.clientY), width: Math.abs(e.clientX - sx), height: Math.abs(e.clientY - sy) })
+  o.addEventListener('mousedown', (e) => { drag = true; sx = e.clientX; sy = e.clientY; b.style.display = 'block'; e.preventDefault() })
+  o.addEventListener('mousemove', (e) => { if (!drag) return; const r = rect(e); b.style.left = r.x + 'px'; b.style.top = r.y + 'px'; b.style.width = r.width + 'px'; b.style.height = r.height + 'px' })
+  o.addEventListener('mouseup', (e) => { const r = rect(e); o.style.display = 'none'; setTimeout(() => done(drag && r.width > 4 && r.height > 4 ? r : null), 60) }) // one frame without the overlay, so it is not in the picture
+  addEventListener('keydown', key, true)
+  document.documentElement.appendChild(o)
+})`

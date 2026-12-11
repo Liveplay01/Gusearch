@@ -31,7 +31,7 @@
   --destructive: #B3261E;
 
   /* shape */
-  --radius-sm: 8px; --radius-md: 16px; --radius-lg: 24px; --radius-pill: 999px;
+  --radius-sm: 8px; --radius-md: 12px; --radius-lg: 24px; --radius-pill: 999px;
   --radius-tab: var(--radius-pill);   /* set from config appearance.tab_radius */
 
   /* space: 4 8 12 16 24 32 48 64 96 */
@@ -51,6 +51,7 @@
   --ease-out: cubic-bezier(.22, 1, .36, 1);
   --ease-spring: cubic-bezier(.32, .72, 0, 1);
   --ease-settle: cubic-bezier(.32, .72, 0, 1);   /* same curve, no overshoot: a fast start that settles softly */
+  --ease-wobble: linear(0, 0.061, 0.208, 0.396, 0.589, 0.763, 0.906, 1.011, 1.079, 1.116, 1.126, 1.119, 1.101, 1.077, 1.053, 1.031, 1.012, 0.999, 0.99, 0.985, 0.984, 0.985, 0.987, 0.99, 1);   /* liquid mode: overshoots and settles, as on gustaff.dev */
   --dur-fast: 150ms; --dur-base: 250ms;
   --dur-enter: 260ms;   /* things arriving: panels, bars, new tabs */
   --dur-exit: 140ms;    /* things leaving are quicker and quieter than they arrived (keep in sync with EXIT_MS in ui.ts) */

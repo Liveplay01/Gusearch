@@ -25,9 +25,7 @@ test('a page cannot start audio without a user gesture', async () => {
 test('the awake cap sleeps the least recently used tab', async () => {
   await h.ui.evaluate(() => window.gus.invoke('config:set', 'tabs', 'max_awake', 3))
   for (const [i, p] of ['a', 'b', 'c', 'd'].entries()) {
-    await h.press('Ctrl+T')
-    await until(async () => (await h.tabs()).length === i + 2, `tab ${p}`)
-    await h.ui.keyboard.press('Escape')
+    await h.newTab()
     await h.go(`${h.origin}/${p}`)
     await until(async () => (await h.tabs())[i + 1]?.title === p.toUpperCase(), `title ${p}`)
   }

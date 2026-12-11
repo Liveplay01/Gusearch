@@ -30,10 +30,32 @@ Die Shell tut im Leerlauf fast nichts. Der Speicher hängt an den Renderern der 
 
 Hintergrund-Tabs sind in der echten App korrekt `hidden` und rendern nicht (geprüft ohne Playwright mit nacktem Electron: `setVisible(false)` und verdeckte Ansicht liefern `visibilityState = hidden`, `requestAnimationFrame` steht). Ein früherer Messwert "visible" war ein Artefakt der Playwright-Anbindung.
 
+## Vergleich mit Chrome 158 (2026-12-11, Ryzen 3 5300U, 5,8 GB RAM)
+
+Edge ist auf diesem Rechner nicht installiert, ein Vergleich mit Edge fehlt. Aufbau: gleiche lokale Seiten (3000 DOM-Knoten, ca. 12 MB Skript-Heap, je eigener Host), frisches Profil je Lauf, Zeit gemessen durch ein Beacon der Seite (keine Debug-Anbindung), Läufe abwechselnd, Gusearch als privater Snapshot von `dist/`. Der Rechner war nicht still (parallele Arbeit, Virenscanner), die Streuung ist groß.
+
+| Messung | Chrome | Gusearch | Aussage |
+|---|---|---|---|
+| Start bis Seite geladen, 10 Läufe | Median 2616 ms, min 1737 | Median 1797 ms, min 1742 | Median ca. 30 % schneller, Bestwert gleich |
+| Start, 3 Läufe (späterer Lauf) | Median 1770 ms | Median 2074 ms | im Rauschen, kein Vorsprung belegt |
+| Prozesse, 10 Tabs | 22–46 | 13–14 | ca. halb so viele |
+| Working Set, 10 Tabs | 1219–1549 MB | 1035–1813 MB (Obergrenze 8: Median 1148) | Obergrenze hilft, sonst gleichauf |
+| Privates Working Set, 10 Tabs | 323–652 MB | 348–601 MB | Chrome beschneidet Hintergrund-Renderer, Zahl nicht vergleichbar |
+| Leerlauf-CPU, 10 Tabs (Anteil eines Kerns) | 7–12 % | 4–17 % | gleichauf, fast alles Seiten-Renderer |
+
+Fazit: Wir sind nicht "wesentlich" schneller als Chrome. Beim Start liegen wir im Median vorn, aber nicht in jeder Messreihe; bei der Prozesszahl klar; beim Speicher nur mit der Obergrenze für wache Tabs. Die Seiten selbst laufen auf derselben Engine (Chromium 156 gegen 158), dort gibt es keinen Unterschied zu erwarten. Nicht gemessen: Tab-Wechsel, Scrollen, Eingabe im Adressfeld.
+
+Was den Start gebracht hat: Die Blocker-Engine wird beim Listen-Download einmal gebaut (`npm run lists` erzeugt `lists/engine.bin`, 6 MB) und beim Start nur noch deserialisiert (22 ms statt mehreren Sekunden Parsen im Hauptprozess). Sie lädt jetzt vor dem ersten Tab. Damit entfällt auch die frühere Lücke, dass die ersten Anfragen des wiederhergestellten Tabs ungefiltert liefen. Baseline-Median war 3531 ms, jetzt 1797 ms.
+
+Wo die Zeit bleibt (Median, Millisekunden seit Prozessstart): Electron bis `main-eval` 240, `ready` 320, Fenster mit Blocker und Erweiterungen fertig 620, UI geladen 1190, Seite geladen 1290. Rund 700 ms davon sind das Starten der Renderer-Prozesse, das auch eine nackte Electron-App braucht. Die Zeitmarken stehen in `main.ts` (`T(...)`) und schreiben nur, wenn `GUS_TRACE` auf eine Datei zeigt.
+
+Getestet und verworfen: Minifizieren des Hauptbündels (höchstens 10 ms, im Rauschen) und `module.enableCompileCache()` (kein Gewinn, `main-eval` eher später).
+
+Beobachtung am Rande: Electron beendet sich sofort (Exit -1, ohne Meldung), wenn zwei oder mehr `http`-URLs auf der Kommandozeile stehen, auch eine nackte Electron-App. Links vom Betriebssystem kommen einzeln, deshalb ist das im Alltag selten.
+
 ## Offen / Ideen mit Messbedarf
 
-- **Startzeit:** `minify` für das Main-Bundle (617 KB auf 358 KB) und `module.enableCompileCache()` in einem kleinen Start-Skript. Nicht belastbar gemessen, weil der Rechner geteilt war. Mit ruhigem Rechner (mindestens 10 Läufe je Variante) nachholen.
-- **Blocker-Listen:** Der Blocker lädt nach dem Anzeigen des Fensters. Der zuerst wiederhergestellte Tab startet davor. Das ist eine Lücke beim Datenschutz und ein Ruckler im Hauptprozess. Prüfen, ob das Laden vor dem ersten `loadURL` schnell genug ist.
+- **Hintergrund-Renderer beschneiden:** Chrome verkleinert unter Windows das Working Set von Hintergrund-Tabs. Das macht Chromes Speicherwerte kleiner, als es der echte Verbrauch ist. Ob wir das auch können, ist offen.
 - **Vorschläge pro Tastendruck:** `History.search` bildet pro Eintrag `toLowerCase()`-Texte neu. Bei sehr großem Verlauf (50.000+) die Kleinschreibung einmal zwischenspeichern.
 - **Installer:** Sprachdateien außer `de` und `en-US` weglassen (49 MB, Dokument 07).
 - **Erweiterungen:** Jede Erweiterung bringt eigene Hintergrundprozesse. Standard bleibt: nur auf Klick installieren.

@@ -4,15 +4,23 @@
 # funktionierende Konfiguration aktiv und zeigt die Zeile an.
 
 [appearance]
-theme = "system"        # light | dark | system
-accent = "orange"       # orange | blue | green | violet | rose
+theme = "system"        # light | dark | system | schedule (dunkel zwischen dark_from und dark_until)
+dark_from = "20:00"     # Beginn des dunklen Themes bei theme = "schedule"
+dark_until = "07:00"    # Ende des dunklen Themes bei theme = "schedule"
+accent = "orange"       # orange | blue | green | violet | rose | eigene Farbe wie "#2F6FE4"
+accent_from_page = false  # true = Akzent folgt der Farbe der Webseite (theme-color), wenn sie eine angibt
+sidebar_tint = "off"    # off | soft | bold: Seitenleiste mit Verlauf aus der Akzentfarbe
+style = "solid"         # solid | glass (transparenter Liquid-Glass-Look, Windows 11 und macOS)
 icon = "accent"         # accent (folgt der Akzentfarbe) | white | black: Programm-Icon in Taskleiste und Fenster
-tab_radius = "round"     # pill | round | square
+tab_radius = "round"     # pill | round | square | Zahl 0 bis 24 (Pixel)
 layout = "left"         # left | right | compact | top (Tabs als Leiste unter der Adressleiste)
 density = "normal"      # compact | normal | roomy: Höhe von Leisten, Tabs und Feldern
 ui_scale = 100          # 70 bis 160: Größe der ganzen Oberfläche in Prozent
+sidebar_width = 216     # 150 bis 420: Breite der Seitenleiste in Pixeln (auch per Ziehen an ihrer Kante)
+shortcut_hints = true   # true = Tastenkürzel erscheinen beim längeren Daraufzeigen, false = nie
 theme_css = ""          # Name einer Datei in themes/, ohne .css (leer = keine)
 fast_mode = false       # true = Schnellmodus: keine Animationen, Schatten und Effekte der Oberfläche
+liquid = true           # true = flüssige Bewegung wie auf gustaff.dev (Tropfen, Kreis beim Hell/Dunkel-Wechsel). Im Schnellmodus immer aus
 
 [search]
 engine = "https://duckduckgo.com/?q=%s"   # %s wird durch die Eingabe ersetzt
@@ -43,6 +51,22 @@ send_gpc = true            # sendet das Signal „Global Privacy Control“ (Sec
 block_third_party_cookies = false   # Cookies nur an die Seite in der Adressleiste, nicht an eingebettete Fremdseiten. Kann Logins in Einbettungen (Zahlung, Kommentare) brechen
 clear_on_exit = false      # Cookies beim Beenden löschen (meldet dich überall ab)
 proxy = ""                 # leer = System-Proxy, sonst z. B. "socks5://127.0.0.1:9050" (http, https, socks4, socks5)
+vpn = false                # eingebautes Gratis-VPN (Tor): nur dieser Browser läuft durch den Tunnel, nicht der ganze Rechner. Langsamer als normal. Ersetzt proxy, solange es an ist
+vpn_country = ""           # leer = Tor wählt den Ausgang selbst (schneller), sonst Ländercode wie "de", "nl", "us" (Ausgang fest in diesem Land)
+
+[start]
+background = "none"        # none | dawn | ocean | forest | dusk | graphite | image (eigenes Bild, in den Einstellungen wählen)
+search = true              # Suchfeld auf der Startseite
+links = "bookmarks"        # bookmarks (die ersten Lesezeichen) | custom (eigene Schnellzugriffe, in den Einstellungen) | off
+clock = false              # große Uhr auf der Startseite
+
+[api]
+# Schnittstelle für Skripte und KI-Werkzeuge. Nur auf diesem Rechner (127.0.0.1), mit Zugangsschlüssel. Aus, bis du sie einschaltest.
+enabled = false
+port = 7788                # HTTP: /v1/… (REST) und /mcp (Model Context Protocol)
+allow_control = false      # true = auch klicken, tippen und JavaScript auf Seiten ausführen
+remote_debugging = false   # true = Chrome-DevTools-Port (für Playwright, Puppeteer, Selenium). Wirkt nach einem Neustart
+debug_port = 9222
 
 [web]
 spellcheck = ""           # Rechtschreibprüfung, z. B. "de,en-US". Leer = aus. Beim ersten Einschalten lädt der Browser die Wörterbücher herunter
@@ -50,6 +74,10 @@ spellcheck = ""           # Rechtschreibprüfung, z. B. "de,en-US". Leer = aus. 
 [downloads]
 dir = ""                  # Zielordner, leer = Downloads-Ordner des Systems
 ask = false               # true = bei jedem Download nach dem Speicherort fragen
+
+[update]
+check = true              # beim Start und danach täglich bei GitHub nachsehen, ob eine neuere Version erschienen ist. Gesendet wird nur die Anfrage selbst, keine Daten von dir. Installiert wird nichts von allein: die Meldung öffnet die Download-Seite
+repo = "Liveplay01/Gusearch"   # GitHub-Projekt, dessen neueste Version geprüft wird (Besitzer/Name)
 
 [window]
 launcher_key = ""          # globales Kürzel, öffnet die Adressleiste aus jeder App, z. B. "Ctrl+Alt+Space". Leer = aus

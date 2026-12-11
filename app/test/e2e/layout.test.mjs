@@ -63,7 +63,9 @@ test('the library is its own window with an icon per row; it closes with the lay
   assert.equal(await l.evaluate(() => [...document.querySelectorAll('#block-list .row')].every((r) => r.querySelector('.lib-ico svg use')?.getAttribute('href')?.startsWith('#i-'))), true, 'every row has an icon')
   assert.equal(await l.evaluate(() => [...document.querySelectorAll('#block-list .row .lib-ico use')].every((u) => document.querySelector(u.getAttribute('href')))), true, 'every icon exists in the sprite')
   assert.equal(await l.locator('#block-list .switch[data-id="ui-address"]').isDisabled(), true, 'address bar cannot be switched off')
-  assert.ok(await l.evaluate(() => [...document.querySelectorAll('#block-list .grp')].some((g) => g.textContent === 'Oberfläche')))
+  await l.fill('#block-q', 'Adress')
+  await until(() => l.evaluate(() => [...document.querySelectorAll('#block-list .grp')].some((g) => g.textContent.startsWith('Oberfläche'))), 'a search shows the group')
+  await l.fill('#block-q', '')
   assert.equal(await h.ui.evaluate(() => !!document.getElementById('layout-lib')), false, 'no panel inside the shell')
 })
 
