@@ -1,0 +1,49 @@
+// Layout parts ("Elemente"): the built-in controls of the shell that the user can move between bars or hide.
+// Pure data. UI and main both read it; the DOM element of a part is found by `el`.
+export const ZONES = ['topbar', 'bottombar', 'sidebar', 'start'] as const
+export type Zone = (typeof ZONES)[number]
+export const ZONE_LABELS: Record<Zone, string> = { topbar: 'Leiste oben', bottombar: 'Leiste unten', sidebar: 'Seitenleiste', start: 'Startseite' }
+
+export type PartDef = {
+  id: string
+  name: string
+  description: string
+  el: string // id of the element in index.html
+  icon: string // symbol in the sprite (i-<icon>), shown in the library
+  slot: Zone // default zone
+  order: number // default position; user blocks start at 1000
+  slots: readonly Zone[] // zones it may live in
+  inline: boolean // a small control: in the sidebar, runs of these share one row
+  locked?: boolean // cannot be hidden, only moved: find-in-page, permission prompts and the command bar anchor to it
+}
+
+const BARS = ['topbar', 'bottombar', 'sidebar'] as const
+const FLAT = ['topbar', 'bottombar'] as const // bars only; the sidebar toggle must not live in the thing it opens
+const SIDE = ['sidebar'] as const
+
+export const PARTS: readonly PartDef[] = [
+  { id: 'ui-sidebar-toggle', icon: 'panel', name: 'Seitenleiste-Knopf', description: 'Zeigt die Seitenleiste wieder, wenn sie ausgeblendet ist', el: 'btn-sidebar-open', slot: 'topbar', order: 0, slots: FLAT, inline: true },
+  { id: 'ui-back', icon: 'back', name: 'Zurück', description: 'Eine Seite zurück', el: 'btn-back', slot: 'topbar', order: 10, slots: BARS, inline: true },
+  { id: 'ui-forward', icon: 'fwd', name: 'Vor', description: 'Eine Seite vor', el: 'btn-fwd', slot: 'topbar', order: 20, slots: BARS, inline: true },
+  { id: 'ui-reload', icon: 'reload', name: 'Neu laden', description: 'Seite neu laden oder Laden abbrechen', el: 'btn-reload', slot: 'topbar', order: 30, slots: BARS, inline: true },
+  { id: 'ui-address', icon: 'search', name: 'Adressleiste', description: 'Adresse und Suche, Suche auf der Seite, Berechtigungen. Lässt sich verschieben, nicht ausblenden', el: 'site', slot: 'topbar', order: 40, slots: BARS, inline: false, locked: true },
+  { id: 'ui-extensions', icon: 'puzzle', name: 'Erweiterungen', description: 'Symbole der installierten Erweiterungen', el: 'actions', slot: 'topbar', order: 1500, slots: BARS, inline: true },
+  { id: 'ui-notes', icon: 'book', name: 'Notizen', description: 'Seitennotizen und Markierungen öffnen', el: 'btn-notes', slot: 'topbar', order: 1550, slots: BARS, inline: true },
+  { id: 'ui-bookmark', icon: 'star', name: 'Lesezeichen-Stern', description: 'Aktuelle Seite als Lesezeichen speichern', el: 'btn-star', slot: 'topbar', order: 1600, slots: BARS, inline: true },
+  { id: 'ui-spaces', icon: 'split', name: 'Spaces', description: 'Umschalter zwischen den Spaces', el: 'spaces', slot: 'sidebar', order: 0, slots: SIDE, inline: false },
+  { id: 'ui-pins', icon: 'pin', name: 'Angepinnte Seiten', description: 'Das Raster der Pins', el: 'pins', slot: 'sidebar', order: 10, slots: SIDE, inline: false },
+  { id: 'ui-tabs', icon: 'tabs', name: 'Tabs', description: 'Liste der offenen Tabs mit „Neuer Tab“', el: 'tabs', slot: 'sidebar', order: 20, slots: SIDE, inline: false },
+  { id: 'ui-status', icon: 'info', name: 'Status', description: 'Wie viele Tabs schlafen und wie viel blockiert wurde', el: 'stat', slot: 'sidebar', order: 5000, slots: SIDE, inline: true },
+  { id: 'ui-settings', icon: 'gear', name: 'Einstellungen-Knopf', description: 'Öffnet die Einstellungen (auch mit dem Tastenkürzel)', el: 'btn-settings', slot: 'sidebar', order: 5100, slots: BARS, inline: true },
+]
+
+const byId = new Map(PARTS.map((p) => [p.id, p]))
+export const partById = (id: string): PartDef | undefined => byId.get(id)
+export const isPart = (id: string): boolean => byId.has(id)
+
+/** May `id` (a part or a block) live in `zone`? Blocks may go anywhere. */
+export const allowedIn = (id: string, zone: string): boolean => {
+  if (!(ZONES as readonly string[]).includes(zone)) return false
+  const p = byId.get(id)
+  return p ? p.slots.includes(zone as Zone) : true
+}

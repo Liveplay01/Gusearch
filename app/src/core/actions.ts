@@ -21,8 +21,29 @@ export const ACTIONS = {
   next_space: 'Ctrl+Alt+ArrowRight',
   prev_space: 'Ctrl+Alt+ArrowLeft',
   print: 'Ctrl+P',
+  reload_hard: 'Ctrl+Shift+R',
+  library: 'Ctrl+H',
+  fullscreen: 'F11',
+  devtools: 'F12',
+  search_tabs: 'Ctrl+Shift+A',
+  notes: 'Ctrl+Shift+M',
+  open_file: 'Ctrl+O',
+  save_page: 'Ctrl+Shift+S', // plain Ctrl+S belongs to web apps (Docs, Figma)
+  view_source: 'Ctrl+U',
+  find_next: 'F3',
+  find_prev: 'Shift+F3',
+  home: 'Alt+Home',
+  up_level: 'Alt+ArrowUp',
+  downloads: 'Ctrl+J',
+  wipe: 'Ctrl+Shift+Delete',
 } as const
 export type ActionName = keyof typeof ACTIONS
+
+// Fixed extra shortcuts every browser has. The [keys] table does not list them; a binding of your own on the same key wins.
+export const ALIASES: [string, ActionName][] = [
+  ['F5', 'reload'], ['Ctrl+F5', 'reload_hard'], ['F6', 'focus_bar'],
+  ['Ctrl+PageDown', 'next_tab'], ['Ctrl+PageUp', 'prev_tab'], ['Ctrl+G', 'find_next'], ['Ctrl+Shift+G', 'find_prev'],
+]
 
 export const ACTION_LABELS: Record<ActionName, string> = {
   new_tab: 'Neuer Tab', close_tab: 'Tab schließen', focus_bar: 'Adressleiste', next_tab: 'Nächster Tab',
@@ -30,5 +51,10 @@ export const ACTION_LABELS: Record<ActionName, string> = {
   zoom_in: 'Vergrößern', zoom_out: 'Verkleinern', zoom_reset: 'Zoom zurücksetzen', bookmark: 'Lesezeichen setzen',
   settings: 'Einstellungen', toggle_sidebar: 'Seitenleiste ein/aus', reopen_tab: 'Geschlossenen Tab wiederherstellen',
   private_tab: 'Privater Tab', pin_tab: 'Tab anpinnen oder lösen', print: 'Seite drucken', next_space: 'Nächster Space', prev_space: 'Vorheriger Space',
+  reload_hard: 'Ohne Cache neu laden', library: 'Verlauf', fullscreen: 'Vollbild', devtools: 'Entwicklerwerkzeuge',
+  search_tabs: 'Tabs durchsuchen (Titel & Inhalt)', notes: 'Seitennotizen & Markierungen',
+  open_file: 'Datei öffnen …', save_page: 'Seite speichern (komplett)', view_source: 'Seitenquelltext anzeigen',
+  find_next: 'Nächster Treffer', find_prev: 'Vorheriger Treffer', home: 'Startseite', up_level: 'Eine Ebene höher in der Adresse',
+  downloads: 'Downloads', wipe: 'Browserdaten löschen …',
 }
 

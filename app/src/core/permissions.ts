@@ -7,7 +7,7 @@ export const ASKABLE: Record<string, string> = {
   midi: 'MIDI-Geräte',
   'display-capture': 'den Bildschirm aufnehmen',
 }
-export const AUTO_ALLOW = new Set(['fullscreen', 'clipboard-sanitized-write'])
+export const AUTO_ALLOW = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock']) // pointerLock: games and 3D viewers, the page must have had a click anyway
 
 export type Decision = 'allow' | 'deny'
 export type Remembered = Record<string, Record<string, Decision>> // origin -> permission -> decision

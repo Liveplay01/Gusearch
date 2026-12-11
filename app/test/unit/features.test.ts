@@ -7,7 +7,7 @@ import { decide, remember, forget, originOf } from '../../src/core/permissions.t
 test('palette: every shortcut action is a command; search matches all words', () => {
   assert.ok(ALL_COMMANDS.some((c) => c.id === 'new_tab' && c.action === 'new_tab'))
   assert.ok(findCommands('lesemodus').some((c) => c.id === 'reader'))
-  assert.deepEqual(findCommands('verlauf löschen').map((c) => c.id), ['clear_history'])
+  assert.deepEqual(findCommands('verlauf löschen').map((c) => c.id), ['clear_history', 'history_hour', 'history_today', 'history_site'])
   assert.equal(findCommands('zzzz').length, 0)
 })
 

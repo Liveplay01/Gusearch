@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { parseAccel, matches, label } from '../../src/core/keys.ts'
-import { nextActiveAfterClose, shouldSleep } from '../../src/core/tabs.ts'
+import { nextActiveAfterClose, overflowToSleep, shouldSleep } from '../../src/core/tabs.ts'
 import { History, Bookmarks } from '../../src/core/history.ts'
 import { suggest } from '../../src/core/suggest.ts'
 import type { TabInfo } from '../../src/shared/types.ts'
@@ -35,6 +35,22 @@ test('sleep rules', () => {
   assert.equal(shouldSleep({ ...t, audible: true }, 99e9, 20), false)
   assert.equal(shouldSleep({ ...t, active: true }, 99e9, 20), false)
   assert.equal(shouldSleep({ ...t, awake: false }, 99e9, 20), false)
+})
+
+test('awake cap sleeps the least recently used idle tabs and never the protected ones', () => {
+  const t = (id: number, lastActive: number, keep = false) => ({ id, lastActive, keep })
+  assert.deepEqual(overflowToSleep([t(1, 5), t(2, 1), t(3, 9)], 3), [])
+  assert.deepEqual(overflowToSleep([t(1, 5), t(2, 1), t(3, 9)], 0), [], '0 = no cap')
+  assert.deepEqual(overflowToSleep([t(1, 5), t(2, 1), t(3, 9)], 2), [2])
+  assert.deepEqual(overflowToSleep([t(1, 5), t(2, 1), t(3, 9, true)], 1), [2, 1])
+  assert.deepEqual(overflowToSleep([t(1, 5, true), t(2, 1, true), t(3, 9, true)], 1), [], 'protected tabs may exceed the cap')
+})
+
+test('history.get returns the stored visit without copying the list', () => {
+  const h = new History()
+  h.add('https://a.test/', 'A', 1)
+  assert.equal(h.get('https://a.test/')?.t, 'A')
+  assert.equal(h.get('https://b.test/'), undefined)
 })
 
 test('history counts visits, ignores internal urls, ranks by use and recency', () => {
@@ -87,16 +103,16 @@ import { loadConfig } from '../../src/core/config.ts'
 
 test('site rules: subdomains match, order decides zoom, css adds up', () => {
   const rules = [{ match: 'example.com', zoom_percent: 120, css: 'a{}' }, { match: '*.docs.example.com', zoom_percent: 90, css: 'b{}' }]
-  assert.deepEqual(rulesFor('https://example.com/x', rules), { zoom: 120, css: 'a{}' })
-  assert.deepEqual(rulesFor('https://www.docs.example.com/', rules), { zoom: 90, css: 'a{}\nb{}' })
-  assert.deepEqual(rulesFor('https://notexample.com/', rules), { zoom: undefined, css: '' })
-  assert.deepEqual(rulesFor('about:blank', rules), { zoom: undefined, css: '' })
+  assert.deepEqual(rulesFor('https://example.com/x', rules), { zoom: 120, css: 'a{}', dark: false })
+  assert.deepEqual(rulesFor('https://www.docs.example.com/', rules), { zoom: 90, css: 'a{}\nb{}', dark: false })
+  assert.deepEqual(rulesFor('https://notexample.com/', rules), { zoom: undefined, css: '', dark: false })
+  assert.deepEqual(rulesFor('about:blank', rules), { zoom: undefined, css: '', dark: false })
 })
 test('site rule validation', () => {
-  assert.ok(validateSite({ match: 'example.com', zoom_percent: 150 }).rule)
+  assert.ok(validateSite({ match: 'example.com', zoom_percent: 150, js: false, ua: 'mobile' }).rule)
   assert.match(validateSite({ match: 'nodomain' }).error!, /Domain/)
   assert.match(validateSite({ match: 'a.de', zoom_percent: 5 }).error!, /zoom/)
-  assert.match(validateSite({ match: 'a.de', js: 'x' }).error!, /Unbekannt/)
+  assert.match(validateSite({ match: 'a.de', bogus: 'x' }).error!, /Unbekannt/)
 })
 test('config: [[sites]] load, bad entries reported, theme_css name checked', () => {
   const r = loadConfig('[[sites]]\nmatch = "a.de"\nzoom_percent = 110\n[[sites]]\nmatch = "bad"\n[appearance]\ntheme_css = "../x"')

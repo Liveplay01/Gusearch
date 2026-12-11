@@ -2,7 +2,7 @@
 import { parse } from 'smol-toml'
 import { ALL_COMMANDS } from './commands.ts'
 
-export const SLOTS = ['sidebar', 'topbar', 'start'] as const
+export const SLOTS = ['sidebar', 'topbar', 'bottombar', 'start'] as const
 // link/command are buttons, text is a label, style is CSS only. clock, date, tabcount, blocked, greeting show live values; search is an inline search field.
 export const TYPES = ['link', 'command', 'text', 'style', 'clock', 'date', 'tabcount', 'blocked', 'greeting', 'search'] as const
 const NEEDS_LABEL = ['link', 'command', 'text']
@@ -62,7 +62,7 @@ export function parseBlock(id: string, text: string): BlockResult {
 export const TEMPLATE = (name: string): string => `# Ein Baustein. Speichern genügt, er erscheint sofort in Einstellungen > Bibliothek.
 name = "${name.replace(/["\\\n]/g, '')}"
 description = "Was der Baustein tut"
-slot = "sidebar"        # sidebar | topbar | start
+slot = "sidebar"        # sidebar | topbar | bottombar | start
 type = "link"           # link | command | text | style | clock | date | tabcount | blocked | greeting | search
 label = "Beispiel"
 icon = "go"             # optional: ${ICONS.join(' | ')}

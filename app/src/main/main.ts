@@ -1,27 +1,43 @@
 // Gusearch main process: window, UI view, config, shortcuts, IPC. Phase 1.
-import { app, clipboard, BaseWindow, Menu, dialog, WebContentsView, ipcMain, nativeTheme, session, shell } from 'electron'
+import { app, clipboard, ClipboardItem, BaseWindow, Menu, dialog, nativeImage, WebContentsView, globalShortcut, ipcMain, nativeTheme, session, shell } from 'electron'
 import { watch, readFileSync, readdirSync, existsSync, writeFileSync, mkdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { hasKey, loadConfig, patchToml, type Config, type Issue } from '../core/config.ts'
 import { ACTIONS, type ActionName } from '../core/actions.ts'
-import { matches, parseAccel, type Accel } from '../core/keys.ts'
+import { nearestPreset } from '../core/color.ts'
+import { matches, parseAccel, toElectronAccel, type Accel } from '../core/keys.ts'
+import { proxyConfig } from '../core/proxy.ts'
+import { DUSK_CSS, duskOn, toggleDusk } from '../core/dusk.ts'
+import { bookmarksToHtml, historyToJson } from '../core/exporter.ts'
+import { qrSvg } from '../core/qr.ts'
+import { addHighlight, emptyNotes, normalizePageKey, parseNotes, removeHighlight, setPageNote, type NotesStore } from '../core/notes.ts'
+import { createSnapshot, parseSnapshots, type Snapshot } from '../core/snapshots.ts'
 import { suggest } from '../core/suggest.ts'
+import { ALIASES } from '../core/actions.ts'
+import { urlsFromArgv } from '../core/launch.ts'
+import { classifyScheme, schemeName } from '../core/protocols.ts'
+import { archiveUrl, incrementUrl, parentUrl, rootUrl, wrapUrl } from '../core/urltools.ts'
+import { addRead, parseReadLater, removeRead, type ReadItem } from '../core/readlater.ts'
+import { ALL_COMMANDS } from '../core/commands.ts'
+import { askCredentials, setupHeaders, setupScreenShare } from './webguard.ts'
 import { Data } from './data.ts'
 import { TabManager } from './tabs.ts'
-import { setupDownloads } from './downloads.ts'
+import { setupDownloads, uniquePath, type Download } from './downloads.ts'
 import { Extensions } from './extensions.ts'
 import { Blocker } from './blocker.ts'
 import { SyncService } from './sync.ts'
 import { Favicons } from './favicons.ts'
-import { PICKER, READER, PIP } from './pagescripts.ts'
+import { PICKER, READER, PIP, READ_ALOUD, applyHighlightsScript, scrollHighlightScript } from './pagescripts.ts'
 import { findCommands } from '../core/commands.ts'
-import { parseBlock, parsePlacement, placeBlock, TEMPLATE, validId, type Block, type Placement } from '../core/blocks.ts'
+import { parseBlock, parsePlacement, placeBlock, SLOTS, TEMPLATE, validId, type Block, type Placement } from '../core/blocks.ts'
+import { PARTS, allowedIn, partById } from '../core/layout.ts'
 import { addHidden, cssFor, resetHidden, validSelector, type HiddenRules } from '../core/hide.ts'
 import { ASKABLE, decide, forget, originOf, remember, type Remembered } from '../core/permissions.ts'
 import { parseBookmarks, mergeBookmarks } from '../core/importer.ts'
-import { rulesFor } from '../core/sites.ts'
-import { addPin, addSpace, emptyWorkspace, neighbourSpace, parseWorkspace, removePin, removeSpace, renameSpace, type Workspace } from '../core/spaces.ts'
-import type { BlockInfo, ConfigState, FindState, InvokeChannel, PermissionPrompt, Screen, Toast } from '../shared/types.ts'
+import { hostMatches, rulesFor } from '../core/sites.ts'
+import { addPin, addSpace, emptyWorkspace, neighbourSpace, parseWorkspace, removePin, removeSpace, renameSpace, toggleSpaceIsolation, type Workspace } from '../core/spaces.ts'
+import type { BlockInfo, ConfigState, FindState, InvokeChannel, NotesPayload, PermissionPrompt, Screen, SiteInfoState, Toast } from '../shared/types.ts'
 
 // Only what the shell itself needs; the tokens live in ui/tokens.css. Duplicated here for the native caption buttons.
 const CHROME = { light: { bg: '#F6F6F7', fg: '#1D1D1F' }, dark: { bg: '#0F0D0B', fg: '#EDE8E0' } }
@@ -36,13 +52,24 @@ if (!process.env.GUS_TEST_PORT && !app.requestSingleInstanceLock()) app.quit()
 
 let win: BaseWindow
 let ui: WebContentsView
+let libWin: BaseWindow | undefined // the library: its own window while the layout is being arranged
+let libView: WebContentsView | undefined
 let tabs: TabManager
 let ext: Extensions
 let blocker: Blocker
 let sync: SyncService
 let favicons: Favicons
 let hidden: HiddenRules = {}
+let dusk: string[] = [] // hosts whose pages are forced dark
+let jsOffHosts: string[] = [] // hosts with JS disabled via site inspector
+let notes: NotesStore = emptyNotes()
+let snapshots: Snapshot[] = []
+const configuredSessions = new Set<Electron.Session>()
+let appliedProxy = ''
+let launcherKey = ''
 let perms: Remembered = {}
+let readLater: ReadItem[] = []
+let lastExternal = '' // test runs only: the last link that asked to open another app
 const pendingPerms = new Map<number, { cb: (ok: boolean) => void; wcId: number; origin: string; perm: string; priv: boolean }>()
 let permSeq = 0
 let ws: Workspace = emptyWorkspace()
@@ -67,7 +94,12 @@ function applyConfigText(text: string): void {
     config = r.config
     accels = (Object.keys(ACTIONS) as ActionName[]).flatMap((a) => { const p = parseAccel(config.keys[a]); return p ? [[a, p] as [ActionName, Accel]] : [] })
     nativeTheme.themeSource = config.appearance.theme
+    applyIcon()
     blocker?.setEnabled(config.privacy.blocker)
+    applyProxy()
+    applyLauncher()
+    applySpellcheck()
+    if (ui && !ui.webContents.isDestroyed()) ui.webContents.setZoomFactor(config.appearance.ui_scale / 100) // scales the whole shell; the UI reports the page rect back in real pixels
   }
   paintCaption()
   sendConfig()
@@ -75,16 +107,75 @@ function applyConfigText(text: string): void {
   sync?.schedule()
 }
 
+// Programme icon (taskbar, alt-tab): follows the accent colour unless config pins it to white or black.
+function iconVariant(): string { const i = config.appearance.icon; return i === 'accent' ? nearestPreset(config.appearance.accent) : i }
+function applyIcon(): void {
+  if (!win || win.isDestroyed()) return
+  const img = nativeImage.createFromPath(join(__dirname, 'icons', `gusearch-${iconVariant()}.png`))
+  if (!img.isEmpty()) win.setIcon(img)
+}
+
+// One proxy for all sessions (pages, extensions and the browser's own requests); empty = the system's setting.
+function applyProxy(): void {
+  const want = config.privacy.proxy
+  if (want === appliedProxy) return
+  appliedProxy = want
+  for (const s of configuredSessions) void s.setProxy(proxyConfig(want)).catch((e) => console.warn('proxy:', e))
+}
+
+// Spell checking is opt-in: the dictionaries are downloaded on first use, and that is a request nobody asked for otherwise.
+function spellLangs(): string[] { return config.web.spellcheck.split(',').map((x) => x.trim()).filter(Boolean) }
+function applySpellcheck(): void {
+  const langs = spellLangs()
+  for (const s of configuredSessions) {
+    try {
+      s.setSpellCheckerEnabled(langs.length > 0)
+      if (langs.length) s.setSpellCheckerLanguages(langs.filter((l) => s.availableSpellCheckerLanguages.includes(l)))
+    } catch (e) { console.warn('spellcheck:', e) }
+  }
+}
+
+// A key of your own raises the command bar from any app. Off unless set in [window] launcher_key.
+function applyLauncher(): void {
+  const want = config.window.launcher_key
+  if (want === launcherKey) return
+  const old = launcherKey && parseAccel(launcherKey)
+  if (old) globalShortcut.unregister(toElectronAccel(old))
+  launcherKey = ''
+  const a = want ? parseAccel(want) : null
+  if (!a) return
+  if (globalShortcut.register(toElectronAccel(a), showLauncher)) launcherKey = want
+  else console.warn('launcher_key: Kürzel ist belegt:', want)
+}
+function showLauncher(): void {
+  if (!win || !tabs) return
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
+  run('new_tab')
+}
+
 // ───── blocks: built-ins ship in defaults/blocks, the user's own live in <profile>/blocks ─────
 let blockList: (BlockInfo & { css: string })[] = []
 let placement: Placement = {}
 function loadBlocks(): void {
   let enabled: string[] = []
-  try { const j = JSON.parse(data.read('blocks.json') ?? '{}') as { enabled?: unknown }; if (Array.isArray(j.enabled)) enabled = j.enabled.filter((x): x is string => typeof x === 'string') } catch { /* corrupt file: nothing enabled */ }
+  let hidden: string[] = [] // built-in parts the user took away; everything else of the shell is shown by default
   let place: Placement = {}
-  try { place = parsePlacement((JSON.parse(data.read('blocks.json') ?? '{}') as { placement?: unknown }).placement) } catch { /* ignore */ }
+  try {
+    const j = JSON.parse(data.read('blocks.json') ?? '{}') as { enabled?: unknown; hidden?: unknown; placement?: unknown }
+    const ids = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
+    enabled = ids(j.enabled)
+    hidden = ids(j.hidden)
+    place = parsePlacement(j.placement)
+  } catch { /* corrupt file: nothing enabled, default layout */ }
   placement = place
   const out: typeof blockList = []
+  for (const p of PARTS) { // the shell's own controls come first, so no file can shadow them
+    const q = place[p.id]
+    const ok = !!q && p.slots.includes(q.slot)
+    out.push({ id: p.id, name: p.name, description: p.description, slot: ok ? q.slot : p.slot, order: ok ? q.order : p.order, type: 'part', label: p.name, category: 'Oberfläche', icon: '', url: '', command: '', css: '', builtin: true, enabled: !!p.locked || !hidden.includes(p.id) })
+  }
   for (const [dir, builtin] of [[join(__dirname, 'defaults', 'blocks'), true], [data.path('blocks'), false]] as const) {
     let files: string[] = []
     try { files = readdirSync(dir).filter((f) => f.endsWith('.toml')).sort() } catch { /* no folder yet */ }
@@ -103,8 +194,9 @@ function loadBlocks(): void {
   blockList = out
 }
 const visibleBlocks = () => blockList.filter((b) => b.enabled && !b.error && b.type !== 'style').sort((a, b) => a.order - b.order) as (typeof blockList[number] & { slot: Block['slot'] })[]
-const saveBlocks = (enabled: string[], place: Placement = placement) => data.write('blocks.json', JSON.stringify({ enabled, placement: place }))
-const saveEnabled = (ids: string[]) => saveBlocks(ids)
+const enabledBlocks = () => blockList.filter((b) => b.enabled && b.type !== 'part').map((b) => b.id)
+const hiddenParts = () => blockList.filter((b) => b.type === 'part' && !b.enabled).map((b) => b.id)
+const saveBlocks = (enabled: string[], hidden: string[], place: Placement = placement) => data.write('blocks.json', JSON.stringify({ enabled, hidden, placement: place }))
 
 const configState = (): ConfigState => ({ config, issues, text: configText, path: configPath(), dark: nativeTheme.shouldUseDarkColors, platform: process.platform, blocks: blockList.map(({ css: _css, ...b }) => b) })
 function sendConfig(): void {
@@ -115,8 +207,9 @@ function sendConfig(): void {
 function paintCaption(): void {
   const c = nativeTheme.shouldUseDarkColors ? CHROME.dark : CHROME.light
   win?.setBackgroundColor(c.bg)
-  if (process.platform !== 'darwin') win?.setTitleBarOverlay({ color: c.bg, symbolColor: c.fg, height: 48 }) // macOS keeps its own traffic lights
+  // No native caption overlay on Windows and Linux: the shell draws its own window buttons from the theme tokens. macOS keeps its traffic lights.
 }
+const windowState = () => ({ maximized: !!win && win.isMaximized(), fullscreen: !!win && win.isFullScreen() })
 
 function setConfigValue(section: string, key: string, value: unknown): { ok: boolean; error?: string } {
   if (!hasKey(section, key) || !/^[a-z_]+$/.test(section + key.replace(/_/g, '')) || !['string', 'number', 'boolean'].includes(typeof value)) return { ok: false, error: 'unbekannter Schlüssel' }
@@ -144,21 +237,75 @@ function applyShellCss(): void {
 }
 
 function applySiteRules(wc: Electron.WebContents): void {
-  const r = rulesFor(wc.getURL(), config.sites)
+  const url = wc.getURL()
+  const r = rulesFor(url, config.sites)
+  const defUa = app.userAgentFallback.replace(/\sElectron\/\S+/, '').replace(/\sgusearch\/\S+/i, '')
+  wc.setUserAgent(r.ua ?? defUa)
   if (r.zoom !== undefined) wc.setZoomFactor(r.zoom / 100)
   if (r.css) void wc.insertCSS(r.css).catch(() => {})
-  const host = hostOf(wc.getURL())
+  const host = hostOf(url)
+  if (r.dark || (host && duskOn(dusk, host))) void wc.insertCSS(DUSK_CSS).catch(() => {})
   const hide = host ? cssFor(hidden[host] ?? []) : ''
   if (hide) void wc.insertCSS(hide).catch(() => {})
+  const jsOff = r.js === false || (!!host && jsOffHosts.some((h) => hostMatches(host, h)))
+  try {
+    if (jsOff) {
+      if (!wc.debugger.isAttached()) wc.debugger.attach('1.3')
+      void wc.debugger.sendCommand('Emulation.setScriptExecutionDisabled', { value: true }).catch(() => {})
+    } else if (wc.debugger.isAttached()) {
+      void wc.debugger.sendCommand('Emulation.setScriptExecutionDisabled', { value: false }).catch(() => {})
+      wc.debugger.detach()
+    }
+  } catch { /* debugger may already be attached (e.g. DevTools) */ }
+  const pageKey = normalizePageKey(url)
+  const hl = pageKey ? notes.pages[pageKey]?.highlights.map((x) => x.text) ?? [] : []
+  if (hl.length) void wc.executeJavaScript(applyHighlightsScript(hl), true).catch(() => {})
 }
+
+function buildSiteInfo(): SiteInfoState | null {
+  const cur = tabs.current()
+  const url = cur?.url ?? ''
+  if (!url || url === 'about:blank') return null
+  const host = hostOf(url)
+  const r = rulesFor(url, config.sites)
+  const wc = tabs.currentWc()
+  return {
+    url,
+    host: host || url,
+    secure: url.startsWith('https:'),
+    local: host === 'localhost' || host === '127.0.0.1' || url.startsWith('file:'),
+    blocked: wc ? blocker.blocked(wc.id) : 0,
+    dusk: r.dark || (!!host && duskOn(dusk, host)),
+    blockerOff: !config.privacy.blocker,
+    jsOff: r.js === false || (!!host && jsOffHosts.some((h) => hostMatches(host, h))),
+  }
+}
+
+function buildNotesPayload(): NotesPayload {
+  const cur = tabs.current()
+  const url = cur?.url ?? ''
+  const key = normalizePageKey(url)
+  const page = key ? notes.pages[key] : undefined
+  return {
+    url: key || url,
+    title: cur?.customTitle || cur?.title || hostOf(url) || 'Notizen',
+    pageNote: page?.note ?? '',
+    scratchpad: notes.scratchpad,
+    highlights: page?.highlights ?? [],
+  }
+}
+const saveNotes = () => data.write('annotations.json', JSON.stringify(notes))
+const saveSnapshots = () => data.write('snapshots.json', JSON.stringify(snapshots))
 
 function hostOf(url: string): string {
   try { return new URL(url).hostname } catch { return '' }
 }
 
 // ───── messaging ─────
+const LIB_EVENTS = new Set(['config', 'drag']) // what the library window needs to hear
 function send(channel: string, payload?: unknown): void {
   if (ui && !ui.webContents.isDestroyed()) ui.webContents.send(channel, payload)
+  if (LIB_EVENTS.has(channel) && libView && !libView.webContents.isDestroyed()) libView.webContents.send(channel, payload)
 }
 const pushTabs = () => {
   send('tabs', { ...tabs.state(), spaces: ws.spaces, pins: ws.pins, space: tabs.current()?.spaceId ?? ws.spaces[0]!.id })
@@ -172,9 +319,39 @@ const pushBlockedSoon = () => { blockedTimer ??= setTimeout(() => { blockedTimer
 const revealable = new Map<string, string>()
 const toast = (t: Toast) => send('toast', t)
 
+// ───── library window: a real window of its own, so it can be moved beside the shell while arranging ─────
+function openLib(): void {
+  if (!libWin || libWin.isDestroyed()) {
+    const b = win.getBounds()
+    const w = 360
+    const h = Math.max(360, Math.min(640, b.height - 80))
+    libWin = new BaseWindow({
+      parent: win, width: w, height: h, x: Math.max(0, b.x + b.width - w - 24), y: b.y + 72, minWidth: 300, minHeight: 320,
+      frame: false, resizable: true, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, show: false,
+      backgroundColor: (nativeTheme.shouldUseDarkColors ? CHROME.dark : CHROME.light).bg, title: 'Bibliothek',
+    })
+    const view = new WebContentsView({ webPreferences: { session: ui.webContents.session, preload: join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false } })
+    libView = view
+    const lw = libWin
+    lw.contentView.addChildView(view)
+    const fit = () => { const [cw = 0, ch = 0] = lw.getContentSize(); view.setBounds({ x: 0, y: 0, width: cw, height: ch }) }
+    lw.on('resize', fit)
+    fit()
+    view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    view.webContents.on('will-navigate', (e) => e.preventDefault())
+    view.webContents.once('did-finish-load', () => { view.webContents.send('config', configState()) })
+    void view.webContents.loadFile(join(__dirname, 'ui', 'lib.html'))
+    lw.on('closed', () => { libWin = undefined; libView = undefined; if (screen === 'layout') setScreen('browse') })
+  }
+  libWin.show()
+}
+
 // ───── screens ─────
 function setScreen(s: Screen, prefill?: string): void {
   screen = s
+  if (s === 'layout') openLib()
+  else if (libWin && !libWin.isDestroyed() && libWin.isVisible()) libWin.hide()
+  if (s !== 'browse') tabs.closePeek()
   if (s === 'command') {
     win.contentView.addChildView(ui) // moving a view to the end puts it on top
     ui.webContents.focus()
@@ -218,9 +395,29 @@ function run(a: ActionName): void {
     case 'reopen_tab': tabs.reopen(); break
     case 'private_tab': tabs.create('about:blank', true, '', { priv: true }); setScreen('command', ''); break
     case 'print': tabs.currentWc()?.print(); break
+    case 'reload_hard': tabs.currentWc()?.reloadIgnoringCache(); break
+    case 'library': setScreen('settings'); send('library', 'history'); break
+    case 'fullscreen': win.setFullScreen(!win.isFullScreen()); break // the shell stays; html fullscreen (video) is separate
+    case 'devtools': { const wc = tabs.currentWc(); if (wc) { if (wc.isDevToolsOpened()) wc.closeDevTools(); else wc.openDevTools({ mode: 'detach' }) } break }
     case 'pin_tab': if (cur) togglePin(cur.id); break
     case 'next_space': tabs.setSpace(neighbourSpace(ws, cur?.spaceId ?? ws.spaces[0]!.id, 1)); break
     case 'prev_space': tabs.setSpace(neighbourSpace(ws, cur?.spaceId ?? ws.spaces[0]!.id, -1)); break
+    case 'search_tabs': setScreen('command', '? '); break
+    case 'notes': send('notes', buildNotesPayload()); break
+    case 'open_file': void openFileDialog(); break
+    case 'save_page': void savePageDialog(); break
+    case 'view_source': if (cur && /^https?:/i.test(cur.url)) tabs.create('view-source:' + cur.url, true, '', { afterTabId: cur.id }); break
+    case 'find_next':
+    case 'find_prev': {
+      const w = tabs.currentWc()
+      if (w && find.open && find.total) w.findInPage('', { forward: a === 'find_next', findNext: true })
+      else run('find')
+      break
+    }
+    case 'home': if (config.tabs.home) tabs.navigate(config.tabs.home); else setScreen('command', ''); break
+    case 'up_level': { const p = cur && parentUrl(cur.url); if (p) tabs.navigate(p); break }
+    case 'downloads': setScreen('settings'); send('library', 'download'); break
+    case 'wipe': setScreen('command', '> löschen'); break
   }
 }
 
@@ -237,6 +434,8 @@ function togglePin(tabId: number): void {
   saveWorkspace()
 }
 
+const aliasAccels: [ActionName, Accel][] = ALIASES.flatMap(([k, a]) => { const p = parseAccel(k); return p ? [[a, p] as [ActionName, Accel]] : [] })
+
 // Returns true when the key was a shortcut (the page must not see it).
 function onKey(input: Electron.Input): boolean {
   if (capturing) return false // the shortcut editor is listening: let the key through untouched
@@ -249,16 +448,168 @@ function onKey(input: Electron.Input): boolean {
   for (const [a, accel] of accels) {
     if (matches(accel, e)) { run(a); return true }
   }
+  for (const [a, accel] of aliasAccels) {
+    if (matches(accel, e)) { run(a); return true }
+  }
   return false
+}
+
+// The list of finished downloads (Verlauf > Downloads). Private tabs' downloads are listed too: the file is on disk either way.
+let downloads: Download[] = []
+function recordDownload(d: Download): void {
+  downloads = [d, ...downloads.filter((x) => x.path !== d.path)].slice(0, 200)
+  data.write('downloads.json', JSON.stringify(downloads))
+}
+
+const fileSafe = (s: string) => s.replace(/[^\w.-]/g, '_')
+const stamp = () => new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')
+// A file the user asked for (picture, PDF): the toast can reveal it in the folder.
+function savedToast(file: string): void {
+  const id = 'saved' + Date.now()
+  revealable.set(id, file)
+  toast({ id, text: basename(file), done: true, ok: true, saved: true })
+}
+async function exportTo(title: string, name: string, ext: string, produce: () => string): Promise<void> {
+  const r = await dialog.showSaveDialog(win as never, { title, defaultPath: join(app.getPath('downloads'), name), filters: [{ name: ext.toUpperCase(), extensions: [ext] }] })
+  if (r.canceled || !r.filePath) return
+  try { writeFileSync(r.filePath, produce()); toast({ id: 'exp' + Date.now(), text: `Gespeichert: ${basename(r.filePath)}`, done: true, ok: false }) }
+  catch (e) { toast({ id: 'exp' + Date.now(), text: `Export fehlgeschlagen: ${e instanceof Error ? e.message : 'Datei nicht schreibbar'}`, done: true, ok: false }) }
+}
+
+const saveReadLater = () => data.write('readlater.json', JSON.stringify(readLater))
+function addToReadLater(url: string, title: string): void {
+  if (!/^https?:/i.test(url)) return
+  readLater = addRead(readLater, url, title, Date.now())
+  saveReadLater()
+  toast({ id: 'rl' + Date.now(), text: 'Auf der Leseliste. Anzeigen: „+“ in der Adressleiste', done: true, ok: false })
+}
+function forgetHistory(n: number, what: string): void {
+  data.saveHistory()
+  toast({ id: 'fh' + Date.now(), text: n ? `${n} Einträge ${what} gelöscht` : `Nichts ${what} gefunden`, done: true, ok: false })
+}
+
+// Memory per tab in MB, for the "%" list. Tabs of one site can share a process: then they show the same number.
+function memoryMap(): Record<number, number> {
+  const byPid = new Map(app.getAppMetrics().map((m) => [m.pid, m.memory.workingSetSize]))
+  const out: Record<number, number> = {}
+  for (const t of tabs.list()) {
+    const w = tabs.wcOf(t.id)
+    if (!w || w.isDestroyed()) continue
+    const kb = byPid.get(w.getOSProcessId())
+    if (kb) out[t.id] = Math.round(kb / 1024)
+  }
+  return out
+}
+
+// A link wants another program (zoommtg:, steam:, slack: …). Never silently: the user says yes first.
+let askingExternal = false
+function askExternal(url: string): void {
+  if (process.env.GUS_TEST_PORT) { lastExternal = url; return }
+  if (askingExternal) return
+  askingExternal = true
+  const shown = url.length > 300 ? url.slice(0, 300) + '…' : url
+  void dialog.showMessageBox(win as never, { type: 'question', buttons: ['Öffnen', 'Abbrechen'], defaultId: 1, cancelId: 1, noLink: true, title: 'Andere App öffnen?', message: `Diese Seite möchte „${schemeName(url)}“ öffnen.`, detail: shown })
+    .then((r) => { if (r.response === 0 && classifyScheme(url) === 'ask') void shell.openExternal(url) })
+    .finally(() => { askingExternal = false })
+}
+
+async function openFileDialog(): Promise<void> {
+  const r = await dialog.showOpenDialog(win as never, { title: 'Datei öffnen', properties: ['openFile'], filters: [{ name: 'Webseiten, PDF, Bilder', extensions: ['html', 'htm', 'xhtml', 'pdf', 'svg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'avif'] }, { name: 'Alle Dateien', extensions: ['*'] }] })
+  const f = r.filePaths[0]
+  if (!r.canceled && f) tabs.create(pathToFileURL(f).href, true)
+}
+async function savePageDialog(): Promise<void> {
+  const wc = tabs.currentWc()
+  const t = tabs.current()
+  if (!wc || !t || !/^https?:/i.test(t.url)) return
+  const r = await dialog.showSaveDialog(win as never, { title: 'Seite speichern', defaultPath: join(app.getPath('downloads'), `${fileSafe(t.title || 'seite').slice(0, 80)}.html`), filters: [{ name: 'Webseite, komplett', extensions: ['html'] }] })
+  if (r.canceled || !r.filePath) return
+  try { await wc.savePage(r.filePath, 'HTMLComplete'); savedToast(r.filePath) }
+  catch (e) { toast({ id: 'sp' + Date.now(), text: `Speichern fehlgeschlagen: ${e instanceof Error ? e.message : 'Datei nicht schreibbar'}`, done: true, ok: false }) }
 }
 
 // ───── commands from the palette ─────
 async function runCommand(id: string): Promise<void> {
   const wc = tabs.currentWc()
   const host = hostOf(wc?.getURL() ?? '')
-  if (findCommands('').some((c) => c.id === id && c.action)) { setScreen('browse'); run(id as ActionName); return }
+  if (ALL_COMMANDS.some((c) => c.id === id && c.action)) { setScreen('browse'); run(id as ActionName); return }
   setScreen('browse')
+  if (id.startsWith('read:')) { // a row of the reading list: open it and take it off
+    const u = id.slice(5)
+    readLater = removeRead(readLater, u)
+    saveReadLater()
+    tabs.create(u, true)
+    return
+  }
+  if (id.startsWith('sleep:')) { // a row of the memory list
+    const n = Number(id.slice(6))
+    toast({ id: 'slp' + Date.now(), text: tabs.sleep(n) ? 'Tab schläft jetzt' : 'Der Tab vorne bleibt wach', done: true, ok: false })
+    return
+  }
+  if (id.startsWith('memory:')) return
   switch (id) {
+    case 'default_browser': {
+      if (app.isPackaged) { app.setAsDefaultProtocolClient('http'); app.setAsDefaultProtocolClient('https') }
+      if (process.platform === 'win32') void shell.openExternal('ms-settings:defaultapps')
+      toast({ id: 'defb' + Date.now(), text: app.isPackaged ? 'Wähle in den Windows-Einstellungen Gusearch als Standardbrowser' : 'Nur die installierte Version kann Standardbrowser werden', done: true, ok: false })
+      return
+    }
+    case 'always_on_top': {
+      win.setAlwaysOnTop(!win.isAlwaysOnTop())
+      toast({ id: 'aot' + Date.now(), text: win.isAlwaysOnTop() ? 'Fenster bleibt im Vordergrund' : 'Fenster normal', done: true, ok: false })
+      return
+    }
+    case 'site_root': { const u = rootUrl(tabs.current()?.url ?? ''); if (u) tabs.navigate(u); return }
+    case 'page_next':
+    case 'page_prev': {
+      const u = incrementUrl(tabs.current()?.url ?? '', id === 'page_next' ? 1 : -1)
+      if (u) tabs.navigate(u)
+      else toast({ id: 'pg' + Date.now(), text: 'Keine Zahl in dieser Adresse', done: true, ok: false })
+      return
+    }
+    case 'copy_tab_urls': {
+      const sp = tabs.current()?.spaceId
+      const urls = tabs.list().filter((t) => t.spaceId === sp && !t.priv && /^https?:/i.test(t.url)).map((t) => t.url)
+      clipboard.writeText(urls.join('\n'))
+      toast({ id: 'ctu' + Date.now(), text: `${urls.length} Adressen kopiert`, done: true, ok: false })
+      return
+    }
+    case 'open_clipboard_urls': {
+      const urls = [...new Set((await clipboard.readText()).match(/https?:\/\/[^\s<>"')\]]+/gi) ?? [])].slice(0, 20)
+      urls.forEach((u, i) => tabs.create(u, i === urls.length - 1))
+      toast({ id: 'ocu' + Date.now(), text: urls.length ? `${urls.length} Links geöffnet` : 'Keine Links in der Zwischenablage', done: true, ok: false })
+      return
+    }
+    case 'read_aloud': {
+      const r = await wc?.executeJavaScript(READ_ALOUD, true).catch(() => 'unsupported')
+      if (r === 'empty' || r === 'unsupported') toast({ id: 'ra' + Date.now(), text: r === 'empty' ? 'Nichts zum Vorlesen gefunden' : 'Vorlesen geht auf dieser Seite nicht', done: true, ok: false })
+      return
+    }
+    case 'translate': {
+      const t = tabs.current()
+      if (t && /^https?:/i.test(t.url)) tabs.create(wrapUrl(config.search.translate, t.url), true, '', { afterTabId: t.id })
+      return
+    }
+    case 'archive': { const t = tabs.current(); const u = t && archiveUrl(t.url); if (u) tabs.create(u, true, '', { afterTabId: t!.id }); return }
+    case 'read_later': { const t = tabs.current(); if (t) addToReadLater(t.url, t.title); return }
+    case 'read_list': setScreen('command', '+ '); return
+    case 'memory': setScreen('command', '% '); return
+    case 'history_hour': forgetHistory(data.history.removeSince(Date.now() - 3_600_000), 'der letzten Stunde'); return
+    case 'history_today': forgetHistory(data.history.removeSince(new Date().setHours(0, 0, 0, 0)), 'von heute'); return
+    case 'history_site': if (host) forgetHistory(data.history.removeHost(host), `von ${host}`); return
+    case 'bookmark_all': {
+      const sp = tabs.current()?.spaceId
+      let n = 0
+      for (const t of tabs.list()) {
+        if (t.spaceId !== sp || t.priv || !/^https?:/i.test(t.url) || data.bookmarks.has(t.url)) continue
+        data.bookmarks.toggle(t.url, t.title, Date.now())
+        n++
+      }
+      if (n) { data.saveBookmarks(); pushTabs(); sync?.kick() }
+      toast({ id: 'bma' + Date.now(), text: n ? `${n} Lesezeichen gesetzt` : 'Alle Tabs sind schon Lesezeichen', done: true, ok: false })
+      return
+    }
+    case 'mute_all': for (const t of tabs.list()) if (!t.muted) tabs.toggleMute(t.id); return
     case 'import_bookmarks': {
       const r = await dialog.showOpenDialog(win as never, { title: 'Lesezeichen importieren', properties: ['openFile'], filters: [{ name: 'Lesezeichen (Chrome, Edge, Brave: Bookmarks; Firefox, Zen: HTML)', extensions: ['json', 'html', 'htm', '*'] }] })
       if (r.canceled || !r.filePaths[0]) return
@@ -281,10 +632,127 @@ async function runCommand(id: string): Promise<void> {
       if (u && /^https?:/i.test(u)) { clipboard.writeText(u); send('toast', { id: 'copy' + Date.now(), text: 'Adresse kopiert', done: true, ok: false }) }
       return
     }
+    case 'copy_markdown': {
+      const t = tabs.current()
+      if (t && /^https?:/i.test(t.url)) {
+        const title = (t.customTitle || t.title || t.url).replace(/[[\]]/g, '')
+        clipboard.writeText(`[${title}](${t.url})`)
+        toast({ id: 'md' + Date.now(), text: 'Markdown-Link kopiert', done: true, ok: false })
+      }
+      return
+    }
+    case 'qr_code': {
+      const t = tabs.current()
+      if (!t || !/^https?:/i.test(t.url)) { toast({ id: 'qr' + Date.now(), text: 'Keine Webadresse geöffnet', done: true, ok: false }); return }
+      const svg = qrSvg(t.url)
+      if (!svg) { toast({ id: 'qr' + Date.now(), text: 'Adresse zu lang für QR-Code', done: true, ok: false }); return }
+      send('qr', { url: t.url, title: t.customTitle || t.title || hostOf(t.url), svg })
+      return
+    }
+    case 'screenshot_full': {
+      if (!wc || !host) return
+      let attachedHere = false
+      try {
+        if (!wc.debugger.isAttached()) { wc.debugger.attach('1.3'); attachedHere = true }
+        const res = await wc.debugger.sendCommand('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true }) as { data: string }
+        const buf = Buffer.from(res.data, 'base64')
+        const file = uniquePath(app.getPath('downloads'), `Gusearch ${fileSafe(host)} voll ${stamp()}.png`)
+        writeFileSync(file, buf)
+        savedToast(file)
+      } catch {
+        toast({ id: 'sf' + Date.now(), text: 'Vollbild-Aufnahme fehlgeschlagen', done: true, ok: false })
+      } finally {
+        if (attachedHere && wc.debugger.isAttached()) wc.debugger.detach()
+      }
+      return
+    }
+    case 'rename_tab': {
+      const t = tabs.current()
+      if (t) send('rename', { id: t.id, title: t.customTitle || t.title || '' })
+      return
+    }
+    case 'close_duplicates': {
+      const sp = tabs.current()?.spaceId ?? ws.spaces[0]!.id
+      const n = tabs.closeDuplicates(sp)
+      toast({ id: 'dup' + Date.now(), text: n ? `${n} doppelte Tabs geschlossen` : 'Keine doppelten Tabs gefunden', done: true, ok: false })
+      return
+    }
+    case 'sleep_others': {
+      const n = tabs.sleepOthers(tabs.active ?? -1)
+      toast({ id: 'slp' + Date.now(), text: n ? `${n} Tabs schlafen gelegt` : 'Keine weiteren Tabs wach', done: true, ok: false })
+      return
+    }
+    case 'swap_split': {
+      if (!tabs.swapSplit()) toast({ id: 'swp' + Date.now(), text: 'Keine geteilte Ansicht aktiv', done: true, ok: false })
+      return
+    }
+    case 'notes': send('notes', buildNotesPayload()); return
+    case 'site_info': {
+      const info = buildSiteInfo()
+      if (info) send('site-info', info)
+      return
+    }
+    case 'save_snapshot': {
+      const spId = tabs.current()?.spaceId ?? ws.spaces[0]!.id
+      const spName = ws.spaces.find((s) => s.id === spId)?.name ?? 'Alltag'
+      const list = tabs.list().filter((t) => t.spaceId === spId && !t.priv && /^https?:/i.test(t.url))
+      const snap = createSnapshot(`${spName} · ${new Date().toLocaleDateString('de-DE')}`, list.map((t) => ({ url: t.url, title: t.customTitle || t.title })), Date.now())
+      if (!snap) { toast({ id: 'snp' + Date.now(), text: 'Keine offenen Webseiten zum Speichern', done: true, ok: false }); return }
+      snapshots = [snap, ...snapshots].slice(0, 100)
+      saveSnapshots()
+      toast({ id: 'snp' + Date.now(), text: `Sitzung gespeichert (${snap.tabs.length} Tabs)`, done: true, ok: false })
+      return
+    }
+    case 'toggle_fast': setConfigValue('appearance', 'fast_mode', !config.appearance.fast_mode); return
     case 'edit_layout': setScreen('layout'); return
     case 'open_config': void shell.openPath(configPath()); return
     case 'open_profile': void shell.openPath(data.dir); return
     case 'clear_history': data.history.clear(); data.saveHistory(); return
+    case 'clear_data': { // cookies and cache only: a wider wipe would also take the extensions' own storage
+      const s = session.fromPartition('persist:main')
+      await s.clearStorageData({ storages: ['cookies'] })
+      await s.clearCache()
+      send('toast', { id: 'clr' + Date.now(), text: 'Cookies und Cache gelöscht', done: true, ok: false })
+      return
+    }
+    case 'clear_site': { // this site's cookies and storage only, then a reload that skips the cache
+      const u = wc?.getURL() ?? ''
+      if (!wc || !/^https?:/i.test(u)) return
+      await wc.session.clearStorageData({ origin: new URL(u).origin })
+      wc.reloadIgnoringCache()
+      toast({ id: 'site' + Date.now(), text: `Daten von ${host} gelöscht`, done: true, ok: false })
+      return
+    }
+    case 'dusk': {
+      if (!wc || !host) return
+      const r = toggleDusk(dusk, host)
+      dusk = r.hosts
+      data.write('dusk.json', JSON.stringify(dusk))
+      if (r.on) void wc.insertCSS(DUSK_CSS).catch(() => {})
+      else wc.reload() // inserted CSS cannot be taken back without the key; a reload starts clean
+      return
+    }
+    case 'screenshot': {
+      if (!wc || !host) return
+      const img = await wc.capturePage()
+      const file = uniquePath(app.getPath('downloads'), `Gusearch ${fileSafe(host)} ${stamp()}.png`)
+      writeFileSync(file, img.toPNG())
+      void clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(img.toPNG())], { type: 'image/png' }) })]).catch(() => {}) // the file is saved either way
+      savedToast(file)
+      return
+    }
+    case 'save_pdf': {
+      if (!wc || !host) return
+      const file = uniquePath(app.getPath('downloads'), `Gusearch ${fileSafe(host)} ${stamp()}.pdf`)
+      writeFileSync(file, await wc.printToPDF({ printBackground: true }))
+      savedToast(file)
+      return
+    }
+    case 'export_bookmarks': await exportTo('Lesezeichen exportieren', 'lesezeichen.html', 'html', () => bookmarksToHtml(data.bookmarks.all())); return
+    case 'export_history': await exportTo('Verlauf exportieren', 'verlauf.json', 'json', () => historyToJson(data.history.all())); return
+    case 'duplicate_tab': if (tabs.active !== null) tabs.duplicate(tabs.active); return
+    case 'close_others': if (tabs.active !== null) tabs.closeOthers(tabs.active); return
+    case 'mute_tab': if (tabs.active !== null) tabs.toggleMute(tabs.active); return
     case 'reader': void wc?.executeJavaScript(READER, true).catch(() => {}); return
     case 'split': if (!tabs.toggleSplit()) send('toast', { id: 'spl' + Date.now(), text: 'Für die geteilte Ansicht braucht es einen zweiten Tab im selben Space', done: true, ok: false }); return
     case 'pip': void wc?.executeJavaScript(PIP, true).catch(() => {}); return
@@ -337,10 +805,11 @@ function saveSessionSoon(): void {
 const str = (v: unknown, max = 4096): string => { if (typeof v !== 'string' || v.length > max) throw new Error('bad argument'); return v }
 const num = (v: unknown): number => { if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error('bad argument'); return v }
 
+const LIB_CALLS = new Set<string>(['config:state', 'block:toggle', 'block:new', 'block:open', 'drag:set', 'lib:close'])
 function registerIpc(): void {
   const on = (ch: InvokeChannel, fn: (...a: unknown[]) => unknown) =>
     ipcMain.handle(ch, (e, ...a) => {
-      if (e.sender !== ui.webContents) throw new Error('forbidden') // only our own UI view may call in
+      if (e.sender !== ui.webContents && !(e.sender === libView?.webContents && LIB_CALLS.has(ch))) throw new Error('forbidden') // only our own UI view may call in, the library window only for what it needs
       return fn(...a)
     })
   on('tab:new', () => { tabs.create('about:blank', true); setScreen('command', '') })
@@ -349,6 +818,17 @@ function registerIpc(): void {
   on('space:add', (name) => { const r = addSpace(ws, str(name, 100)); if (r) { ws = r.w; saveWorkspace(); tabs.setSpace(r.id) } })
   on('space:rename', (id, name) => { ws = renameSpace(ws, str(id, 20), str(name, 100)); saveWorkspace() })
   on('space:remove', (id) => { const r = removeSpace(ws, str(id, 20)); if (r) { ws = r.w; tabs.moveSpace(id as string, r.moveTo); saveWorkspace() } })
+  on('space:isolate', (id) => { const sid = str(id, 20); ws = toggleSpaceIsolation(ws, sid); saveWorkspace(); tabs.recreateSpaceViews(sid) })
+  on('tab:rename', (id, name) => tabs.renameTab(num(id), str(name, 100)))
+  on('tab:split-with', (id) => { if (!tabs.splitWith(num(id))) toast({ id: 'spl' + Date.now(), text: 'Teilen nur mit einem anderen Tab im selben Space möglich', done: true, ok: false }) })
+  on('split:ratio', (r) => tabs.setSplitRatio(num(r)))
+  on('peek:keep', () => tabs.keepPeek())
+  on('peek:close', () => tabs.closePeek())
+  on('clipboard:copy', (text) => { clipboard.writeText(str(text, 20_000)); toast({ id: 'cp' + Date.now(), text: 'Kopiert', done: true, ok: false }) })
+  on('ui:top', (top) => {
+    if (top === true) { win.contentView.addChildView(ui); ui.webContents.focus() }
+    else { tabs.syncVisibility(); if (screen === 'browse') tabs.focusPage() }
+  })
   on('pin:toggle', (id) => togglePin(num(id)))
   on('pin:open', (id) => {
     const pin = ws.pins.find((p) => p.id === id)
@@ -362,6 +842,10 @@ function registerIpc(): void {
   on('tab:activate', (id) => { tabs.activate(num(id)); if (screen !== 'browse') setScreen('browse') })
   on('tab:close', (id) => tabs.close(num(id)))
   on('tab:reopen', () => tabs.reopen())
+  on('tab:mute', (id) => tabs.toggleMute(num(id)))
+  on('win:min', () => win.minimize())
+  on('win:max', () => { if (win.isMaximized()) win.unmaximize(); else win.maximize() })
+  on('win:close', () => win.close())
   on('nav:go', (input, newTab) => {
     const text = str(input)
     if (newTab === true) tabs.create(text, true)
@@ -377,7 +861,7 @@ function registerIpc(): void {
     const o = r as Record<string, unknown>
     tabs.setRect({ x: Math.round(num(o.x)), y: Math.round(num(o.y)), width: Math.max(0, Math.round(num(o.width))), height: Math.max(0, Math.round(num(o.height))) })
   })
-  on('suggest', (q) => suggest(str(q, 512), { tabs: tabs.list(), history: data.history, bookmarks: data.bookmarks, engine: config.search.engine, httpsUpgrade: config.privacy.https_upgrade, now: Date.now() }))
+  on('suggest', (q) => suggest(str(q, 512), { tabs: tabs.list(), history: data.history, bookmarks: data.bookmarks, engine: config.search.engine, httpsUpgrade: config.privacy.https_upgrade, keywords: config.keywords, tabText: tabs.contentMap(), readLater, memory: String(q).trim().startsWith('%') ? memoryMap() : undefined, now: Date.now() }))
   on('find:start', (text) => { find = { open: true, active: 0, total: 0 }; tabs.find(str(text, 512)) })
   on('find:next', (fwd) => { const t = tabs.currentWc(); if (t && find.total) t.findInPage('', { forward: fwd !== false, findNext: true }) })
   on('find:stop', () => { find = { open: false, active: 0, total: 0 }; tabs.stopFind(); tabs.focusPage(); send('find', find) })
@@ -397,16 +881,26 @@ function registerIpc(): void {
       ui.webContents.sendInputEvent({ type: 'keyDown', keyCode, modifiers })
       ui.webContents.sendInputEvent({ type: 'keyUp', keyCode, modifiers })
     })
+    on('test:lib', () => !!libWin && !libWin.isDestroyed() && libWin.isVisible())
   }
   on('menu:tab', (id) => {
     const t = tabs.list().find((x) => x.id === num(id))
     if (!t) return
     Menu.buildFromTemplate([
       ...(t.priv ? [] : [{ label: t.pinId ? 'Pin lösen' : 'Anpinnen', click: () => togglePin(t.id) }]),
+      { label: 'Tab umbenennen', click: () => send('rename', { id: t.id, title: t.customTitle || t.title || '' }) },
+      { label: 'In geteilter Ansicht öffnen', enabled: tabs.active !== null && tabs.active !== t.id && tabs.list().some((x) => x.id === tabs.active && x.spaceId === t.spaceId && x.priv === t.priv), click: () => tabs.splitWith(t.id) },
       { label: 'In Space verschieben', enabled: !t.priv && ws.spaces.length > 1, submenu: ws.spaces.filter((s) => s.id !== t.spaceId).map((s) => ({ label: s.name, click: () => tabs.moveTab(t.id, s.id) })) },
       { label: 'Nie schlafen legen', type: 'checkbox', checked: !!t.keepAwake, click: () => tabs.setKeepAwake(t.id, !t.keepAwake) },
       { label: 'Schlafen legen', enabled: !t.sleeping && tabs.active !== t.id, click: () => tabs.sleep(t.id) },
+      { label: t.muted ? 'Ton einschalten' : 'Stumm schalten', click: () => tabs.toggleMute(t.id) },
       { type: 'separator' },
+      { label: 'Tab duplizieren', enabled: /^https?:/i.test(t.url), click: () => tabs.duplicate(t.id) },
+      { label: 'Adresse kopieren', enabled: /^https?:/i.test(t.url), click: () => clipboard.writeText(t.url) },
+      { label: 'Als Markdown-Link kopieren', enabled: /^https?:/i.test(t.url), click: () => clipboard.writeText(`[${(t.customTitle || t.title || t.url).replace(/[[\]]/g, '')}](${t.url})`) },
+      { type: 'separator' },
+      { label: 'Tabs darunter schließen', enabled: tabs.list().filter((x) => x.spaceId === t.spaceId && !x.pinId).pop()?.id !== t.id, click: () => tabs.closeBelow(t.id) },
+      { label: 'Andere Tabs schließen', enabled: tabs.list().filter((x) => x.spaceId === t.spaceId).length > 1, click: () => tabs.closeOthers(t.id) },
       { label: 'Tab schließen', click: () => tabs.close(t.id) },
     ]).popup()
   })
@@ -419,15 +913,19 @@ function registerIpc(): void {
     const q = str(query, 200).toLowerCase()
     const rows = kind === 'bookmark'
       ? data.bookmarks.all().map((b) => ({ url: b.u, title: b.t, ts: b.ts }))
-      : data.history.recent(500).map((v) => ({ url: v.u, title: v.t, ts: v.ts }))
+      : kind === 'download'
+        ? downloads.map((d) => ({ url: d.path, title: d.name, ts: d.ts }))
+        : data.history.recent(500).map((v) => ({ url: v.u, title: v.t, ts: v.ts }))
     return rows.filter((r) => `${r.title} ${r.url}`.toLowerCase().includes(q)).slice(0, 100)
   })
   on('lib:remove', (kind, url) => {
     const u = str(url, 4096)
+    if (kind === 'download') { downloads = downloads.filter((d) => d.path !== u); data.write('downloads.json', JSON.stringify(downloads)); return } // the file itself stays on disk
     if (kind === 'bookmark') { data.bookmarks.remove(u); data.saveBookmarks(); sync?.kick() } else { data.history.remove(u); data.saveHistory() }
     pushTabs()
   })
-  on('cmd:run', (id) => runCommand(str(id, 40)))
+  on('download:reveal', (path) => { const p = str(path, 4096); if (downloads.some((d) => d.path === p)) shell.showItemInFolder(p) }) // only files this browser listed
+  on('cmd:run', (id) => runCommand(str(id, 2100)))
   on('favicon:get', (host) => favicons.get(str(host, 253)))
   on('permission:answer', (id, allow) => answerPermission(num(id), allow === true))
   on('perm:list', () => Object.entries(perms).flatMap(([origin, m]) => Object.entries(m).map(([perm, decision]) => ({ origin, perm, label: ASKABLE[perm] ?? perm, decision }))))
@@ -450,27 +948,45 @@ function registerIpc(): void {
   })
   on('block:toggle', (id, on) => {
     const k = str(id, 40)
-    if (!blockList.some((b) => b.id === k && !b.error)) return
-    const set = new Set(blockList.filter((b) => b.enabled).map((b) => b.id))
-    if (on === true) set.add(k); else set.delete(k)
-    saveEnabled([...set])
+    const b = blockList.find((x) => x.id === k && !x.error)
+    if (!b) return
+    const want = on === true
+    if (!want && partById(k)?.locked) return // the address bar can move, not vanish
+    if (b.type === 'part') { const h = new Set(hiddenParts()); if (want) h.delete(k); else h.add(k); saveBlocks(enabledBlocks(), [...h]) }
+    else { const s = new Set(enabledBlocks()); if (want) s.add(k); else s.delete(k); saveBlocks([...s], hiddenParts()) }
     loadBlocks(); sendConfig(); applyShellCss()
   })
+  // Dropping an item into a bar places it there; an item that was hidden or switched off comes back with the drop.
   on('block:place', (id, slot, index) => {
     const k = str(id, 40)
-    const s = str(slot, 20) as Block['slot']
-    if (!visibleBlocks().some((b) => b.id === k) || !['sidebar', 'topbar', 'start'].includes(s)) return
-    saveBlocks(blockList.filter((b) => b.enabled).map((b) => b.id), { ...placement, ...placeBlock(visibleBlocks(), k, s, num(index)) })
-    loadBlocks(); sendConfig()
+    const s = str(slot, 20)
+    const b = blockList.find((x) => x.id === k && !x.error && x.type !== 'style')
+    if (!b || !(SLOTS as readonly string[]).includes(s) || !allowedIn(k, s)) return
+    const shown = visibleBlocks().map((x) => ({ id: x.id, slot: x.slot }))
+    if (!b.enabled) shown.push({ id: k, slot: s as Block['slot'] })
+    const place = { ...placement, ...placeBlock(shown, k, s as Block['slot'], num(index)) }
+    if (b.type === 'part') saveBlocks(enabledBlocks(), hiddenParts().filter((x) => x !== k), place)
+    else saveBlocks([...new Set([...enabledBlocks(), k])], hiddenParts(), place)
+    loadBlocks(); sendConfig(); applyShellCss()
   })
-  on('layout:reset', () => { saveBlocks(blockList.filter((b) => b.enabled).map((b) => b.id), {}); loadBlocks(); sendConfig() })
+  on('layout:reset', () => { saveBlocks(enabledBlocks(), [], {}); loadBlocks(); sendConfig() })
+  on('drag:set', (id, src) => send('drag', { id: id === null ? null : str(id, 40), src: src === 'lib' ? 'lib' : 'ui' }))
+  on('lib:close', () => { if (screen === 'layout') setScreen('browse') })
+  on('menu:layout', () => {
+    Menu.buildFromTemplate([
+      { label: 'Layout anpassen …', click: () => setScreen('layout') },
+      { label: 'Seitenleiste ein/aus', click: () => send('sidebar') },
+      { type: 'separator' },
+      { label: 'Layout zurücksetzen', click: () => { saveBlocks(enabledBlocks(), [], {}); loadBlocks(); sendConfig() } },
+    ]).popup()
+  })
   on('block:new', (name) => {
     const n = str(name, 40).trim() || 'Neuer Baustein'
     let id = n.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 32) || 'baustein'
     mkdirSync(data.path('blocks'), { recursive: true })
     for (let i = 2; existsSync(data.path(`blocks/${id}.toml`)) || blockList.some((b) => b.id === id); i++) id = `${id.replace(/-\d+$/, '')}-${i}`
     writeFileSync(data.path(`blocks/${id}.toml`), TEMPLATE(n))
-    saveEnabled([...blockList.filter((b) => b.enabled).map((b) => b.id), id])
+    saveBlocks([...enabledBlocks(), id], hiddenParts())
     loadBlocks(); sendConfig(); applyShellCss()
     return shell.openPath(data.path(`blocks/${id}.toml`))
   })
@@ -484,11 +1000,79 @@ function registerIpc(): void {
   on('ext:install', (input) => ext.install(str(input, 600)))
   on('ext:remove', async (id) => { await ext.remove(str(id, 40)) })
   on('history:clear', () => { data.history.clear(); data.saveHistory() })
+  on('qr:get', () => {
+    const t = tabs.current()
+    if (!t || !/^https?:/i.test(t.url)) return null
+    const svg = qrSvg(t.url)
+    return svg ? { url: t.url, title: t.customTitle || t.title || hostOf(t.url), svg } : null
+  })
+  on('notes:get', () => buildNotesPayload())
+  on('notes:save', (url, pageNote, scratchpad) => {
+    const u = str(url, 4096)
+    notes = { ...setPageNote(notes, u, str(pageNote, 20_000), Date.now()), scratchpad: str(scratchpad, 50_000) }
+    saveNotes()
+  })
+  on('notes:highlight-rm', (url, id) => {
+    notes = removeHighlight(notes, str(url, 4096), str(id, 60))
+    saveNotes()
+    tabs.reload()
+    return buildNotesPayload()
+  })
+  on('notes:scroll', (text) => {
+    const wc = tabs.currentWc()
+    if (wc) void wc.executeJavaScript(scrollHighlightScript(str(text, 600)), true).catch(() => {})
+  })
+  on('site:info', () => buildSiteInfo())
+  on('site:toggle-blocker', () => { setConfigValue('privacy', 'blocker', !config.privacy.blocker); return buildSiteInfo() })
+  on('site:toggle-dusk', () => {
+    const wc = tabs.currentWc()
+    const host = hostOf(wc?.getURL() ?? '')
+    if (!wc || !host) return buildSiteInfo()
+    const r = toggleDusk(dusk, host)
+    dusk = r.hosts
+    data.write('dusk.json', JSON.stringify(dusk))
+    if (r.on) void wc.insertCSS(DUSK_CSS).catch(() => {})
+    else wc.reload()
+    return buildSiteInfo()
+  })
+  on('site:toggle-js', () => {
+    const wc = tabs.currentWc()
+    const host = hostOf(wc?.getURL() ?? '')
+    if (!wc || !host) return buildSiteInfo()
+    const h = host.toLowerCase()
+    if (jsOffHosts.includes(h)) jsOffHosts = jsOffHosts.filter((x) => x !== h)
+    else jsOffHosts = [...jsOffHosts, h].slice(-500)
+    data.write('jsoff.json', JSON.stringify(jsOffHosts))
+    wc.reload()
+    return buildSiteInfo()
+  })
+  on('site:clear', () => runCommand('clear_site'))
+  on('snap:list', () => snapshots)
+  on('snap:save', (name) => {
+    const spId = tabs.current()?.spaceId ?? ws.spaces[0]!.id
+    const list = tabs.list().filter((t) => t.spaceId === spId && !t.priv && /^https?:/i.test(t.url))
+    const snap = createSnapshot(str(name, 60), list.map((t) => ({ url: t.url, title: t.customTitle || t.title })), Date.now())
+    if (!snap) return null
+    snapshots = [snap, ...snapshots].slice(0, 100)
+    saveSnapshots()
+    return snapshots
+  })
+  on('snap:open', (id) => {
+    const s = snapshots.find((x) => x.id === str(id, 60))
+    if (!s) return
+    s.tabs.forEach((t, i) => tabs.create(t.url, i === s.tabs.length - 1, t.title))
+    setScreen('browse')
+  })
+  on('snap:remove', (id) => {
+    snapshots = snapshots.filter((x) => x.id !== str(id, 60))
+    saveSnapshots()
+    return snapshots
+  })
 }
 
 // ───── window ─────
 function createWindow(): void {
-  let state: { bounds?: Electron.Rectangle; maximized?: boolean; tabs?: { url: string; title: string; spaceId?: string; pinId?: string }[]; active?: number } = {}
+  let state: { bounds?: Electron.Rectangle; maximized?: boolean; tabs?: { url: string; title: string; customTitle?: string; spaceId?: string; pinId?: string; lastActive?: number }[]; active?: number } = {}
   try { state = JSON.parse(data.read('session.json') ?? '{}') } catch { /* unreadable session: start fresh */ }
 
   const dark = nativeTheme.shouldUseDarkColors
@@ -498,21 +1082,30 @@ function createWindow(): void {
     minWidth: 640, minHeight: 420, show: false,
     backgroundColor: (dark ? CHROME.dark : CHROME.light).bg,
     title: 'Gusearch',
+    icon: nativeImage.createFromPath(join(__dirname, 'icons', `gusearch-${iconVariant()}.png`)),
     titleBarStyle: 'hidden',
     ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 16, y: 16 } } : {}),
-    titleBarOverlay: process.platform === 'darwin' ? false : { color: (dark ? CHROME.dark : CHROME.light).bg, symbolColor: (dark ? CHROME.dark : CHROME.light).fg, height: 48 },
   })
   if (state.maximized) win.maximize()
 
   const ses = session.fromPartition('persist:main')
   privSes = session.fromPartition('gusearch-private') // no "persist:" prefix: kept in memory only
-  // Permissions: fullscreen and clipboard-write are automatic, the askable ones prompt once per site, everything else is denied.
-  for (const s of [ses, privSes]) {
+  const configureSession = (s: Electron.Session, priv: boolean): Electron.Session => {
+    if (configuredSessions.has(s)) return s
+    configuredSessions.add(s)
     s.setUserAgent(app.userAgentFallback.replace(/\sElectron\/\S+/, '').replace(/\sgusearch\/\S+/i, ''))
-    s.setPermissionRequestHandler((wc, p, cb, details) => (wc ? askPermission(wc, p, (details as { requestingUrl?: string }).requestingUrl ?? '', s === privSes, cb) : cb(false)))
+    s.setPermissionRequestHandler((wc, p, cb, details) => (wc ? askPermission(wc, p, (details as { requestingUrl?: string }).requestingUrl ?? '', priv, cb) : cb(false)))
     s.setPermissionCheckHandler((_wc, p, origin) => decide(p, originOf(origin), perms) === 'allow')
-    setupDownloads(s, (t) => { send('toast', t) }, (id, p) => revealable.set(id, p))
+    setupDownloads(s, (t) => { send('toast', t) }, (id, p) => revealable.set(id, p), recordDownload, { dir: () => config.downloads.dir, ask: () => config.downloads.ask, parent: () => win })
+    setupHeaders(s, { gpc: () => config.privacy.send_gpc, blockThirdPartyCookies: () => config.privacy.block_third_party_cookies })
+    setupScreenShare(s)
+    s.setSpellCheckerEnabled(spellLangs().length > 0)
+    if (config.privacy.proxy) void s.setProxy(proxyConfig(config.privacy.proxy)).catch(() => {})
+    blocker?.addSession(s)
+    return s
   }
+  configureSession(ses, false)
+  configureSession(privSes, true)
 
   ui = new WebContentsView({
     webPreferences: { session: ses, preload: join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
@@ -523,6 +1116,11 @@ function createWindow(): void {
   win.on('resize', layoutUi)
   win.on('app-command', (_e, cmd) => { if (cmd === 'browser-backward') tabs.back(); else if (cmd === 'browser-forward') tabs.forward() }) // mouse side buttons on Windows
   win.on('closed', () => { ui.webContents.close() })
+  const pushWindow = () => send('window', windowState())
+  win.on('maximize', pushWindow)
+  win.on('unmaximize', pushWindow)
+  win.on('enter-full-screen', pushWindow)
+  win.on('leave-full-screen', pushWindow)
 
   const uiWc = ui.webContents
   uiWc.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -541,7 +1139,12 @@ function createWindow(): void {
 
   tabs = new TabManager({
     win, ui,
-    sessionFor: (priv) => (priv ? privSes : ses),
+    sessionFor: (priv, spaceId) => {
+      if (priv) return privSes
+      const sp = ws.spaces.find((s) => s.id === spaceId)
+      if (sp?.isolated) return configureSession(session.fromPartition(`persist:space-${sp.id}`), false)
+      return ses
+    },
     spaceId: () => ws.spaces[0]!.id,
     onClosed: (title) => send('toast', { id: 'closed', text: title ? `Geschlossen: ${title}` : 'Tab geschlossen', done: true, ok: false, undo: true }),
     onPrivateEmpty: () => { void privSes.clearStorageData(); void privSes.clearCache() },
@@ -551,12 +1154,31 @@ function createWindow(): void {
     onFavicon: (wc, urls, priv) => { if (!priv) { const h = hostOf(wc.getURL()); if (h) void favicons.fetchFor(h, urls, wc.session) } },
     onViewCreated: (wc) => ext.api.addTab(wc, win as never),
     onActivated: (wc) => { ext.api.selectTab(wc); denyPendingExcept(wc.id) },
-    engine: () => ({ template: config.search.engine, httpsUpgrade: config.privacy.https_upgrade }),
+    engine: () => ({ template: config.search.engine, httpsUpgrade: config.privacy.https_upgrade, keywords: config.keywords }),
+    cleanLinks: () => config.privacy.clean_links,
+    blockPopups: () => config.privacy.block_popups,
+    mailTemplate: () => config.search.mail,
+    closeAfterHours: () => config.tabs.close_after_hours,
+    autoPip: () => config.tabs.auto_pip,
+    mouseGestures: () => config.tabs.mouse_gestures,
+    onOpenCommand: () => setScreen('command', ''),
+    onContextHighlight: (wc, text) => {
+      const res = addHighlight(notes, wc.getURL(), text, Date.now())
+      if (!res) return
+      notes = res.store
+      saveNotes()
+      void wc.executeJavaScript(applyHighlightsScript([res.highlight.text]), true).catch(() => {})
+      toast({ id: 'hl' + Date.now(), text: 'Textstelle markiert', done: true, ok: false })
+    },
+    onPopupBlocked: () => toast({ id: 'popup', text: 'Pop-up blockiert', done: true, ok: false }),
+    onExternal: (url) => askExternal(url),
+    readLater: (url, title) => addToReadLater(url, title),
     sleepAfterMinutes: () => config.tabs.sleep_after_minutes,
+    maxAwake: () => config.tabs.max_awake,
     onChange: pushTabs,
     onFind: (f) => { find = { ...find, ...f }; send('find', find) },
     onVisit: (url, title) => { const v = data.history.add(url, title, Date.now()); if (v) data.appendVisit(v) },
-    onTitle: (url, title) => { data.history.setTitle(url, title); const v = data.history.all().find((x) => x.u === url); if (v) data.appendVisit(v) },
+    onTitle: (url, title) => { data.history.setTitle(url, title); const v = data.history.get(url); if (v) data.appendVisit(v) },
     onKey: (input) => onKey(input),
     onFullscreen: (on) => { win.setFullScreen(on); ui.setVisible(!on); tabs.setFullscreen(on) },
     isBookmarked: (u) => data.bookmarks.has(u),
@@ -566,7 +1188,9 @@ function createWindow(): void {
   layoutUi()
   uiWc.loadFile(join(__dirname, 'ui', 'index.html'))
   uiWc.once('did-finish-load', () => {
+    uiWc.setZoomFactor(config.appearance.ui_scale / 100)
     sendConfig()
+    send('window', windowState())
     pushTabs()
     applyShellCss()
     send('sync', sync.status())
@@ -577,13 +1201,13 @@ function createWindow(): void {
   if (saved.length) {
     const ids = saved.map((t) => {
       const space = ws.spaces.some((s) => s.id === t.spaceId) ? t.spaceId! : ws.spaces[0]!.id
-      return tabs.createSleeping(t.url, t.title, space, ws.pins.some((p) => p.id === t.pinId) ? t.pinId : undefined)
+      return tabs.createSleeping(t.url, t.title, space, ws.pins.some((p) => p.id === t.pinId) ? t.pinId : undefined, typeof t.lastActive === 'number' ? t.lastActive : undefined, t.customTitle)
     })
     tabs.activate(ids[Math.min(state.active ?? 0, ids.length - 1)]!)
   } else {
-    tabs.create('about:blank', true)
+    tabs.create(config.tabs.home || 'about:blank', true)
   }
-  const args = process.argv.slice(app.isPackaged ? 1 : 2).filter((a) => /^https?:\/\//i.test(a))
+  const args = urlsFromArgv(process.argv.slice(app.isPackaged ? 1 : 2), existsSync)
   for (const a of args) tabs.create(a, true)
 
   win.show()
@@ -595,11 +1219,11 @@ function createWindow(): void {
     } catch (e) { console.error('blocker:', e) }
   })
   if (process.env.GUS_TEST_PORT) win.setAlwaysOnTop(true, 'screen-saver') // test runs: keeps other windows out of screen grabs
-  if (!process.env.GUS_TEST_PORT && !saved.length && !args.length) setScreen('command', '')
+  if (!process.env.GUS_TEST_PORT && !saved.length && !args.length && !config.tabs.home) setScreen('command', '')
   // Test hook only exists when the debug port env is set: faster scan and a clock skew, so sleeping is testable without waiting 20 minutes.
   const test = !!process.env.GUS_TEST_PORT
   const skew = test ? Number(process.env.GUS_TEST_SKEW_MIN ?? 0) * 60_000 : 0
-  setInterval(() => tabs.sleepIdle(Date.now() + skew), test ? 500 : 60_000).unref()
+  setInterval(() => { tabs.sleepIdle(Date.now() + skew); tabs.closeIdle(Date.now() + skew) }, test ? 500 : 60_000).unref()
   nativeTheme.on('updated', () => { paintCaption(); sendConfig() })
   win.on('close', () => data.flush('session.json', saveSession))
 }
@@ -607,14 +1231,47 @@ function createWindow(): void {
 app.on('second-instance', (_e, argv) => {
   if (win.isMinimized()) win.restore()
   win.focus()
-  for (const a of argv.filter((x) => /^https?:\/\//i.test(x))) tabs.create(a, true)
+  for (const a of urlsFromArgv(argv.slice(1), existsSync)) tabs.create(a, true)
 })
 app.on('window-all-closed', () => app.quit())
+app.on('will-quit', () => globalShortcut.unregisterAll())
+
+// HTTP login prompts (basic auth). One window per server and realm, however many requests ask at once.
+const pendingAuth = new Map<string, Promise<{ username: string; password: string } | null>>()
+app.on('login', (e, _wc, details, info, cb) => {
+  e.preventDefault()
+  const key = `${info.isProxy ? 'proxy' : 'web'}|${info.host}:${info.port}|${info.realm}`
+  let p = pendingAuth.get(key)
+  if (!p) {
+    p = askCredentials(win, info.isProxy ? `${info.host}:${info.port}` : info.host, info.realm, info.isProxy, /^https:/i.test(details.url)).finally(() => pendingAuth.delete(key))
+    pendingAuth.set(key, p)
+  }
+  void p.then((r) => (r ? cb(r.username, r.password) : cb()))
+})
+
+// "Delete cookies when closing": runs once, then the quit goes on. Off unless privacy.clear_on_exit is set.
+let clearedOnExit = false
+app.on('before-quit', (e) => {
+  if (clearedOnExit || process.env.GUS_TEST_PORT || !config?.privacy.clear_on_exit) return
+  e.preventDefault()
+  clearedOnExit = true
+  const sessions = [...configuredSessions].filter((s) => s !== privSes)
+  void Promise.all(sessions.map((s) => s.clearStorageData({ storages: ['cookies'] }).catch(() => {}))).finally(() => app.quit())
+})
 
 app.whenReady().then(() => {
   data = new Data(app.getPath('userData'))
   if (!data.has('config.toml')) data.write('config.toml', readFileSync(join(__dirname, 'defaults', 'config.toml'), 'utf8'))
   try { hidden = JSON.parse(data.read('hidden.json') ?? '{}') as HiddenRules } catch { hidden = {} }
+  try {
+    const l: unknown = JSON.parse(data.read('downloads.json') ?? '[]')
+    downloads = Array.isArray(l) ? l.filter((x): x is Download => !!x && typeof x.name === 'string' && typeof x.path === 'string' && typeof x.ts === 'number').slice(0, 200) : []
+  } catch { downloads = [] }
+  try { const d: unknown = JSON.parse(data.read('dusk.json') ?? '[]'); dusk = Array.isArray(d) ? d.filter((x): x is string => typeof x === 'string') : [] } catch { dusk = [] }
+  try { const j: unknown = JSON.parse(data.read('jsoff.json') ?? '[]'); jsOffHosts = Array.isArray(j) ? j.filter((x): x is string => typeof x === 'string') : [] } catch { jsOffHosts = [] }
+  try { notes = parseNotes(JSON.parse(data.read('annotations.json') ?? 'null')) } catch { notes = emptyNotes() }
+  try { snapshots = parseSnapshots(JSON.parse(data.read('snapshots.json') ?? '[]')) } catch { snapshots = [] }
+  try { readLater = parseReadLater(JSON.parse(data.read('readlater.json') ?? '[]')) } catch { readLater = [] }
   try { perms = JSON.parse(data.read('permissions.json') ?? '{}') as Remembered } catch { perms = {} }
   favicons = new Favicons(data.dir, (host) => send('favicon', host))
   try { ws = parseWorkspace(JSON.parse(data.read('workspace.json') ?? 'null')) } catch { ws = emptyWorkspace() }
@@ -622,8 +1279,8 @@ app.whenReady().then(() => {
   applyConfigText(data.read('config.toml') ?? '')
   // Reload when the file changes on disk. Our own writes arrive with identical text and are skipped.
   let t: NodeJS.Timeout | undefined
-  watch(data.dir, { recursive: true }, (_ev, name) => {
-    const n = String(name)
+  // Only the files we care about are watched. A recursive watch on the profile would wake us for every cache and cookie write Chromium makes.
+  const onFile = (n: string) => {
     if (n !== 'config.toml' && n !== 'custom.css' && !n.startsWith('themes') && !n.startsWith('blocks')) return
     clearTimeout(t)
     t = setTimeout(() => {
@@ -632,7 +1289,15 @@ app.whenReady().then(() => {
       if (text !== null && text !== configText) applyConfigText(text)
       else applyShellCss()
     }, 150)
-  })
+  }
+  const watchedDirs = new Set<string>()
+  const watchSub = (sub: string) => {
+    if (watchedDirs.has(sub) || !existsSync(data.path(sub))) return
+    watchedDirs.add(sub)
+    try { watch(data.path(sub), (_ev, f) => onFile(`${sub}/${f ?? ''}`)).on('error', () => watchedDirs.delete(sub)) } catch { watchedDirs.delete(sub) }
+  }
+  watch(data.dir, (_ev, name) => { const n = String(name); if (n === 'themes' || n === 'blocks') watchSub(n); onFile(n) }).on('error', () => {})
+  watchSub('themes'); watchSub('blocks')
   sync = new SyncService(data, {
     read: () => ({ bookmarks: data.bookmarks.all(), spaces: ws.spaces, pins: ws.pins }),
     write: (s) => {

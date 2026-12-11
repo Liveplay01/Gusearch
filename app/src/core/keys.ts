@@ -24,6 +24,13 @@ export function parseAccel(text: string): Accel | null {
   return acc.key ? acc : null
 }
 
+// Electron's globalShortcut wants "Ctrl+Alt+Left", not "ArrowLeft"; a space is "Space".
+export function toElectronAccel(a: Accel): string {
+  const key = a.key === ' ' ? 'Space' : a.key.startsWith('arrow') ? a.key.slice(5) : a.key
+  const name = key.length === 1 ? key.toUpperCase() : key[0]!.toUpperCase() + key.slice(1)
+  return [a.ctrl && 'Ctrl', a.shift && 'Shift', a.alt && 'Alt', name].filter(Boolean).join('+')
+}
+
 export function matches(a: Accel, e: KeyInput): boolean {
   if (e.meta) return false
   return a.ctrl === e.ctrl && a.shift === e.shift && a.alt === e.alt && a.key === e.key.toLowerCase()

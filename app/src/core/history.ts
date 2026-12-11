@@ -12,6 +12,10 @@ export class History {
     return v
   }
 
+  get(url: string): Visit | undefined {
+    return this.map.get(url)
+  }
+
   setTitle(url: string, title: string): void {
     const v = this.map.get(url)
     if (v && title) v.t = title
@@ -31,6 +35,25 @@ export class History {
 
   remove(url: string): void {
     this.map.delete(url)
+  }
+
+  // Forget everything seen at or after `ts` ("the last hour"). Returns how many entries went.
+  removeSince(ts: number): number {
+    let n = 0
+    for (const [u, v] of this.map) if (v.ts >= ts) { this.map.delete(u); n++ }
+    return n
+  }
+
+  // Forget one site: the host and all its subdomains.
+  removeHost(host: string): number {
+    const h = host.toLowerCase().replace(/^www\./, '')
+    let n = 0
+    for (const [u, v] of this.map) {
+      let vh = ''
+      try { vh = new URL(v.u).hostname.toLowerCase() } catch { /* not a URL: keep */ }
+      if (vh && (vh === h || vh.endsWith('.' + h))) { this.map.delete(u); n++ }
+    }
+    return n
   }
 
   // Every query word must appear in title or url. Score: visit count, recency, prefix hits.

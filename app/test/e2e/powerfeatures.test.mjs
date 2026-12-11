@@ -1,0 +1,102 @@
+// E2E tests for power-user & niche all-in-one browser features.
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { launch, until } from './harness.mjs'
+
+const long = 'Dies ist ein langer Artikel über Browser-Architektur und produktive Werkzeuge. '.repeat(6)
+const pages = {
+  '/page-a': `<title>Startseite A</title><article><h1>Thema Alpha</h1><p>${long}</p><p>Das geheime Stichwort lautet Sternenstaub.</p></article>`,
+  '/page-b': '<title>Seite B</title><h1>Seite B</h1><p>Einfacher Inhalt</p>',
+}
+
+let h
+before(async () => { h = await launch({ port: 9355, pages }) })
+after(() => h?.close())
+
+test('command bar calculator and color converter show offline results', async () => {
+  await h.press('Ctrl+L')
+  await until(async () => (await h.screen()) === 'command', 'command open')
+  await h.ui.fill('#cmd-input', '24 * 15')
+  await until(() => h.ui.evaluate(() => document.querySelector('.cmd-row .t')?.textContent === '360'), 'calc 360')
+  await h.ui.fill('#cmd-input', '#E8651A')
+  await until(() => h.ui.evaluate(() => document.querySelector('.cmd-row .t')?.textContent === 'rgb(232, 101, 26)' && !!document.querySelector('.cmd-row .swatch-dot')), 'color rgb + swatch')
+  await h.ui.keyboard.press('Escape')
+  await until(async () => (await h.screen()) === 'browse', 'closed')
+})
+
+test('full-text tab search finds tab by body content and tab rename updates sidebar', async () => {
+  await h.go(`${h.origin}/page-a`)
+  await until(async () => (await h.tabs())[0]?.title === 'Startseite A', 'page A loaded')
+  await h.press('Ctrl+T'); await h.ui.keyboard.press('Escape')
+  await h.go(`${h.origin}/page-b`)
+  await until(async () => (await h.tabs()).some((t) => t.title === 'Seite B'), 'page B loaded')
+
+  // Full-text search for "Sternenstaub" (not in title or URL)
+  await h.press('Ctrl+L')
+  await until(async () => (await h.screen()) === 'command', 'command open')
+  await h.ui.fill('#cmd-input', '? Sternenstaub')
+  await until(() => h.ui.evaluate(() => document.querySelector('.cmd-row .t')?.textContent === 'Startseite A' && /Sternenstaub/.test(document.querySelector('.cmd-row .u')?.textContent ?? '')), 'full-text match with snippet')
+  await h.ui.keyboard.press('Escape')
+  await until(async () => (await h.screen()) === 'browse', 'closed')
+
+  // Rename active tab via IPC
+  const activeId = await h.ui.evaluate(() => Number(document.querySelector('.tab[aria-selected="true"]')?.dataset.id))
+  await h.ui.evaluate((id) => window.gus.invoke('tab:rename', id, 'Mein Arbeits-Tab'), activeId)
+  await until(async () => (await h.tabs()).some((t) => t.title === 'Mein Arbeits-Tab'), 'custom title rendered')
+})
+
+test('reader mode pro displays toolbar controls and reading time', async () => {
+  await h.press('Ctrl+L')
+  await until(async () => (await h.screen()) === 'command', 'command open')
+  await h.ui.fill('#cmd-input', '? Sternenstaub')
+  await until(() => h.ui.evaluate(() => document.querySelectorAll('.cmd-row').length > 0), 'tab hit')
+  await h.ui.keyboard.press('Enter')
+  await until(async () => (await h.screen()) === 'browse', 'switched to page A')
+
+  await h.press('Ctrl+L')
+  await until(async () => (await h.screen()) === 'command', 'command open')
+  await h.ui.fill('#cmd-input', '>lesemodus')
+  await until(() => h.ui.evaluate(() => document.querySelectorAll('.cmd-row').length > 0), 'reader cmd')
+  await h.ui.keyboard.press('Enter')
+  await until(async () => (await h.screen()) === 'browse', 'closed')
+
+  const page = await until(() => h.page(`${h.origin}/page-a`), 'page A')
+  await until(() => page.evaluate(() => !!document.querySelector('#gus-reader .gus-rbar')), 'reader pro toolbar')
+  assert.match(await page.evaluate(() => document.querySelector('#gus-reader .gus-rbar .meta')?.textContent ?? ''), /Min\. Lesezeit/)
+})
+
+test('qr code modal, site info inspector, and notes drawer work', async () => {
+  await h.ui.click('#btn-site-info')
+  await until(() => h.ui.evaluate(() => !document.getElementById('site-info-overlay').hidden), 'site info open')
+  assert.ok(await h.ui.evaluate(() => /127\.0\.0\.1/.test(document.getElementById('si-host')?.textContent ?? '')))
+  await h.ui.click('#si-qr')
+  await until(() => h.ui.evaluate(() => !document.getElementById('qr-overlay').hidden && !!document.querySelector('#qr-box svg')), 'qr svg rendered')
+  await h.ui.click('#qr-close')
+  await until(() => h.ui.evaluate(() => document.getElementById('qr-overlay').hidden), 'qr closed')
+
+  await h.ui.click('#btn-notes')
+  await until(() => h.ui.evaluate(() => !document.getElementById('notes-drawer').hidden), 'notes drawer open')
+  await h.ui.fill('#notes-page', 'Wichtige Erkenntnis')
+  await until(() => {
+    try { return /Wichtige Erkenntnis/.test(readFileSync(join(h.profile, 'annotations.json'), 'utf8')) } catch { return false }
+  }, 'notes saved to disk')
+  await h.ui.click('#notes-close')
+})
+
+test('split view shows draggable handle and session snapshot saves tabs', async () => {
+  await h.press('Ctrl+L')
+  await h.ui.fill('#cmd-input', '>geteilte')
+  await until(() => h.ui.evaluate(() => document.querySelectorAll('.cmd-row').length > 0), 'split cmd')
+  await h.ui.keyboard.press('Enter')
+  await until(() => h.ui.evaluate(() => !document.getElementById('split-handle').hidden), 'split handle visible')
+  await h.press('Ctrl+L')
+  await h.ui.fill('#cmd-input', '>geteilte')
+  await until(() => h.ui.evaluate(() => document.querySelectorAll('.cmd-row').length > 0), 'split cmd off')
+  await h.ui.keyboard.press('Enter')
+
+  const snaps = await h.ui.evaluate(() => window.gus.invoke('snap:save', 'Test-Sitzung'))
+  assert.ok(Array.isArray(snaps) && snaps[0]?.name === 'Test-Sitzung' && snaps[0]?.tabs.length >= 2)
+  assert.deepEqual(h.errors, [])
+})

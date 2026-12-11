@@ -1,16 +1,58 @@
 // Gusearch UI: sidebar, topbar, command bar, settings. Vanilla TS; talks to main only through window.gus.
 import { ACTION_LABELS, ACTIONS, type ActionName } from '../core/actions.ts'
 import { fromEvent, label } from '../core/keys.ts'
+import { isHex, PRESETS } from '../core/color.ts'
+import { applyAccent, mountWheel } from './accent.ts'
 import { displayUrl, isSecure, isLocal } from '../core/address.ts'
-import type { BlockInfo, SyncStatus, ConfigState, FindState, Screen, ScreenEvent, Suggestion, TabInfo, TabsState, Toast } from '../shared/types.ts'
+import { PARTS, allowedIn, partById, type Zone } from '../core/layout.ts'
+import type { BlockInfo, SyncStatus, ConfigState, FindState, NotesPayload, Screen, ScreenEvent, SiteInfoState, Suggestion, TabInfo, TabsState, Toast } from '../shared/types.ts'
 
 type Gus = { invoke: <T = unknown>(ch: string, ...a: unknown[]) => Promise<T>; on: (ch: string, cb: (p: never) => void) => () => void }
 declare global { interface Window { gus: Gus } }
 const gus = window.gus
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T
 const body = document.body
+const root = document.documentElement
 
-let tabsState: TabsState = { split: null, spaces: [], pins: [], space: '', active: null, tabs: [], canBack: false, canForward: false, bookmarked: false, zoom: 100, blocked: 0 }
+// ───── motion helpers: every JS-driven animation asks motionOn() first, so fast mode and reduced motion cost nothing ─────
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+const motionOn = () => !root.hasAttribute('data-fast') && !reducedMotion.matches
+const EXIT_MS = 140 // same as --dur-exit in tokens.css
+// Plays a one-shot CSS class (spin, pop, swap, swap-list) from the start, even if it is still running.
+function kick(el: Element, cls: string, ms: number): void {
+  if (!motionOn()) return
+  el.classList.remove(cls)
+  void (el as HTMLElement).offsetWidth // restart the animation
+  el.classList.add(cls)
+  window.setTimeout(() => el.classList.remove(cls), ms)
+}
+// Hides or shows an element with a short exit animation (CSS: [data-leaving]). Showing again cancels a running exit.
+const leaving = new WeakMap<HTMLElement, number>()
+function setShown(el: HTMLElement, shown: boolean): void {
+  const t = leaving.get(el)
+  if (t !== undefined) { clearTimeout(t); leaving.delete(el); el.removeAttribute('data-leaving') }
+  if (shown) { el.hidden = false; return }
+  if (el.hidden) return
+  if (!motionOn()) { el.hidden = true; return }
+  el.setAttribute('data-leaving', '')
+  leaving.set(el, window.setTimeout(() => { leaving.delete(el); el.removeAttribute('data-leaving'); el.hidden = true }, EXIT_MS))
+}
+// Segmented switches get one sliding thumb behind the pressed button. Hidden ones are measured when they are shown.
+function syncSegs(): void {
+  document.querySelectorAll<HTMLElement>('.seg').forEach((seg) => {
+    if (!seg.offsetParent) return
+    let thumb = seg.querySelector<HTMLElement>(':scope > .thumb')
+    if (!thumb) { thumb = Object.assign(document.createElement('span'), { className: 'thumb' }); thumb.setAttribute('aria-hidden', 'true'); seg.prepend(thumb) }
+    const on = seg.querySelector<HTMLElement>('button[aria-pressed="true"]')
+    seg.toggleAttribute('data-thumb', !!on)
+    if (!on) return
+    thumb.style.setProperty('--x', `${on.offsetLeft}px`)
+    thumb.style.setProperty('--w', `${on.offsetWidth}px`)
+    if (!seg.hasAttribute('data-ready')) requestAnimationFrame(() => requestAnimationFrame(() => seg.setAttribute('data-ready', ''))) // first placement does not slide
+  })
+}
+
+let tabsState: TabsState = { split: null, splitRatio: 0.5, peekUrl: null, spaces: [], pins: [], space: '', active: null, tabs: [], canBack: false, canForward: false, bookmarked: false, zoom: 100, blocked: 0 }
 let cfg: ConfigState | null = null
 let screen: Screen = 'browse'
 let returnTo: Screen = 'browse'
@@ -45,16 +87,16 @@ const tabList = $('tabs')
 const newTabBtn = document.createElement('button')
 newTabBtn.className = 'new-tab'
 newTabBtn.setAttribute('aria-label', 'Neuer Tab')
-newTabBtn.append(svg('i-plus'), Object.assign(document.createElement('span'), { textContent: 'Neuer Tab' }), document.createElement('kbd'))
+newTabBtn.append(svg('i-plus'), Object.assign(document.createElement('span'), { textContent: 'Neuer Tab' }))
 newTabBtn.addEventListener('click', () => void gus.invoke('tab:new'))
 
 let dragId: number | null = null
 const clearDrop = () => tabList.querySelectorAll('[data-drop]').forEach((e) => e.removeAttribute('data-drop'))
 function dropTarget(e: DragEvent): { before: number | null; el: HTMLElement | null; after: boolean } {
-  const els = [...tabList.querySelectorAll<HTMLElement>('.tab')].filter((x) => Number(x.dataset.id) !== dragId)
+  const els = [...tabList.querySelectorAll<HTMLElement>('.tab:not([data-closing])')].filter((x) => Number(x.dataset.id) !== dragId)
   for (const el of els) {
     const r = el.getBoundingClientRect()
-    if (e.clientY < r.top + r.height / 2) return { before: Number(el.dataset.id), el, after: false }
+    if (body.dataset.layout === 'top' ? e.clientX < r.left + r.width / 2 : e.clientY < r.top + r.height / 2) return { before: Number(el.dataset.id), el, after: false }
   }
   return { before: null, el: els[els.length - 1] ?? null, after: true }
 }
@@ -90,6 +132,7 @@ function tabEl(t: TabInfo): HTMLElement {
   close.tabIndex = -1
   close.append(svg('i-x'))
   close.addEventListener('click', (e) => { e.stopPropagation(); void gus.invoke('tab:close', t.id) })
+  state.addEventListener('click', (e) => { if (el!.dataset.state === 'audio') { e.stopPropagation(); void gus.invoke('tab:mute', t.id) } }) // the speaker doubles as the mute switch
   el.append(fav, title, state, close)
   el.draggable = true
   el.addEventListener('dragstart', (e) => { e.dataTransfer!.setData('text/plain', String(t.id)); e.dataTransfer!.effectAllowed = 'move'; el!.classList.add('dragging'); dragId = t.id })
@@ -97,31 +140,53 @@ function tabEl(t: TabInfo): HTMLElement {
   el.addEventListener('click', () => void gus.invoke('tab:activate', t.id))
   el.addEventListener('auxclick', (e) => { if (e.button === 1) void gus.invoke('tab:close', t.id) })
   el.addEventListener('contextmenu', (e) => { e.preventDefault(); void gus.invoke('menu:tab', t.id) })
+  if (enterNew) el.setAttribute('data-enter', '')
+  el.addEventListener('animationend', (e) => { if (e.target === el) el.removeAttribute('data-enter') })
   tabEls.set(t.id, el)
   return el
 }
+
+// A closed tab shrinks away, then leaves the DOM; it no longer counts as a tab for focus, drag or keys.
+function retire(el: HTMLElement, animate: boolean): void {
+  if (!animate) { el.remove(); return }
+  el.setAttribute('data-closing', '')
+  el.setAttribute('aria-hidden', 'true')
+  el.tabIndex = -1
+  el.draggable = false
+  window.setTimeout(() => el.remove(), EXIT_MS + 60)
+}
+let lastSpace: string | null = null
+let enterNew = false
 
 function renderTabs(): void {
   const hadFocus = tabList.contains(document.activeElement)
   const shown = tabsState.tabs.filter((t) => t.spaceId === tabsState.space && !t.pinId) // pinned tabs live in the pin grid
   const live = new Set(shown.map((t) => t.id))
-  for (const [id, el] of tabEls) if (!live.has(id)) { el.remove(); tabEls.delete(id) }
+  const spaceChanged = tabsState.space !== lastSpace // a whole new list fades in as one, its tabs do not each pop in
+  const animate = motionOn() && lastSpace !== null && !spaceChanged
+  if (spaceChanged && lastSpace !== null) kick(tabList, 'swap-list', 300)
+  lastSpace = tabsState.space
+  enterNew = animate
+  for (const [id, el] of tabEls) if (!live.has(id)) { tabEls.delete(id); retire(el, animate) }
+  let cursor: Element | null = tabList.firstElementChild // moving only what is out of order keeps running animations and focus intact
   for (const t of shown) {
     const el = tabEl(t)
     const selected = t.id === tabsState.active
     const split = !!tabsState.split?.includes(t.id)
-    const st = t.priv ? 'private' : t.audible ? 'audio' : split ? 'split' : t.sleeping ? 'sleeping' : ''
+    const st = t.priv ? 'private' : t.audible || t.muted ? 'audio' : split ? 'split' : t.sleeping ? 'sleeping' : ''
     el.setAttribute('aria-selected', String(selected))
     el.tabIndex = selected ? 0 : -1
     if (st) el.dataset.state = st; else delete el.dataset.state
     el.toggleAttribute('data-loading', !!t.loading)
     const [fav, title, state] = el.children as unknown as HTMLElement[]
     paintFav(fav!, t.url, initial(t))
-    title!.textContent = t.title || displayUrl(t.url) || 'Neuer Tab'
-    el.title = t.title || t.url
-    state!.replaceChildren(...(st === 'private' ? [svg('i-lock')] : st === 'audio' ? [svg('i-sound')] : st === 'split' ? [svg('i-split')] : st === 'sleeping' ? [svg('i-moon')] : []))
-    state!.title = st === 'private' ? 'Privater Tab, nichts wird gespeichert' : st === 'audio' ? 'Spielt Ton' : st === 'split' ? 'Geteilte Ansicht' : st === 'sleeping' ? 'Schläft, kostet keinen Speicher' : ''
-    tabList.append(el) // appending an existing child moves it: keeps order without rebuilding
+    if (!title!.querySelector('input')) title!.textContent = t.customTitle || t.title || displayUrl(t.url) || 'Neuer Tab'
+    el.title = t.customTitle ? `${t.customTitle} (${t.title || t.url})` : (t.title || t.url)
+    state!.replaceChildren(...(st === 'private' ? [svg('i-lock')] : st === 'audio' ? [svg(t.muted ? 'i-mute' : 'i-sound')] : st === 'split' ? [svg('i-split')] : st === 'sleeping' ? [svg('i-moon')] : []))
+    state!.title = st === 'private' ? 'Privater Tab, nichts wird gespeichert' : st === 'audio' ? (t.muted ? 'Stumm, Klick hebt es auf' : 'Spielt Ton, Klick schaltet stumm') : st === 'split' ? 'Geteilte Ansicht' : st === 'sleeping' ? 'Schläft, kostet keinen Speicher' : ''
+    while (cursor?.hasAttribute('data-closing')) cursor = cursor.nextElementSibling
+    if (cursor === el) cursor = cursor.nextElementSibling
+    else tabList.insertBefore(el, cursor)
   }
   tabList.append(newTabBtn)
   if (hadFocus && document.activeElement === document.body) tabEls.get(tabsState.active ?? -1)?.focus()
@@ -141,7 +206,13 @@ function renderSpaces(): void {
   const btns = spaces.map((s) => {
     const b = document.createElement('button')
     b.textContent = s.name
-    b.title = s.name
+    if (s.isolated) {
+      const dot = document.createElement('span')
+      dot.className = 'space-iso'
+      dot.title = 'Eigene Cookies (Container)'
+      b.append(dot)
+    }
+    b.title = s.isolated ? `${s.name} (Container)` : s.name
     b.setAttribute('aria-pressed', String(s.id === space))
     b.addEventListener('click', () => void gus.invoke('space:set', s.id))
     return b
@@ -168,16 +239,20 @@ function renderPins(): void {
 }
 
 tabList.addEventListener('keydown', (e) => {
-  const els = [...tabList.querySelectorAll<HTMLElement>('.tab')]
+  const els = [...tabList.querySelectorAll<HTMLElement>('.tab:not([data-closing])')]
   const i = els.indexOf(document.activeElement as HTMLElement)
   if (i < 0) return
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); els[(i + (e.key === 'ArrowDown' ? 1 : els.length - 1)) % els.length]!.focus() }
+  const next = body.dataset.layout === 'top' ? 'ArrowRight' : 'ArrowDown'
+  const prev = body.dataset.layout === 'top' ? 'ArrowLeft' : 'ArrowUp'
+  if (e.key === next || e.key === prev) { e.preventDefault(); els[(i + (e.key === next ? 1 : els.length - 1)) % els.length]!.focus() }
   else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); els[i]!.click() }
   else if (e.key === 'Delete') { e.preventDefault(); void gus.invoke('tab:close', Number(els[i]!.dataset.id)) }
 })
 
 // ───── topbar ─────
 const pill = $('pill')
+let prevStar = { url: '', on: false }
+let prevLoading = false
 function renderTopbar(): void {
   const cur = tabsState.tabs.find((t) => t.id === tabsState.active)
   const url = cur?.url ?? ''
@@ -187,13 +262,17 @@ function renderTopbar(): void {
   $('pill-text').textContent = blank ? 'Suchen oder Adresse eingeben' : displayUrl(url)
   pill.firstElementChild!.replaceChildren(Object.assign(document.createElementNS('http://www.w3.org/2000/svg', 'use'), {}))
   pill.firstElementChild!.firstElementChild!.setAttribute('href', blank ? '#i-search' : pill.dataset.state === 'insecure' ? '#i-warn' : '#i-lock')
-  ;($('btn-back') as HTMLButtonElement).disabled = !tabsState.canBack
-  ;($('btn-fwd') as HTMLButtonElement).disabled = !tabsState.canForward
+  ;($('btn-back') as HTMLButtonElement).disabled = screen !== 'layout' && !tabsState.canBack // a disabled button cannot be picked up, so arranging enables them
+  ;($('btn-fwd') as HTMLButtonElement).disabled = screen !== 'layout' && !tabsState.canForward
   const star = $('btn-star')
   star.setAttribute('aria-pressed', String(tabsState.bookmarked))
-  ;(star as HTMLButtonElement).disabled = blank
+  if (tabsState.bookmarked && !prevStar.on && prevStar.url === url) kick(star, 'pop', 450) // only when this page was just bookmarked, not on a tab switch
+  prevStar = { url, on: tabsState.bookmarked }
+  ;(star as HTMLButtonElement).disabled = blank && screen !== 'layout'
   const reload = $('btn-reload')
   const loading = !!cur?.loading
+  if (loading !== prevLoading) kick(reload, 'swap', 300)
+  prevLoading = loading
   reload.setAttribute('aria-label', loading ? 'Laden abbrechen' : 'Neu laden')
   reload.firstElementChild!.firstElementChild!.setAttribute('href', loading ? '#i-x' : '#i-reload')
   $('loadbar').hidden = !loading || screen !== 'browse'
@@ -205,15 +284,31 @@ function renderTopbar(): void {
   const z = $('zoom')
   z.hidden = tabsState.zoom === 100
   z.textContent = `${tabsState.zoom} %`
+
+  const siBtn = $('btn-site-info')
+  siBtn.hidden = blank
+  siBtn.dataset.state = pill.dataset.state
+  siBtn.firstElementChild!.firstElementChild!.setAttribute('href', pill.dataset.state === 'insecure' ? '#i-warn' : '#i-lock')
+
+  const peekBar = $('peek-bar')
+  peekBar.hidden = !tabsState.peekUrl
+  if (tabsState.peekUrl) $('peek-url').textContent = displayUrl(tabsState.peekUrl) || tabsState.peekUrl
+
+  const splitHandle = $('split-handle')
+  splitHandle.hidden = !tabsState.split || screen !== 'browse'
+  splitHandle.style.setProperty('--split-r', String(tabsState.splitRatio ?? 0.5))
 }
 $('btn-back').addEventListener('click', () => void gus.invoke('nav:back'))
 $('btn-fwd').addEventListener('click', () => void gus.invoke('nav:forward'))
-$('btn-reload').addEventListener('click', () => void gus.invoke(tabsState.tabs.find((t) => t.id === tabsState.active)?.loading ? 'nav:stop' : 'nav:reload'))
+$('btn-reload').addEventListener('click', () => {
+  const loading = !!tabsState.tabs.find((t) => t.id === tabsState.active)?.loading
+  if (!loading) kick($('btn-reload'), 'spin', 520)
+  void gus.invoke(loading ? 'nav:stop' : 'nav:reload')
+})
 $('btn-star').addEventListener('click', () => void gus.invoke('bookmark:toggle'))
 $('btn-sidebar').addEventListener('click', toggleSidebar)
 $('btn-sidebar-open').addEventListener('click', toggleSidebar)
 $('fail-retry').addEventListener('click', () => void gus.invoke('nav:reload'))
-$('start-field').addEventListener('click', () => void gus.invoke('screen:set', 'command', ''))
 $('btn-settings').addEventListener('click', () => void gus.invoke('screen:set', screen === 'settings' ? 'browse' : 'settings'))
 $('zoom').addEventListener('click', () => { /* reset zoom through the shortcut path */ void gus.invoke('screen:set', 'browse') })
 pill.addEventListener('click', () => {
@@ -277,7 +372,7 @@ function showPermission(p: { id: number; origin: string; text: string }): void {
 }
 function renderTopRow(): void {
   $('perm').hidden = permId === 0
-  pill.hidden = permId !== 0 || findState.open
+  pill.parentElement!.hidden = permId !== 0 || findState.open
   findForm.hidden = permId !== 0 || !findState.open
 }
 const answer = (allow: boolean) => { const id = permId; permId = 0; renderTopRow(); void gus.invoke('permission:answer', id, allow) }
@@ -293,8 +388,8 @@ let rows: Suggestion[] = []
 let sel = 0
 let seq = 0
 
-const GROUP: Record<Suggestion['kind'], string> = { go: '', search: '', tab: 'Offene Tabs', bookmark: 'Lesezeichen', history: 'Verlauf', command: '' }
-const HINT: Record<Suggestion['kind'], string> = { go: 'Öffnen', search: 'Suchen', tab: 'Wechseln', bookmark: '', history: '', command: 'Ausführen' }
+const GROUP: Record<Suggestion['kind'], string> = { go: '', search: '', calc: '', tab: 'Offene Tabs', bookmark: 'Lesezeichen', history: 'Verlauf', command: '' }
+const HINT: Record<Suggestion['kind'], string> = { go: 'Öffnen', search: 'Suchen', calc: 'Kopieren', tab: 'Wechseln', bookmark: '', history: '', command: 'Ausführen' }
 
 function renderRows(): void {
   const frag = document.createDocumentFragment()
@@ -309,12 +404,19 @@ function renderRows(): void {
     el.setAttribute('role', 'option')
     el.setAttribute('aria-selected', String(i === sel))
     const fav = Object.assign(document.createElement('span'), { className: 'fav' })
-    const glyph = r.kind === 'search' ? 'i-search' : r.kind === 'go' ? 'i-go' : r.kind === 'command' ? 'i-cmd' : ''
-    if (glyph) fav.append(svg(glyph)); else fav.textContent = initial(r)
+    if (r.swatch) {
+      const dot = document.createElement('span')
+      dot.className = 'swatch-dot'
+      dot.style.backgroundColor = r.swatch
+      fav.append(dot)
+    } else {
+      const glyph = r.kind === 'search' ? 'i-search' : r.kind === 'go' ? 'i-go' : r.kind === 'command' ? 'i-cmd' : r.kind === 'calc' ? 'i-calc' : ''
+      if (glyph) fav.append(svg(glyph)); else fav.textContent = initial(r)
+    }
     fav.setAttribute('aria-hidden', 'true')
-    const isAction = r.kind === 'go' || r.kind === 'search' || r.kind === 'command'
+    const isAction = r.kind === 'go' || r.kind === 'search' || r.kind === 'command' || r.kind === 'calc'
     const t = Object.assign(document.createElement('span'), { className: 't', textContent: r.kind === 'go' ? displayUrl(r.url) : r.title })
-    const u = Object.assign(document.createElement('span'), { className: 'u', textContent: isAction ? (r.kind === 'search' ? 'Suche' : '') : displayUrl(r.url) })
+    const u = Object.assign(document.createElement('span'), { className: 'u', textContent: r.snippet ? r.snippet : isAction ? (r.kind === 'search' ? 'Suche' : '') : displayUrl(r.url) })
     el.append(fav, t, u)
     if (HINT[r.kind]) el.append(Object.assign(document.createElement('span'), { className: 'hint', textContent: HINT[r.kind] }))
     el.addEventListener('click', () => commit(i, false))
@@ -345,6 +447,7 @@ async function refresh(): Promise<void> {
 function commit(i: number, newTab: boolean): void {
   const r = rows[i]
   if (!r) { if (cmdInput.value.trim()) void gus.invoke('nav:go', cmdInput.value, newTab); return }
+  if (r.kind === 'calc') { void gus.invoke('clipboard:copy', r.url); closeCommand(); return }
   if (r.kind === 'command') void gus.invoke('cmd:run', r.url)
   else if (r.kind === 'tab' && r.tabId !== undefined) void gus.invoke('tab:activate', r.tabId)
   else void gus.invoke('nav:go', r.kind === 'go' || r.kind === 'search' ? r.url : r.url, newTab)
@@ -368,19 +471,42 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && screen === 'settings' && !(document.activeElement instanceof HTMLInputElement)) { e.preventDefault(); void gus.invoke('screen:set', 'browse') }
 })
 
+// The command bar is the address bar itself: its field opens exactly where the pill sits and the suggestions drop from there.
+function placeCommand(): void {
+  const r = $('site').getBoundingClientRect()
+  const w = Math.min(640, Math.max(320, r.width), window.innerWidth - 24)
+  const cx = Math.min(Math.max(r.x + r.width / 2, w / 2 + 12), window.innerWidth - w / 2 - 12)
+  const cmd = overlay.querySelector<HTMLElement>('.cmd')!
+  const mid = r.y + r.height / 2
+  const up = mid > window.innerHeight * 0.55 // the address bar was dragged to the bottom: the suggestions open upwards
+  cmd.toggleAttribute('data-up', up)
+  cmd.style.setProperty('--cmd-x', `${cx}px`)
+  cmd.style.setProperty('--cmd-y', `${mid - 20}px`) // the field is 40px high, centred on the bar row
+  cmd.style.setProperty('--cmd-b', `${window.innerHeight - (mid + 20)}px`)
+  cmd.style.setProperty('--cmd-room', `${Math.max(160, up ? mid - 44 : window.innerHeight - mid - 80)}px`)
+  cmd.style.setProperty('--cmd-w', `${w}px`)
+}
+window.addEventListener('resize', () => { if (screen === 'command') placeCommand() })
+
 // ───── screens ─────
 function applyScreen(ev: ScreenEvent): void {
   const prev = screen
   screen = ev.screen
   if (screen === 'command') returnTo = prev === 'settings' ? 'settings' : 'browse'
   body.dataset.screen = screen
-  overlay.hidden = screen !== 'command'
-  $('settings').hidden = screen !== 'settings'
-  $('layout-bar').hidden = screen !== 'layout'
+  setShown(overlay, screen === 'command')
+  setShown($('settings'), screen === 'settings')
+  setShown($('layout-bar'), screen === 'layout')
   renderBlocks()
-  if (screen === 'settings') void renderLibrary()
+  renderTopbar() // buttons that are disabled in daily use are live while arranging
+  if (screen === 'settings') {
+    void renderLibrary()
+    document.querySelectorAll('.seg').forEach((s) => s.removeAttribute('data-ready')) // measured now that they are visible: place, do not slide
+    syncSegs()
+  }
   $('btn-settings').setAttribute('aria-pressed', String(screen === 'settings'))
   if (screen === 'command') {
+    placeCommand()
     cmdInput.value = ev.prefill ?? ''
     cmdInput.focus()
     cmdInput.select()
@@ -403,6 +529,10 @@ function renderSettings(): void {
     else if (el instanceof HTMLInputElement) { if (document.activeElement !== el) el.value = String(v) }
     else el.querySelectorAll<HTMLElement>('[data-v]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === String(v))))
   })
+  const acc = cfg.config.appearance.accent
+  accentCustom.setAttribute('aria-pressed', String(isHex(acc)))
+  if (isHex(acc)) accentCustom.style.setProperty('--c', acc); else accentCustom.style.removeProperty('--c')
+  if (!accentPop.hidden && !accentPop.contains(document.activeElement)) wheel.set(accentHex())
   document.querySelectorAll('[data-key]').forEach((k) => { k.textContent = key(k.getAttribute('data-key') as ActionName) })
   $('keys').replaceChildren(...(Object.keys(ACTIONS) as ActionName[]).map((a) => {
     const row = document.createElement('div')
@@ -421,6 +551,7 @@ function renderSettings(): void {
   $('cfg-text').textContent = cfg.text
   const list = $('issues')
   list.hidden = cfg.issues.length === 0
+  $('settings').toggleAttribute('data-issues', cfg.issues.length > 0) // errors pull the file into view
   list.replaceChildren(...cfg.issues.map((i) => {
     const li = Object.assign(document.createElement('li'), { textContent: `${i.line ? `Zeile ${i.line}: ` : ''}${i.message}` })
     li.dataset.level = i.level
@@ -430,6 +561,7 @@ function renderSettings(): void {
   void renderExtensions()
   void renderPerms()
   if (screen === 'settings') void renderLibrary()
+  syncSegs()
 }
 
 $('settings').addEventListener('click', async (e) => {
@@ -446,6 +578,7 @@ $('settings').addEventListener('click', async (e) => {
     value = group.hasAttribute('data-num') ? Number(b.dataset.v) : b.dataset.v!
   }
   const [s, k] = group.dataset.set!.split('.') as [string, string]
+  if (k === 'accent') wheelPreview = null // a preset overrides whatever the wheel was showing
   await gus.invoke('config:set', s, k, value)
 })
 document.querySelectorAll<HTMLInputElement>('#settings input.field[data-set]').forEach((input) => {
@@ -503,9 +636,12 @@ function renderSpaceSettings(): void {
     input.setAttribute('aria-label', `Name von ${s.name}`)
     input.spellcheck = false
     input.addEventListener('change', () => void gus.invoke('space:rename', s.id, input.value))
+    const iso = Object.assign(document.createElement('button'), { className: 'ghost', textContent: s.isolated ? 'Container ✓' : 'Container', title: 'Cookies und Anmeldung von anderen Spaces trennen' })
+    iso.setAttribute('aria-pressed', String(!!s.isolated))
+    iso.addEventListener('click', () => void gus.invoke('space:isolate', s.id))
     const rm = Object.assign(document.createElement('button'), { className: 'ghost', textContent: 'Entfernen', disabled: tabsState.spaces.length < 2 })
     rm.addEventListener('click', () => void gus.invoke('space:remove', s.id))
-    row.append(input, rm)
+    row.append(input, iso, rm)
     return row
   }))
 }
@@ -533,127 +669,240 @@ function updateLive(): void {
   clearTimeout(liveTimer)
   if (document.querySelector('.block[data-live="clock"], .block[data-live="date"], .block[data-live="greeting"]')) liveTimer = window.setTimeout(updateLive, 60_000 - (now.getSeconds() * 1000 + now.getMilliseconds())) // once a minute, only while such a block is shown
 }
-let dragBlock: string | null = null
-function blockDrop(slotEl: HTMLElement, e: DragEvent): { index: number; el: HTMLElement | null; after: boolean } {
-  const vertical = slotEl.dataset.slot === 'sidebar'
-  const els = [...slotEl.querySelectorAll<HTMLElement>('.block')].filter((x) => x.dataset.block !== dragBlock)
-  for (const [i, el] of els.entries()) {
-    const r = el.getBoundingClientRect()
-    if (vertical ? e.clientY < r.top + r.height / 2 : e.clientX < r.left + r.width / 2) return { index: i, el, after: false }
-  }
-  return { index: els.length, el: els[els.length - 1] ?? null, after: true }
+// ───── layout: zones hold parts (the shell's own controls) and blocks in the user's order; in layout mode every item can be dragged ─────
+const zones: Record<Zone, HTMLElement> = { topbar: $('blocks-topbar'), bottombar: $('blocks-bottombar'), sidebar: $('blocks-sidebar'), start: $('blocks-start') }
+const partEl = new Map(PARTS.map((p) => [p.id, $(p.el)])) // looked up once: getElementById cannot find a part that a zone just took out of the document
+const park = Object.assign(document.createElement('div'), { className: 'park' }) // hidden parts wait here, still alive, so their code keeps working
+body.append(park)
+const xBtn = $('layout-x')
+let dragItem: string | null = null
+let xFor: HTMLElement | null = null
+
+// Moves only what is out of order, so focus and running animations of untouched elements survive.
+function syncChildren(parent: HTMLElement, wanted: HTMLElement[]): void {
+  const want = new Set<Element>(wanted)
+  for (const c of [...parent.children]) if (!want.has(c)) c.remove()
+  let cursor = parent.firstElementChild
+  for (const el of wanted) { if (cursor === el) cursor = cursor.nextElementSibling; else parent.insertBefore(el, cursor) }
 }
-const clearBlockDrop = () => document.querySelectorAll('[data-drop], .blocks[data-over]').forEach((e) => { e.removeAttribute('data-drop'); e.removeAttribute('data-over') })
-document.querySelectorAll<HTMLElement>('.blocks[data-slot]').forEach((slotEl) => {
-  slotEl.addEventListener('dragover', (e) => {
-    if (!dragBlock || screen !== 'layout') return
-    e.preventDefault()
-    clearBlockDrop()
-    slotEl.dataset.over = ''
-    const d = blockDrop(slotEl, e)
-    d.el?.setAttribute('data-drop', d.after ? 'after' : 'before')
+// In the sidebar a run of small controls shares one row, like back, forward and reload in other browsers.
+const rowPool: HTMLElement[] = [document.querySelector<HTMLElement>('#blocks-sidebar > .zone-row')!]
+function sidebarNodes(items: { el: HTMLElement; inline: boolean }[]): HTMLElement[] {
+  const out: HTMLElement[] = []
+  let run: HTMLElement[] = []
+  let n = 0
+  const flush = () => {
+    if (!run.length) return
+    const row = (rowPool[n] ??= Object.assign(document.createElement('div'), { className: 'zone-row' }))
+    n++
+    syncChildren(row, run)
+    out.push(row)
+    run = []
+  }
+  for (const it of items) { if (it.inline) run.push(it.el); else { flush(); out.push(it.el) } }
+  flush()
+  return out
+}
+
+const clearBlockDrop = () => document.querySelectorAll('[data-drop], [data-over]').forEach((e) => { e.removeAttribute('data-drop'); e.removeAttribute('data-axis'); e.removeAttribute('data-over') })
+function hideX(): void { xBtn.hidden = true; xFor = null }
+function startDrag(ev: DragEvent, id: string, el: HTMLElement): void {
+  dragItem = id
+  ev.dataTransfer!.setData('text/plain', id)
+  ev.dataTransfer!.effectAllowed = 'move'
+  el.classList.add('dragging')
+  body.setAttribute('data-dragging', '')
+  for (const [name, z] of Object.entries(zones)) z.toggleAttribute('data-no', !allowedIn(id, name))
+  void gus.invoke('drag:set', id, 'ui') // the library window learns what is in the air, so dropping on it can hide the item
+  hideX()
+}
+function endDrag(notify = true): void {
+  if (notify && dragItem) void gus.invoke('drag:set', null, 'ui')
+  dragItem = null
+  document.querySelectorAll('.dragging').forEach((e) => e.classList.remove('dragging'))
+  body.removeAttribute('data-dragging')
+  document.querySelectorAll('[data-no]').forEach((e) => e.removeAttribute('data-no'))
+  clearBlockDrop()
+}
+window.addEventListener('dragend', () => endDrag())
+// An item picked up in the library window: it arrives by event, the drag itself runs between the two windows.
+gus.on('drag', (d: { id: string | null; src: 'ui' | 'lib' }) => {
+  if (d.src === 'ui') return
+  if (!d.id) { endDrag(false); return }
+  dragItem = d.id
+  body.setAttribute('data-dragging', '')
+  for (const [name, z] of Object.entries(zones)) z.toggleAttribute('data-no', !allowedIn(d.id, name))
+})
+const wired = new WeakSet<HTMLElement>()
+function wireItem(el: HTMLElement): void {
+  el.draggable = screen === 'layout'
+  if (wired.has(el)) return
+  wired.add(el)
+  el.addEventListener('dragstart', (e) => { if (screen === 'layout' && e.target === el) startDrag(e, el.dataset.item!, el) })
+}
+
+// Where would the dragged item land? The nearest item decides, before or after it; the others keep their order.
+function dropAt(zone: HTMLElement, e: DragEvent): { index: number; el: HTMLElement | null; after: boolean; axis: 'x' | 'y' } {
+  const els = [...zone.querySelectorAll<HTMLElement>('[data-item]')].filter((x) => x.dataset.item !== dragItem)
+  let best = -1
+  let bestD = Infinity
+  els.forEach((el, i) => {
+    const r = el.getBoundingClientRect()
+    const dx = Math.max(r.left - e.clientX, 0, e.clientX - r.right)
+    const dy = Math.max(r.top - e.clientY, 0, e.clientY - r.bottom)
+    if (dx * dx + dy * dy < bestD) { bestD = dx * dx + dy * dy; best = i }
   })
-  slotEl.addEventListener('drop', (e) => {
-    if (!dragBlock || screen !== 'layout') return
+  if (best < 0) return { index: 0, el: null, after: false, axis: 'x' }
+  const el = els[best]!
+  const r = el.getBoundingClientRect()
+  const axis = getComputedStyle(zone).flexDirection === 'column' && el.parentElement === zone ? 'y' : 'x' // rows of small controls run sideways even in the sidebar
+  const after = axis === 'x' ? e.clientX > r.left + r.width / 2 : e.clientY > r.top + r.height / 2
+  return { index: best + (after ? 1 : 0), el, after, axis }
+}
+Object.values(zones).forEach((zone) => {
+  const slot = zone.dataset.slot!
+  zone.addEventListener('dragover', (e) => {
+    if (!dragItem || screen !== 'layout' || !allowedIn(dragItem, slot)) return
     e.preventDefault()
-    const id = dragBlock
-    const d = blockDrop(slotEl, e)
+    e.dataTransfer!.dropEffect = 'move'
     clearBlockDrop()
-    void gus.invoke('block:place', id, slotEl.dataset.slot, d.index)
+    zone.dataset.over = ''
+    const d = dropAt(zone, e)
+    if (d.el) { d.el.dataset.drop = d.after ? 'after' : 'before'; d.el.dataset.axis = d.axis }
+  })
+  zone.addEventListener('dragleave', (e) => { if (!zone.contains(e.relatedTarget as Node | null)) clearBlockDrop() })
+  zone.addEventListener('drop', (e) => {
+    if (!dragItem || screen !== 'layout' || !allowedIn(dragItem, slot)) return
+    e.preventDefault()
+    const id = dragItem
+    const d = dropAt(zone, e)
+    endDrag()
+    void gus.invoke('block:place', id, slot, d.index)
   })
 })
+// While arranging, nothing acts: a click on the back button must not go back. A small cross hides the item under the pointer.
+document.addEventListener('click', (e) => { if (screen === 'layout' && (e.target as Element).closest?.('[data-item]')) { e.preventDefault(); e.stopPropagation() } }, true)
+document.addEventListener('submit', (e) => { if (screen === 'layout') e.preventDefault() }, true)
+document.addEventListener('mouseover', (e) => {
+  if (screen !== 'layout' || !(e.target instanceof Element) || e.target.closest('#layout-x')) return
+  const it = e.target.closest<HTMLElement>('[data-item]')
+  if (!it || dragItem || partById(it.dataset.item!)?.locked) { hideX(); return }
+  const r = it.getBoundingClientRect()
+  xFor = it
+  xBtn.style.left = `${Math.min(r.right - 10, window.innerWidth - 26)}px`
+  xBtn.style.top = `${Math.max(r.top - 10, 2)}px`
+  xBtn.setAttribute('aria-label', `${it.title || it.getAttribute('aria-label') || it.dataset.item || ''} ausblenden`)
+  xBtn.hidden = false
+})
+xBtn.addEventListener('click', () => { if (xFor?.dataset.item) void gus.invoke('block:toggle', xFor.dataset.item, false); hideX() })
+// Right click on a bar: the same menu Zen offers on its toolbar.
+for (const sel of ['.topbar', '.bottombar', '.side-top']) {
+  document.querySelector(sel)!.addEventListener('contextmenu', (e) => {
+    const t = e.target as Element
+    if (screen === 'layout' || t.closest('input, browser-action-list')) return
+    e.preventDefault()
+    void gus.invoke('menu:layout')
+  })
+}
+
 function renderBlocks(): void {
   const list = [...(cfg?.blocks ?? [])].sort((a, b) => a.order - b.order)
   const editing = screen === 'layout'
-  for (const slot of ['sidebar', 'topbar', 'start']) {
-    $(`blocks-${slot}`).replaceChildren(...list.filter((b) => b.enabled && !b.error && b.slot === slot && b.type !== 'style').map((b) => {
-      const button = b.type === 'link' || b.type === 'command'
-      const el = document.createElement(b.type === 'search' ? 'form' : button ? 'button' : 'span')
-      el.className = 'block'
-      el.dataset.block = b.id
-      if (LIVE.includes(b.type)) el.dataset.live = b.type
-      if (b.icon || b.type === 'search') el.append(svg(`i-${b.icon || 'search'}`))
-      if (b.type === 'search') {
-        const input = Object.assign(document.createElement('input'), { type: 'text', placeholder: b.label || 'Suchen', autocomplete: 'off', spellcheck: false, disabled: editing })
-        input.setAttribute('aria-label', b.name)
-        el.append(input)
-        el.addEventListener('submit', (e) => { e.preventDefault(); if (input.value.trim()) { void gus.invoke('nav:go', input.value, false); input.value = '' } })
-      } else el.append(Object.assign(document.createElement('span'), { className: 'block-label', textContent: b.label }))
-      el.title = b.label || b.name
-      if (editing) {
-        el.draggable = true
-        el.addEventListener('dragstart', (ev) => { const e = ev as DragEvent; dragBlock = b.id; e.dataTransfer!.setData('text/plain', b.id); e.dataTransfer!.effectAllowed = 'move'; el.classList.add('dragging') })
-        el.addEventListener('dragend', () => { dragBlock = null; el.classList.remove('dragging'); clearBlockDrop() })
-      } else if (b.type === 'link') el.addEventListener('click', () => void gus.invoke('nav:go', b.url, false))
-      else if (b.type === 'command') el.addEventListener('click', () => void gus.invoke('cmd:run', b.command))
-      return el
-    }))
+  if (!editing) hideX()
+  const made = new Map<string, HTMLElement>()
+  for (const b of list) {
+    if (!b.enabled || b.error || b.type === 'style' || b.type === 'part') continue
+    const button = b.type === 'link' || b.type === 'command'
+    const el = document.createElement(b.type === 'search' ? 'form' : button ? 'button' : 'span')
+    el.className = 'block'
+    el.dataset.block = b.id
+    el.dataset.item = b.id
+    if (LIVE.includes(b.type)) el.dataset.live = b.type
+    if (b.icon || b.type === 'search') el.append(svg(`i-${b.icon || 'search'}`))
+    if (b.type === 'search') {
+      const input = Object.assign(document.createElement('input'), { type: 'text', placeholder: b.label || 'Suchen', autocomplete: 'off', spellcheck: false, disabled: editing })
+      input.setAttribute('aria-label', b.name)
+      el.append(input)
+      el.addEventListener('submit', (e) => { e.preventDefault(); if (input.value.trim()) { void gus.invoke('nav:go', input.value, false); input.value = '' } })
+    } else el.append(Object.assign(document.createElement('span'), { className: 'block-label', textContent: b.label }))
+    el.title = b.label || b.name
+    if (b.type === 'link') el.addEventListener('click', () => void gus.invoke('nav:go', b.url, false))
+    else if (b.type === 'command') el.addEventListener('click', () => void gus.invoke('cmd:run', b.command))
+    wireItem(el)
+    made.set(b.id, el)
+  }
+  if (cfg) {
+    const placed = new Set<string>()
+    for (const zone of Object.keys(zones) as Zone[]) {
+      const items: { el: HTMLElement; inline: boolean }[] = []
+      for (const b of list) {
+        if (!b.enabled || b.error || b.type === 'style' || b.slot !== zone) continue
+        const def = b.type === 'part' ? partById(b.id) : undefined
+        if (b.type === 'part' && (!def || !def.slots.includes(zone))) continue
+        const el = def ? partEl.get(def.id) : made.get(b.id)
+        if (!el) continue
+        el.dataset.item = b.id
+        el.dataset.zone = zone
+        wireItem(el)
+        items.push({ el, inline: !!def?.inline })
+        placed.add(b.id)
+      }
+      syncChildren(zones[zone], zone === 'sidebar' ? sidebarNodes(items) : items.map((i) => i.el))
+    }
+    // Parts the user hid: out of sight, parked; the library lists them.
+    for (const def of PARTS) {
+      if (placed.has(def.id)) continue
+      const el = partEl.get(def.id)!
+      delete el.dataset.item
+      delete el.dataset.zone
+      el.draggable = false
+      if (el.parentElement !== park) park.append(el)
+    }
+    reportRect() // a bar appearing or vanishing moves the page
   }
   updateLive()
-  const rows = $('block-list')
-  const focusedId = rows.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.id : undefined // keyboard users keep their place
-  const q = $<HTMLInputElement>('block-q').value.trim().toLowerCase()
-  const shown = list.filter((b) => !q || `${b.name} ${b.description} ${b.category}`.toLowerCase().includes(q))
-  $('block-count').textContent = `${list.filter((b) => b.enabled).length} von ${list.length} aktiv`
-  const cats = ['Knöpfe', 'Verknüpfungen', 'Info', 'Stil', ...new Set(shown.map((b) => b.category))].filter((c, i, a) => a.indexOf(c) === i)
-  const make = (b: BlockInfo) => {
-    const row = document.createElement('div')
-    row.className = 'row'
-    const lbl = Object.assign(document.createElement('div'), { className: 'lbl' })
-    const sub = b.error ? `Fehler: ${b.error}` : `${b.description || b.label}${b.builtin ? '' : ' · eigener Baustein'}`
-    const small = Object.assign(document.createElement('small'), { textContent: sub })
-    small.classList.toggle('bad', !!b.error)
-    lbl.append(Object.assign(document.createElement('b'), { textContent: b.name }), small)
-    const right = Object.assign(document.createElement('div'), { className: 'inline' })
-    if (!b.builtin) {
-      const edit = Object.assign(document.createElement('button'), { className: 'ghost', textContent: 'Bearbeiten' })
-      edit.addEventListener('click', () => void gus.invoke('block:open', b.id))
-      right.append(edit)
-    }
-    const sw = document.createElement('button')
-    sw.className = 'switch'
-    sw.setAttribute('role', 'switch')
-    sw.setAttribute('aria-checked', String(b.enabled))
-    sw.setAttribute('aria-label', b.name)
-    sw.dataset.id = b.id
-    sw.disabled = !!b.error
-    sw.addEventListener('click', () => void gus.invoke('block:toggle', b.id, !b.enabled))
-    right.append(sw)
-    row.append(lbl, right)
-    return row
-  }
-  rows.replaceChildren(...cats.flatMap((c) => {
-    const inCat = shown.filter((b) => b.category === c).sort((a, b) => a.name.localeCompare(b.name, 'de'))
-    return inCat.length ? [Object.assign(document.createElement('h4'), { className: 'grp', textContent: c }), ...inCat.map(make)] : []
-  }), ...(shown.length ? [] : [Object.assign(document.createElement('p'), { className: 'lib-empty', textContent: 'Nichts gefunden.' })]))
-  if (focusedId) rows.querySelector<HTMLElement>(`.switch[data-id="${focusedId}"]`)?.focus()
 }
-$('block-q').addEventListener('input', renderBlocks)
 $('layout-open').addEventListener('click', () => void gus.invoke('screen:set', 'layout'))
 $('layout-done').addEventListener('click', () => void gus.invoke('screen:set', 'browse'))
 $('layout-reset').addEventListener('click', () => void gus.invoke('layout:reset'))
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && screen === 'layout') { e.preventDefault(); void gus.invoke('screen:set', 'browse') } })
-$('block-add').addEventListener('click', async () => {
-  const i = $<HTMLInputElement>('block-new')
-  await gus.invoke('block:new', i.value)
-  i.value = ''
-})
-$('block-new').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('block-add').click() })
 
 // ───── library ─────
-let libKind: 'bookmark' | 'history' = 'bookmark'
+let libKind: 'bookmark' | 'history' | 'download' | 'snapshot' = 'bookmark'
 async function renderLibrary(): Promise<void> {
   const q = $<HTMLInputElement>('lib-q').value
-  const rows = await gus.invoke<{ url: string; title: string }[]>('lib:list', libKind, q)
+  $('snap-bar').hidden = libKind !== 'snapshot'
   const list = $('lib-list')
-  if (!rows.length) { list.replaceChildren(Object.assign(document.createElement('p'), { className: 'lib-empty', textContent: q ? 'Nichts gefunden.' : libKind === 'bookmark' ? 'Noch keine Lesezeichen. Der Stern oben speichert die aktuelle Seite.' : 'Der Verlauf ist leer.' })); return }
+  if (libKind === 'snapshot') {
+    const snaps = await gus.invoke<{ id: string; name: string; ts: number; tabs: { url: string; title: string }[] }[]>('snap:list')
+    const filtered = snaps.filter((s) => !q || s.name.toLowerCase().includes(q.toLowerCase()))
+    if (!filtered.length) { list.replaceChildren(Object.assign(document.createElement('p'), { className: 'lib-empty', textContent: q ? 'Nichts gefunden.' : 'Noch keine Sitzung gespeichert.' })); return }
+    list.replaceChildren(...filtered.map((s) => {
+      const row = document.createElement('div')
+      row.className = 'lib-row'
+      const open = document.createElement('button')
+      open.className = 'lib-open'
+      open.append(
+        Object.assign(document.createElement('b'), { textContent: s.name }),
+        Object.assign(document.createElement('small'), { textContent: `${s.tabs.length} Tabs · ${new Date(s.ts).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}` }),
+      )
+      open.addEventListener('click', () => void gus.invoke('snap:open', s.id))
+      const rm = Object.assign(document.createElement('button'), { className: 'ghost', textContent: 'Entfernen' })
+      rm.addEventListener('click', async () => { await gus.invoke('snap:remove', s.id); void renderLibrary() })
+      row.append(open, rm)
+      return row
+    }))
+    return
+  }
+  const rows = await gus.invoke<{ url: string; title: string }[]>('lib:list', libKind, q)
+  if (!rows.length) { list.replaceChildren(Object.assign(document.createElement('p'), { className: 'lib-empty', textContent: q ? 'Nichts gefunden.' : libKind === 'bookmark' ? 'Noch keine Lesezeichen. Der Stern oben speichert die aktuelle Seite.' : libKind === 'download' ? 'Noch keine Downloads.' : 'Der Verlauf ist leer.' })); return }
   list.replaceChildren(...rows.map((r) => {
     const row = document.createElement('div')
     row.className = 'lib-row'
     const open = document.createElement('button')
     open.className = 'lib-open'
     open.append(Object.assign(document.createElement('b'), { textContent: r.title || displayUrl(r.url) }), Object.assign(document.createElement('small'), { textContent: displayUrl(r.url) }))
-    open.addEventListener('click', () => void gus.invoke('nav:go', r.url, true))
+    open.addEventListener('click', () => void (libKind === 'download' ? gus.invoke('download:reveal', r.url) : gus.invoke('nav:go', r.url, true))) // a download opens its folder, not a tab
     const rm = Object.assign(document.createElement('button'), { className: 'ghost', textContent: 'Entfernen' })
     rm.setAttribute('aria-label', `${r.title || displayUrl(r.url)} entfernen`)
     rm.addEventListener('click', async () => { await gus.invoke('lib:remove', libKind, r.url); void renderLibrary() })
@@ -661,11 +910,18 @@ async function renderLibrary(): Promise<void> {
     return row
   }))
 }
+$('snap-save').addEventListener('click', async () => {
+  const input = $<HTMLInputElement>('snap-name')
+  await gus.invoke('snap:save', input.value)
+  input.value = ''
+  void renderLibrary()
+})
 $('lib-kind').addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>('[data-v]')
   if (!b) return
   libKind = b.dataset.v as typeof libKind
   $('lib-kind').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)))
+  syncSegs()
   void renderLibrary()
 })
 $('lib-q').addEventListener('input', () => void renderLibrary())
@@ -754,25 +1010,56 @@ $('ext-install').addEventListener('click', async () => {
   if (r.ok) { $<HTMLInputElement>('ext-input').value = ''; void renderExtensions() }
 })
 $('cfg-open').addEventListener('click', () => void gus.invoke('config:open'))
+$('code-toggle').addEventListener('click', () => { const on = !$('settings').hasAttribute('data-code'); $('settings').toggleAttribute('data-code', on); $('code-toggle').setAttribute('aria-checked', String(on)) })
 $('hist-clear').addEventListener('click', async () => { await gus.invoke('history:clear'); $('hist-msg').textContent = 'Verlauf gelöscht' })
 
 // ───── appearance from config ─────
 const RADIUS: Record<string, string> = { pill: '999px', round: '10px', square: '4px' }
+let themeSeen = false // the first config only sets the scheme, it does not fade
+let wheelPreview: string | null = null // colour under the wheel, shown until the saved config catches up
 function applyAppearance(): void {
   if (!cfg) return
   const a = cfg.config.appearance
+  if (wheelPreview && wheelPreview.toLowerCase() === a.accent.toLowerCase()) wheelPreview = null
   const theme = cfg.dark ? 'dark' : 'light' // main resolves "system"; matchMedia in this view did not follow Windows
-  const root = document.documentElement
+  root.toggleAttribute('data-fast', a.fast_mode)
+  if (themeSeen && motionOn() && (root.dataset.theme !== theme || root.dataset.accent !== (isHex(a.accent) ? 'custom' : a.accent))) { // colours fade for a moment instead of snapping
+    root.setAttribute('data-switching', '')
+    window.setTimeout(() => root.removeAttribute('data-switching'), 350)
+  }
+  themeSeen = true
   root.dataset.theme = theme
-  root.dataset.accent = a.accent
+  applyAccent(root, wheelPreview ?? a.accent, cfg.dark)
+  root.dataset.icon = a.icon
   body.dataset.layout = a.layout
+  body.dataset.density = a.density
+  tabList.setAttribute('aria-orientation', a.layout === 'top' ? 'horizontal' : 'vertical')
   body.dataset.platform = cfg.platform
   root.style.setProperty('--radius-tab', RADIUS[a.tab_radius] ?? RADIUS.pill!)
-  newTabBtn.querySelector('kbd')!.textContent = key('new_tab')
+  newTabBtn.title = key('new_tab')
   $('start-key').textContent = key('focus_bar')
   $('btn-sidebar').title = key('toggle_sidebar')
   reportRect()
 }
+
+// ───── accent wheel ─────
+const accentPop = $('accent-pop')
+const accentCustom = $('accent-custom')
+const accentHex = (): string => { const a = cfg!.config.appearance.accent; return isHex(a) ? a : PRESETS[a] ?? PRESETS.orange! }
+const wheel = mountWheel({
+  root: $('wheel'), ring: $('wheel-ring'), sv: $('wheel-sv'), hex: $<HTMLInputElement>('accent-hex'),
+  onLive: (hex) => { wheelPreview = hex; applyAppearance() }, // preview only, nothing written while dragging
+  onCommit: (hex) => { wheelPreview = hex; void gus.invoke('config:set', 'appearance', 'accent', hex) },
+})
+function toggleWheel(open: boolean): void {
+  accentPop.hidden = !open
+  accentCustom.setAttribute('aria-expanded', String(open))
+  if (open && cfg) { wheel.set(accentHex()); accentPop.scrollIntoView({ block: 'nearest' }) } // never open below the fold
+  if (!open) { wheelPreview = null; applyAppearance() }
+}
+accentCustom.addEventListener('click', () => toggleWheel(!!accentPop.hidden))
+$('accent-pop-close').addEventListener('click', () => { toggleWheel(false); accentCustom.focus() })
+accentPop.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); toggleWheel(false); accentCustom.focus() } })
 
 // ───── toast ─────
 const toastEl = $('toast')
@@ -781,8 +1068,8 @@ let toastId = ''
 let toastUndo = false
 function showToast(t: Toast): void {
   toastId = t.id
-  toastEl.hidden = false
-  $('toast-text').textContent = t.done ? (t.ok ? `Geladen: ${t.text}` : t.text) : `Lädt: ${t.text}`
+  setShown(toastEl, true)
+  $('toast-text').textContent = t.done ? (t.ok ? `${t.saved ? 'Gespeichert' : 'Geladen'}: ${t.text}` : t.text) : `Lädt: ${t.text}`
   const bar = $('toast-bar')
   bar.hidden = !!t.done || t.progress === undefined
   $('toast-fill').style.setProperty('--p', String(t.progress ?? 0)) // CSSOM, allowed under the CSP
@@ -790,10 +1077,10 @@ function showToast(t: Toast): void {
   $('toast-reveal').textContent = t.undo ? 'Rückgängig' : 'Im Ordner zeigen'
   $('toast-reveal').hidden = !(t.done && (t.ok || t.undo))
   clearTimeout(toastTimer)
-  if (t.done) toastTimer = window.setTimeout(() => { toastEl.hidden = true; void gus.invoke('toast:dismiss', t.id) }, t.undo ? 6000 : 10_000)
+  if (t.done) toastTimer = window.setTimeout(() => { setShown(toastEl, false); void gus.invoke('toast:dismiss', t.id) }, t.undo ? 6000 : 10_000)
 }
 $('toast-reveal').addEventListener('click', () => {
-  if (toastUndo) { toastEl.hidden = true; void gus.invoke('tab:reopen') } else void gus.invoke('toast:reveal', toastId)
+  if (toastUndo) { setShown(toastEl, false); void gus.invoke('tab:reopen') } else void gus.invoke('toast:reveal', toastId)
 })
 
 // ───── page rect: tells main where the page view goes ─────
@@ -801,21 +1088,179 @@ const stage = $('stage')
 let lastRect = ''
 function reportRect(): void {
   const r = stage.getBoundingClientRect()
-  const s = `${r.x},${r.y},${r.width},${r.height}`
+  const nw = $('notes-drawer').hidden ? 0 : $('notes-drawer').offsetWidth + 8
+  const k = (cfg?.config.appearance.ui_scale ?? 100) / 100 // the shell is zoomed; the page view is placed in real window pixels
+  const w = Math.max(0, r.width - nw)
+  const s = `${r.x * k},${r.y * k},${w * k},${r.height * k}`
   if (s === lastRect) return
   lastRect = s
-  void gus.invoke('page:rect', { x: r.x, y: r.y, width: r.width, height: r.height })
+  void gus.invoke('page:rect', { x: r.x * k, y: r.y * k, width: w * k, height: r.height * k })
 }
 new ResizeObserver(reportRect).observe(stage)
 new MutationObserver(reportRect).observe(body, { attributes: true, attributeFilter: ['data-layout', 'data-sidebar'] })
 
+// ───── peek bar & split handle ─────
+$('peek-keep').addEventListener('click', () => void gus.invoke('peek:keep'))
+$('peek-close').addEventListener('click', () => void gus.invoke('peek:close'))
+const splitHandle = $('split-handle')
+splitHandle.addEventListener('mousedown', (e) => {
+  e.preventDefault()
+  splitHandle.classList.add('dragging')
+  void gus.invoke('ui:top', true)
+  const move = (ev: MouseEvent) => {
+    const r = stage.getBoundingClientRect()
+    const nw = $('notes-drawer').hidden ? 0 : $('notes-drawer').offsetWidth + 8
+    const w = Math.max(100, r.width - nw)
+    const ratio = Math.max(0.2, Math.min(0.8, (ev.clientX - r.left) / w))
+    splitHandle.style.setProperty('--split-r', String(ratio))
+    void gus.invoke('split:ratio', ratio)
+  }
+  const up = () => {
+    splitHandle.classList.remove('dragging')
+    window.removeEventListener('mousemove', move)
+    window.removeEventListener('mouseup', up)
+    void gus.invoke('ui:top', false)
+  }
+  window.addEventListener('mousemove', move)
+  window.addEventListener('mouseup', up)
+})
+
+// ───── inline tab rename ─────
+gus.on('rename', ({ id, title }: { id: number; title: string }) => {
+  const el = tabEls.get(id)
+  if (!el) return
+  const titleSpan = el.querySelector('.title')
+  if (!titleSpan) return
+  const inp = Object.assign(document.createElement('input'), { className: 'tab-rename-input', value: title, maxLength: 80 })
+  titleSpan.replaceChildren(inp)
+  inp.focus(); inp.select()
+  let done = false
+  const finish = (save: boolean) => {
+    if (done) return
+    done = true
+    if (save) void gus.invoke('tab:rename', id, inp.value)
+    else renderTabs()
+  }
+  inp.addEventListener('keydown', (e) => {
+    e.stopPropagation()
+    if (e.key === 'Enter') { e.preventDefault(); finish(true) }
+    else if (e.key === 'Escape') { e.preventDefault(); finish(false) }
+  })
+  inp.addEventListener('blur', () => finish(true))
+})
+
+// ───── site info inspector ─────
+const siteInfoOverlay = $('site-info-overlay')
+function renderSiteInfo(s: SiteInfoState | null): void {
+  if (!s) return
+  $('si-host').textContent = s.host
+  const badge = $('si-sec')
+  badge.textContent = s.secure ? 'HTTPS' : s.local ? 'Lokal' : 'Unsicher'
+  badge.dataset.sec = s.secure ? 'secure' : s.local ? 'local' : 'insecure'
+  $('si-blocked').textContent = `${s.blocked} Tracker/Werbung auf dieser Seite blockiert`
+  $('si-dusk').setAttribute('aria-checked', String(s.dusk))
+  $('si-blocker').setAttribute('aria-checked', String(!s.blockerOff))
+  $('si-js').setAttribute('aria-checked', String(!s.jsOff))
+  siteInfoOverlay.hidden = false
+  void gus.invoke('ui:top', true)
+}
+const closeSiteInfo = () => { if (!siteInfoOverlay.hidden) { siteInfoOverlay.hidden = true; void gus.invoke('ui:top', false) } }
+$('btn-site-info').addEventListener('click', () => void gus.invoke<SiteInfoState | null>('site:info').then(renderSiteInfo))
+gus.on('site-info', renderSiteInfo)
+$('si-close').addEventListener('click', closeSiteInfo)
+siteInfoOverlay.addEventListener('mousedown', (e) => { if (e.target === siteInfoOverlay) closeSiteInfo() })
+$('si-dusk').addEventListener('click', () => void gus.invoke<SiteInfoState | null>('site:toggle-dusk').then(renderSiteInfo))
+$('si-blocker').addEventListener('click', () => void gus.invoke<SiteInfoState | null>('site:toggle-blocker').then(renderSiteInfo))
+$('si-js').addEventListener('click', () => void gus.invoke<SiteInfoState | null>('site:toggle-js').then(renderSiteInfo))
+$('si-clear').addEventListener('click', () => { closeSiteInfo(); void gus.invoke('site:clear') })
+$('si-qr').addEventListener('click', () => { closeSiteInfo(); void gus.invoke<{ url: string; title: string; svg: string } | null>('qr:get').then((q) => { if (q) showQr(q) }) })
+
+// ───── QR code modal ─────
+const qrOverlay = $('qr-overlay')
+let qrUrl = ''
+function showQr(q: { url: string; title: string; svg: string }): void {
+  qrUrl = q.url
+  $('qr-title').textContent = q.title
+  $('qr-url').textContent = q.url
+  const doc = new DOMParser().parseFromString(q.svg, 'image/svg+xml')
+  $('qr-box').replaceChildren(doc.documentElement)
+  qrOverlay.hidden = false
+  void gus.invoke('ui:top', true)
+}
+const closeQr = () => { if (!qrOverlay.hidden) { qrOverlay.hidden = true; void gus.invoke('ui:top', false) } }
+gus.on('qr', showQr)
+$('qr-close').addEventListener('click', closeQr)
+qrOverlay.addEventListener('mousedown', (e) => { if (e.target === qrOverlay) closeQr() })
+$('qr-copy').addEventListener('click', () => { if (qrUrl) void gus.invoke('clipboard:copy', qrUrl) })
+
+// ───── marginalia & notes drawer ─────
+const notesDrawer = $('notes-drawer')
+let notesUrl = ''
+let notesTimer: number | undefined
+function renderNotes(p: NotesPayload): void {
+  notesUrl = p.url
+  $('notes-title').textContent = p.title
+  $('notes-url').textContent = displayUrl(p.url) || p.url
+  const pageArea = $<HTMLTextAreaElement>('notes-page')
+  const scratchArea = $<HTMLTextAreaElement>('notes-scratch')
+  if (document.activeElement !== pageArea) pageArea.value = p.pageNote
+  if (document.activeElement !== scratchArea) scratchArea.value = p.scratchpad
+  $('notes-hl-head').hidden = p.highlights.length === 0
+  $('notes-hl-list').replaceChildren(...p.highlights.map((h) => {
+    const item = document.createElement('div')
+    item.className = 'notes-hl-item'
+    const jump = Object.assign(document.createElement('button'), { textContent: `„${h.text}“` })
+    jump.addEventListener('click', () => void gus.invoke('notes:scroll', h.text))
+    const rm = Object.assign(document.createElement('button'), { className: 'icon-btn sm', title: 'Markierung entfernen' })
+    rm.append(svg('i-x'))
+    rm.addEventListener('click', () => void gus.invoke<NotesPayload>('notes:highlight-rm', p.url, h.id).then(renderNotes))
+    item.append(jump, rm)
+    return item
+  }))
+}
+function toggleNotesDrawer(force?: boolean): void {
+  const open = force ?? notesDrawer.hidden
+  notesDrawer.hidden = !open
+  $('btn-notes').setAttribute('aria-pressed', String(open))
+  reportRect()
+  if (open) void gus.invoke<NotesPayload>('notes:get').then(renderNotes)
+}
+$('btn-notes').addEventListener('click', () => toggleNotesDrawer())
+$('notes-close').addEventListener('click', () => toggleNotesDrawer(false))
+gus.on('notes', (p: NotesPayload) => { toggleNotesDrawer(true); renderNotes(p) })
+const saveNotesSoon = () => {
+  clearTimeout(notesTimer)
+  notesTimer = window.setTimeout(() => {
+    void gus.invoke('notes:save', notesUrl, $<HTMLTextAreaElement>('notes-page').value, $<HTMLTextAreaElement>('notes-scratch').value)
+  }, 300)
+}
+$('notes-page').addEventListener('input', saveNotesSoon)
+$('notes-scratch').addEventListener('input', saveNotesSoon)
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { closeSiteInfo(); closeQr() }
+})
+
 // ───── wiring ─────
-gus.on('tabs', (s: TabsState) => { tabsState = s; renderSpaces(); renderPins(); renderTabs(); renderTopbar(); renderSpaceSettings(); updateLive() })
+gus.on('tabs', (s: TabsState) => {
+  tabsState = s
+  renderSpaces(); renderPins(); renderTabs(); renderTopbar(); renderSpaceSettings(); updateLive()
+  if (!notesDrawer.hidden) void gus.invoke<NotesPayload>('notes:get').then(renderNotes)
+})
 gus.on('screen', applyScreen)
 gus.on('config', (c: ConfigState) => { cfg = c; applyAppearance(); renderSettings(); renderBlocks(); renderTabs(); renderTopbar() })
 gus.on('find', renderFind)
 gus.on('toast', showToast)
 gus.on('favicon', (host: string) => { favCache.delete(host); renderTabs(); renderPins() })
 gus.on('sidebar', toggleSidebar)
+$('win-min').addEventListener('click', () => void gus.invoke('win:min'))
+$('win-max').addEventListener('click', () => void gus.invoke('win:max'))
+$('win-close').addEventListener('click', () => void gus.invoke('win:close'))
+gus.on('window', (s: { maximized: boolean; fullscreen: boolean }) => {
+  body.toggleAttribute('data-fullscreen', s.fullscreen)
+  const b = $('win-max')
+  b.setAttribute('aria-label', s.maximized ? 'Verkleinern' : 'Maximieren')
+  b.firstElementChild!.firstElementChild!.setAttribute('href', s.maximized ? '#i-win-restore' : '#i-win-max')
+})
+gus.on('library', (kind: 'bookmark' | 'history' | 'download' | 'snapshot') => { libKind = kind; $('lib-kind').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.v === kind))); void renderLibrary() })
 gus.on('sync', (s: SyncStatus) => { lastSync = s; renderSync(s) })
 void gus.invoke<SyncStatus>('sync:status').then((s) => { lastSync = s; renderSync(s) })

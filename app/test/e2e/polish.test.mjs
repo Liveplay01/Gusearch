@@ -21,7 +21,7 @@ test('tabs can be reordered and Ctrl+digit picks by position', async () => {
   await h.press('Ctrl+T'); await h.go(`${h.origin}/b`)
   await h.press('Ctrl+T'); await h.go(`${h.origin}/c`)
   await until(async () => (await titles()).join() === 'Seite A,Seite B,Seite C', 'three tabs')
-  const ids = await h.ui.evaluate(() => [...document.querySelectorAll('.tab')].map((e) => Number(e.dataset.id)))
+  const ids = await h.ui.evaluate(() => [...document.querySelectorAll('.tab:not([data-closing])')].map((e) => Number(e.dataset.id)))
   assert.equal(await h.ui.evaluate(() => document.querySelector('.tab').draggable), true)
   await h.ui.evaluate(([c, a]) => window.gus.invoke('tab:move', c, a), [ids[2], ids[0]]) // C in front of A
   await until(async () => (await titles()).join() === 'Seite C,Seite A,Seite B', 'reordered')
@@ -66,7 +66,7 @@ test('palette copies the address with feedback; Escape leaves settings', async (
   await until(async () => (await h.tabs()).find((t) => t.selected)?.title === 'Seite B', 'B open in the active tab')
   await h.press('Ctrl+L')
   await h.ui.fill('#cmd-input', '>adresse kop')
-  await until(() => h.ui.evaluate(() => { const r = [...document.querySelectorAll('.cmd-row .t')]; return r.length === 1 && /Adresse kopieren/.test(r[0].textContent) }), 'listed alone')
+  await until(() => h.ui.evaluate(() => { const r = [...document.querySelectorAll('.cmd-row .t')]; return r.length >= 1 && /^Adresse kopieren$/.test(r[0].textContent.trim()) }), 'listed first')
   await h.ui.keyboard.press('Enter')
   await until(() => h.ui.evaluate(() => document.getElementById('toast-text').textContent === 'Adresse kopiert'), 'copied toast')
   await h.ui.evaluate(() => window.gus.invoke('screen:set', 'settings'))

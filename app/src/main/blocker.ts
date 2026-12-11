@@ -19,6 +19,14 @@ export class Blocker {
   // Parsing EasyList costs seconds, so the parsed engine is cached next to the profile and reused while the lists are unchanged.
   load(listDir: string, cacheFile: string): { rules: number; fromCache: boolean } | null {
     if (!existsSync(listDir)) return null
+    // Shipped build: `npm run lists` serialises the parsed engine next to the lists, so no start ever parses text.
+    const shipped = join(listDir, 'engine.bin')
+    if (existsSync(shipped)) {
+      try {
+        this.engine = ElectronBlocker.deserialize(readFileSync(shipped))
+        return this.finish(true)
+      } catch { /* engine from another library version: parse the lists below */ }
+    }
     const files = readdirSync(listDir).filter((f) => f.endsWith('.txt')).sort()
     if (!files.length) return null
     const key = files.map((f) => `${f}:${statSync(join(listDir, f)).size}`).join('|')
@@ -35,12 +43,17 @@ export class Blocker {
       writeFileSync(cacheFile, this.engine.serialize())
       writeFileSync(keyFile, key)
     }
-    this.engine.on('request-blocked', (r) => {
+    return this.finish(fromCache)
+  }
+
+  private finish(fromCache: boolean): { rules: number; fromCache: boolean } {
+    const engine = this.engine!
+    engine.on('request-blocked', (r) => {
       this.counts.set(r.tabId, (this.counts.get(r.tabId) ?? 0) + 1)
       this.onCount()
     })
-    if (this.on) for (const s of this.sessions) this.engine.enableBlockingInSession(s)
-    return { rules: this.engine.getFilters().networkFilters.length, fromCache }
+    if (this.on) for (const s of this.sessions) engine.enableBlockingInSession(s)
+    return { rules: engine.getFilters().networkFilters.length, fromCache }
   }
 
   setEnabled(on: boolean): void {
@@ -51,6 +64,12 @@ export class Blocker {
       if (on) this.engine.enableBlockingInSession(s)
       else this.engine.disableBlockingInSession(s)
     }
+  }
+
+  addSession(s: Session): void {
+    if (this.sessions.includes(s)) return
+    this.sessions.push(s)
+    if (this.on && this.engine) this.engine.enableBlockingInSession(s)
   }
 
   get ready(): boolean { return this.engine !== null }

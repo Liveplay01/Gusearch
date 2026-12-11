@@ -1,18 +1,31 @@
 // Tab manager: one WebContentsView per awake tab. Blank and sleeping tabs own no renderer at all.
-import { Menu, WebContentsView, clipboard, type BaseWindow, type Session, type WebContents } from 'electron'
-import { nextActiveAfterClose, shouldSleep } from '../core/tabs.ts'
+import { Menu, WebContentsView, clipboard, dialog, shell, type BaseWindow, type Session, type WebContents } from 'electron'
+import { classifyScheme, schemeName } from '../core/protocols.ts'
+import { textFragmentUrl } from '../core/urltools.ts'
+import { nextActiveAfterClose, overflowToSleep, shouldSleep } from '../core/tabs.ts'
 import { resolveInput } from '../core/address.ts'
+import { cleanUrl } from '../core/cleanlink.ts'
+import { popupAllowed } from '../core/popups.ts'
+import { mailUrl } from '../core/mail.ts'
+import type { Keyword } from '../core/keywords.ts'
 import { friendlyError } from '../core/errors.ts'
+import { AUTO_PIP_ENTER, AUTO_PIP_EXIT, EXTRACT_TEXT, PIP, linkStatusScript } from './pagescripts.ts'
 import type { TabInfo, TabsState, FindState } from '../shared/types.ts'
 
 type Tab = {
   id: number
   url: string
   title: string
+  customTitle?: string
+  content?: string
   view: WebContentsView | null
   lastActive: number
+  lastInput?: number // last click or key press inside the page: a window it opens later needs one
+  prevInput?: number // lastInput as it was when the current navigation began (a navigation clears lastInput)
+  lastShift?: number // last Shift+click inside the page: opens links in Peek
   loading: boolean
   audible: boolean
+  muted?: boolean
   spaceId: string
   pinId?: string
   priv: boolean
@@ -24,13 +37,23 @@ export type Rect = { x: number; y: number; width: number; height: number }
 
 export type TabHost = {
   win: BaseWindow
-  sessionFor: (priv: boolean) => Session
+  sessionFor: (priv: boolean, spaceId: string) => Session
   spaceId: () => string
   onPrivateEmpty?: () => void
   onClosed?: (title: string) => void // a normal tab was closed: the shell offers to undo
   ui: WebContentsView
-  engine: () => { template: string; httpsUpgrade: boolean }
+  engine: () => { template: string; httpsUpgrade: boolean; keywords?: Keyword[] }
+  cleanLinks?: () => boolean // strip tracking parameters from links
+  blockPopups?: () => boolean // pages may open a window only right after a click or key press
+  mailTemplate?: () => string // webmail address for mailto: links, empty = the system's mail app
+  closeAfterHours?: () => number // 0 = tabs are never closed for being idle
+  autoPip?: () => boolean
+  mouseGestures?: () => boolean
+  onOpenCommand?: () => void
+  onContextHighlight?: (wc: WebContents, text: string) => void
+  onPopupBlocked?: () => void
   sleepAfterMinutes: () => number
+  maxAwake?: () => number // cap on tabs with a live renderer; 0 or missing = no cap
   onChange: () => void
   onFind: (f: Partial<FindState>) => void
   onVisit: (url: string, title: string) => void
@@ -45,6 +68,9 @@ export type TabHost = {
   onPageReady?: (wc: WebContents) => void
   onViewCreated?: (wc: WebContents) => void
   onActivated?: (wc: WebContents) => void
+  onExternal?: (url: string) => void // a link wants another app (zoommtg:, steam: …): the shell asks first
+  spellcheck?: () => boolean // opt-in: the dictionaries come from a download
+  readLater?: (url: string, title: string) => void
 }
 
 const BLANK = 'about:blank'
@@ -59,6 +85,8 @@ export class TabManager {
   private fullscreen = false
   private lastBySpace = new Map<string, number>()
   private pair: [number, number] | null = null // split view: two tabs side by side
+  private splitRatio = 0.5
+  private suppressMenuUntil = 0
 
   private h: TabHost
 
@@ -68,7 +96,7 @@ export class TabManager {
 
   // ───── state ─────
   private info(t: Tab): TabInfo {
-    return { id: t.id, url: t.url, title: t.title, sleeping: !t.view && t.url !== BLANK, audible: t.audible, loading: t.loading, spaceId: t.spaceId, pinId: t.pinId, priv: t.priv, keepAwake: t.keepAwake, error: t.error }
+    return { id: t.id, url: t.url, title: t.title, ...(t.customTitle ? { customTitle: t.customTitle } : {}), sleeping: !t.view && t.url !== BLANK, audible: t.audible, muted: t.muted, loading: t.loading, spaceId: t.spaceId, pinId: t.pinId, priv: t.priv, keepAwake: t.keepAwake, error: t.error }
   }
 
   state(): Omit<TabsState, 'spaces' | 'pins' | 'space'> {
@@ -83,7 +111,15 @@ export class TabManager {
       zoom: wc ? Math.round(wc.getZoomFactor() * 100) : 100,
       blocked: wc ? this.h.blockedCount?.(wc.id) ?? 0 : 0,
       split: this.pair,
+      splitRatio: this.splitRatio,
+      peekUrl: this.peekView?.url ?? null,
     }
+  }
+
+  contentMap(): Record<number, string> {
+    const out: Record<number, string> = {}
+    for (const t of this.tabs.values()) if (t.content) out[t.id] = t.content
+    return out
   }
 
   list(): TabInfo[] {
@@ -98,11 +134,15 @@ export class TabManager {
     return this.current()?.view?.webContents
   }
 
+  wcOf(id: number): WebContents | undefined {
+    return this.tabs.get(id)?.view?.webContents
+  }
+
   // Private tabs never reach the disk.
-  snapshot(): { tabs: { url: string; title: string; spaceId: string; pinId?: string }[]; active: number } {
+  snapshot(): { tabs: { url: string; title: string; customTitle?: string; spaceId: string; pinId?: string; lastActive: number }[]; active: number } {
     const kept = this.order.filter((id) => !this.tabs.get(id)!.priv)
     return {
-      tabs: kept.map((id) => { const t = this.tabs.get(id)!; return { url: t.url, title: t.title, spaceId: t.spaceId, pinId: t.pinId } }),
+      tabs: kept.map((id) => { const t = this.tabs.get(id)!; return { url: t.url, title: t.title, ...(t.customTitle ? { customTitle: t.customTitle } : {}), spaceId: t.spaceId, pinId: t.pinId, lastActive: t.lastActive } }),
       active: this.active === null ? 0 : Math.max(0, kept.indexOf(this.active)),
     }
   }
@@ -127,6 +167,7 @@ export class TabManager {
   }
 
   layout(): void {
+    this.layoutPeek()
     const t = this.current()
     if (!t?.view) return
     if (this.fullscreen) {
@@ -137,11 +178,11 @@ export class TabManager {
     }
     if (this.pair && this.pair.includes(t.id)) {
       const gap = 8
-      const half = Math.floor((this.rect.width - gap) / 2)
+      const left = Math.floor((this.rect.width - gap) * this.splitRatio)
       this.pair.forEach((id, i) => {
         const v = this.tabs.get(id)?.view
         if (!v) return
-        v.setBounds({ x: this.rect.x + (i === 0 ? 0 : half + gap), y: this.rect.y, width: i === 0 ? half : this.rect.width - half - gap, height: this.rect.height })
+        v.setBounds({ x: this.rect.x + (i === 0 ? 0 : left + gap), y: this.rect.y, width: i === 0 ? left : this.rect.width - left - gap, height: this.rect.height })
         v.setBorderRadius(16)
       })
       return
@@ -162,30 +203,86 @@ export class TabManager {
       const t = this.tabs.get(id)
       if (t?.view && this.showsPage(t)) this.h.win.contentView.addChildView(t.view)
     }
+    if (this.peekView) this.h.win.contentView.addChildView(this.peekView.view) // the preview stays on top of the page
     this.layout()
   }
 
   // ───── create / activate / close ─────
   private makeView(t: Tab): void {
     const view = new WebContentsView({
-      webPreferences: { session: this.h.sessionFor(t.priv), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
+      // Electron lets pages play sound without a click by default. Chrome's rule (needs a click or key press first) keeps background tabs quiet and idle.
+      webPreferences: { session: this.h.sessionFor(t.priv, t.spaceId), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true, autoplayPolicy: 'document-user-activation-required' }, // the session decides whether the checker runs at all
     })
     t.view = view
     const wc = view.webContents
+    if (t.muted) wc.setAudioMuted(true)
     const sync = () => this.h.onChange()
 
+    let gesture: { x: number; y: number; dirs: string[] } | null = null
+    wc.on('input-event', (_e, ev) => {
+      if (ev.type === 'mouseDown' || ev.type === 'keyDown' || ev.type === 'rawKeyDown' || ev.type === 'touchStart') t.lastInput = Date.now()
+      if (ev.type === 'mouseDown') {
+        const me = ev as Electron.MouseInputEvent
+        if (me.modifiers?.includes('shift')) t.lastShift = Date.now()
+        if (me.button === 'right' && this.h.mouseGestures?.()) {
+          gesture = { x: me.globalX ?? me.x ?? 0, y: me.globalY ?? me.y ?? 0, dirs: [] }
+        }
+      } else if (ev.type === 'mouseMove' && gesture) {
+        const me = ev as Electron.MouseInputEvent
+        const nx = me.globalX ?? me.x ?? 0
+        const ny = me.globalY ?? me.y ?? 0
+        const dx = nx - gesture.x
+        const dy = ny - gesture.y
+        if (Math.hypot(dx, dy) >= 28) {
+          const d = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'R' : 'L') : (dy > 0 ? 'D' : 'U')
+          if (gesture.dirs[gesture.dirs.length - 1] !== d) gesture.dirs.push(d)
+          gesture.x = nx; gesture.y = ny
+        }
+      } else if (ev.type === 'mouseUp' && gesture) {
+        const g = gesture
+        gesture = null
+        if (g.dirs.length) {
+          this.suppressMenuUntil = Date.now() + 300
+          const code = g.dirs.slice(0, 2).join('')
+          if (code === 'L') this.back()
+          else if (code === 'R') this.forward()
+          else if (code === 'D') { this.create(BLANK, true); this.h.onOpenCommand?.() }
+          else if (code === 'DR') this.close(t.id)
+          else if (code === 'U') void wc.executeJavaScript('window.scrollTo({top:0,behavior:"smooth"})', true).catch(() => {})
+          else if (code === 'UD') wc.reload()
+        }
+      }
+    })
     wc.setWindowOpenHandler(({ url }) => {
-      if (/^https?:/i.test(url)) this.create(url, true)
+      if (/^mailto:/i.test(url)) { this.openMail(url); return { action: 'deny' } }
+      if (!/^https?:/i.test(url)) { this.externalFrom(url, t.lastInput ?? 0); return { action: 'deny' } }
+      if (Date.now() - (t.lastShift ?? 0) < 600) { t.lastShift = 0; this.peek(url); return { action: 'deny' } }
+      if (this.h.blockPopups?.() && !popupAllowed(t.lastInput ?? 0, Date.now())) { this.h.onPopupBlocked?.(); return { action: 'deny' } }
+      t.lastInput = 0 // one window per gesture
+      this.create(this.clean(url), true, '', { afterTabId: t.id })
       return { action: 'deny' }
+    })
+    wc.on('will-navigate', (e) => {
+      if (/^mailto:/i.test(e.url)) { e.preventDefault(); this.openMail(e.url); return }
+      if (classifyScheme(e.url) === 'ask') { e.preventDefault(); this.externalFrom(e.url, t.lastInput ?? 0); return }
+      if (Date.now() - (t.lastShift ?? 0) < 600 && /^https?:/i.test(e.url)) {
+        t.lastShift = 0; e.preventDefault(); this.peek(e.url); return
+      }
+      const c = this.clean(e.url)
+      if (c !== e.url) { e.preventDefault(); wc.loadURL(c).catch(() => {}) }
     })
     wc.on('page-title-updated', (_e, title) => { t.title = title; if (!t.priv) this.h.onTitle(t.url, title); sync() })
     wc.on('did-start-navigation', (d) => {
       if (!d.isMainFrame || d.isSameDocument) return
+      t.prevInput = t.lastInput
+      t.lastInput = 0 // a click belongs to the page it was made on: the next page must be clicked again before it may open a window
+      t.content = undefined
       this.h.onMainNavigation?.(wc.id)
       if (t.error) { t.error = undefined; if (t.id === this.active) this.syncVisibility() }
     })
     wc.on('did-fail-load', (_e, code, desc, failedUrl, isMainFrame) => {
       if (!isMainFrame || code === -3) return // -3 = aborted by a newer navigation or by the user
+      if (classifyScheme(failedUrl) === 'ask') { this.externalFrom(failedUrl, t.prevInput ?? 0); return } // "Open in the app" links: no app, no error page
       if (/^https?:/i.test(failedUrl)) t.url = failedUrl
       t.error = friendlyError(desc)
       t.loading = false
@@ -196,12 +293,33 @@ export class TabManager {
     wc.on('focus', () => { if (this.pair?.includes(t.id) && this.active !== t.id) { this.active = t.id; this.lastBySpace.set(t.spaceId, t.id); this.h.onChange() } })
     wc.on('dom-ready', () => this.h.onPageReady?.(wc))
     wc.on('did-start-loading', () => { t.loading = true; sync() })
-    wc.on('did-stop-loading', () => { t.loading = false; sync() })
+    wc.on('did-stop-loading', () => {
+      t.loading = false
+      if (t.url !== BLANK && !t.error) {
+        void wc.executeJavaScript(EXTRACT_TEXT, true).then((txt) => {
+          if (typeof txt === 'string' && txt) t.content = txt
+        }).catch(() => {})
+      }
+      sync()
+    })
     wc.on('did-navigate', (_e, url) => { t.url = url; if (!t.priv) this.h.onVisit(url, t.title)
       sync() })
     wc.on('did-navigate-in-page', (_e, url) => { t.url = url; sync() })
     wc.on('audio-state-changed', () => { t.audible = wc.isCurrentlyAudible(); sync() })
-    wc.on('zoom-changed', sync)
+    wc.on('zoom-changed', (_e, dir) => this.zoomOf(wc, dir === 'in' ? 1 : -1)) // Ctrl + mouse wheel; the engine leaves the zooming to us
+    wc.on('update-target-url', (_e, url) => { void wc.executeJavaScript(linkStatusScript(url)).catch(() => {}) }) // the address under the mouse, like in every browser
+    wc.on('render-process-gone', (_e, d) => {
+      if (d.reason === 'clean-exit') return
+      t.error = { title: 'Dieser Tab ist abgestürzt', hint: d.reason === 'oom' ? 'Ihm ging der Speicher aus. Lade ihn neu oder schließe andere Tabs.' : 'Sein Prozess wurde beendet. Neu laden holt die Seite zurück.' }
+      t.loading = false
+      if (t.id === this.active) this.syncVisibility()
+      sync()
+    })
+    // A page that asks "leave this page?" would otherwise block the navigation without a word.
+    wc.on('will-prevent-unload', (e) => {
+      const r = dialog.showMessageBoxSync(this.h.win as never, { type: 'question', buttons: ['Seite verlassen', 'Bleiben'], defaultId: 1, cancelId: 1, title: 'Seite verlassen?', message: 'Diese Seite fragt, ob du sie verlassen willst.', detail: 'Nicht gespeicherte Änderungen können verloren gehen.' })
+      if (r === 0) e.preventDefault() // preventDefault = ignore the page's objection
+    })
     wc.on('found-in-page', (_e, r) => this.h.onFind({ active: r.activeMatchOrdinal, total: r.matches }))
     wc.on('before-input-event', (e, input) => {
       if (input.type === 'keyDown' && this.h.onKey(input, wc)) e.preventDefault()
@@ -215,31 +333,79 @@ export class TabManager {
   }
 
   private contextMenu(wc: WebContents, p: Electron.ContextMenuParams): void {
+    if (Date.now() < this.suppressMenuUntil) return
     const items: Electron.MenuItemConstructorOptions[] = []
     if (p.linkURL) {
+      const parentId = this.idByWc(wc)
       items.push(
-        { label: 'Link in neuem Tab öffnen', click: () => this.create(p.linkURL, false) },
-        { label: 'Link-Adresse kopieren', click: () => clipboard.writeText(p.linkURL) },
+        { label: 'Link in neuem Tab öffnen', click: () => this.create(this.clean(p.linkURL), false, '', { afterTabId: parentId }) },
+        { label: 'Link als Vorschau öffnen', click: () => this.peek(p.linkURL) },
+        { label: 'Link in privatem Tab öffnen', click: () => this.create(this.clean(p.linkURL), false, '', { priv: true }) },
+        { label: 'Link zur Leseliste', click: () => this.h.readLater?.(this.clean(p.linkURL), p.linkText) },
+        { label: 'Link-Adresse kopieren', click: () => clipboard.writeText(this.clean(p.linkURL)) },
         { type: 'separator' },
       )
     }
+    if (p.mediaType === 'image' && p.srcURL) {
+      items.push(
+        { label: 'Bild in neuem Tab öffnen', click: () => this.create(p.srcURL, false) },
+        { label: 'Bild kopieren', click: () => wc.copyImageAt(p.x, p.y) },
+        { label: 'Bild speichern', click: () => wc.downloadURL(p.srcURL) },
+        { label: 'Bildadresse kopieren', click: () => clipboard.writeText(p.srcURL) },
+        { type: 'separator' },
+      )
+    }
+    if (p.mediaType === 'video' || p.mediaType === 'audio') {
+      items.push(
+        { label: p.mediaType === 'video' ? 'Video-Adresse kopieren' : 'Audio-Adresse kopieren', click: () => clipboard.writeText(p.srcURL) },
+        { label: 'Medium speichern', click: () => wc.downloadURL(p.srcURL) },
+        ...(p.mediaType === 'video' ? [{ label: 'Bild-in-Bild', click: () => { void wc.executeJavaScript(PIP, true).catch(() => {}) } }] : []),
+        { type: 'separator' },
+      )
+    }
+    if (p.misspelledWord) {
+      items.push(
+        ...p.dictionarySuggestions.slice(0, 5).map((s) => ({ label: s, click: () => wc.replaceMisspelling(s) })),
+        ...(p.dictionarySuggestions.length ? [{ type: 'separator' as const }] : []),
+        { label: 'Zum Wörterbuch hinzufügen', click: () => wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) },
+        { type: 'separator' },
+      )
+    }
+    const sel = p.selectionText.trim()
     if (p.isEditable) {
-      items.push({ label: 'Ausschneiden', role: 'cut' }, { label: 'Kopieren', role: 'copy' }, { label: 'Einfügen', role: 'paste' }, { type: 'separator' })
-    } else if (p.selectionText) {
-      items.push({ label: 'Kopieren', role: 'copy' }, { type: 'separator' })
+      items.push(
+        { label: 'Rückgängig', role: 'undo' }, { label: 'Wiederholen', role: 'redo' }, { type: 'separator' },
+        { label: 'Ausschneiden', role: 'cut' }, { label: 'Kopieren', role: 'copy' }, { label: 'Einfügen', role: 'paste' }, { label: 'Alles auswählen', role: 'selectAll' },
+        { type: 'separator' },
+      )
+    } else if (sel) {
+      const short = sel.length > 24 ? `${sel.slice(0, 24)}…` : sel
+      items.push(
+        { label: 'Kopieren', role: 'copy' },
+        { label: 'Textstelle markieren', click: () => this.h.onContextHighlight?.(wc, sel) },
+        { label: 'Link zu dieser Textstelle kopieren', click: () => { const l = textFragmentUrl(wc.getURL(), sel); if (l) clipboard.writeText(l) } },
+        { label: `„${short}“ suchen`, click: () => this.create(this.h.engine().template.replace('%s', encodeURIComponent(sel)), false, '', { afterTabId: this.idByWc(wc) }) },
+        { type: 'separator' },
+      )
     }
     items.push(
       { label: 'Zurück', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() },
       { label: 'Vor', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() },
       { label: 'Neu laden', click: () => wc.reload() },
+      { type: 'separator' },
+      { label: 'Adresse kopieren', click: () => clipboard.writeText(wc.getURL()) },
+      { label: 'Drucken …', click: () => wc.print() },
+      { label: 'Element untersuchen', click: () => { if (!wc.isDevToolsOpened()) wc.openDevTools({ mode: 'detach' }); wc.inspectElement(p.x, p.y) } },
     )
     Menu.buildFromTemplate(items).popup()
   }
 
-  create(input: string = BLANK, focus = true, title = '', o: { priv?: boolean; spaceId?: string; pinId?: string } = {}): number {
-    const t: Tab = { id: this.nextId++, url: BLANK, title, view: null, lastActive: Date.now(), loading: false, audible: false, spaceId: o.spaceId ?? this.current()?.spaceId ?? this.h.spaceId(), pinId: o.pinId, priv: !!o.priv }
+  create(input: string = BLANK, focus = true, title = '', o: { priv?: boolean; spaceId?: string; pinId?: string; afterTabId?: number; customTitle?: string } = {}): number {
+    const t: Tab = { id: this.nextId++, url: BLANK, title, ...(o.customTitle ? { customTitle: o.customTitle } : {}), view: null, lastActive: Date.now(), loading: false, audible: false, spaceId: o.spaceId ?? this.current()?.spaceId ?? this.h.spaceId(), pinId: o.pinId, priv: !!o.priv }
     this.tabs.set(t.id, t)
-    this.order.push(t.id)
+    const afterIdx = o.afterTabId !== undefined ? this.order.indexOf(o.afterTabId) : -1
+    if (afterIdx >= 0) this.order.splice(afterIdx + 1, 0, t.id)
+    else this.order.push(t.id)
     if (input !== BLANK) t.url = this.resolve(input)
     if (focus) this.activate(t.id)
     else this.h.onChange()
@@ -247,8 +413,8 @@ export class TabManager {
   }
 
   // Restore a tab as sleeping: no view, no renderer, until it is activated.
-  createSleeping(url: string, title: string, spaceId: string, pinId?: string): number {
-    const t: Tab = { id: this.nextId++, url, title, view: null, lastActive: 0, loading: false, audible: false, spaceId, pinId, priv: false }
+  createSleeping(url: string, title: string, spaceId: string, pinId?: string, lastActive = Date.now(), customTitle?: string): number {
+    const t: Tab = { id: this.nextId++, url, title, ...(customTitle ? { customTitle } : {}), view: null, lastActive, loading: false, audible: false, spaceId, pinId, priv: false }
     this.tabs.set(t.id, t)
     this.order.push(t.id)
     return t.id
@@ -269,19 +435,93 @@ export class TabManager {
     return undefined
   }
 
+  // The speaker icon on a tab is the mute switch. The choice survives a sleep: the view is rebuilt muted.
+  toggleMute(id: number): void {
+    const t = this.tabs.get(id)
+    if (!t) return
+    t.muted = !t.muted
+    t.view?.webContents.setAudioMuted(t.muted)
+    this.h.onChange()
+  }
+
+  closeOthers(id: number): void {
+    const keep = this.tabs.get(id)
+    if (!keep) return
+    for (const o of [...this.inSpace(keep.spaceId)]) if (o !== id && !this.tabs.get(o)?.pinId) this.close(o)
+  }
+
+  closeBelow(id: number): void {
+    const ref = this.tabs.get(id)
+    if (!ref) return
+    const ids = this.inSpace(ref.spaceId)
+    const idx = ids.indexOf(id)
+    if (idx < 0) return
+    for (const o of ids.slice(idx + 1)) if (!this.tabs.get(o)?.pinId) this.close(o)
+  }
+
+  closeDuplicates(spaceId: string): number {
+    const seen = new Set<string>()
+    let n = 0
+    for (const id of [...this.inSpace(spaceId)]) {
+      const t = this.tabs.get(id)
+      if (!t || t.url === BLANK || t.pinId) continue
+      const key = t.url.replace(/#.*$/, '')
+      if (seen.has(key)) { if (id !== this.active) { this.close(id, true); n++ } }
+      else seen.add(key)
+    }
+    return n
+  }
+
+  sleepOthers(keepId: number): number {
+    let n = 0
+    for (const t of this.tabs.values()) {
+      if (t.id !== keepId && !this.pair?.includes(t.id) && !t.keepAwake && !t.audible && this.sleep(t.id)) n++
+    }
+    return n
+  }
+
+  renameTab(id: number, name: string): void {
+    const t = this.tabs.get(id)
+    if (!t) return
+    const clean = name.trim().slice(0, 80)
+    t.customTitle = clean || undefined
+    this.h.onChange()
+  }
+
+  duplicate(id: number): void {
+    const t = this.tabs.get(id)
+    if (t && t.url !== BLANK) this.create(t.url, true, t.title, { priv: t.priv, spaceId: t.spaceId, afterTabId: t.id })
+  }
+
   activateByWc(wc: WebContents): void { const id = this.idByWc(wc); if (id !== undefined) this.activate(id) }
   closeByWc(wc: WebContents): void { const id = this.idByWc(wc); if (id !== undefined) this.close(id) }
 
   private resolve(input: string): string {
     const e = this.h.engine()
-    return resolveInput(input, e.template, e.httpsUpgrade)?.url ?? BLANK
+    const url = resolveInput(input, e.template, e.httpsUpgrade, e.keywords)?.url ?? BLANK
+    return this.clean(url)
+  }
+
+  private clean(url: string): string {
+    return this.h.cleanLinks?.() === false ? url : cleanUrl(url)
+  }
+
+  // A mailto: link goes to the chosen webmail, or to the system's mail app when none is set.
+  private openMail(url: string): void {
+    const target = mailUrl(url, this.h.mailTemplate?.() ?? '')
+    if (target) this.create(target, true)
+    else void shell.openExternal(url)
   }
 
   activate(id: number): void {
     const t = this.tabs.get(id)
     if (!t) return
+    this.closePeek()
     const prev = this.current()
-    if (prev && prev !== t) prev.lastActive = Date.now()
+    if (prev && prev !== t) {
+      prev.lastActive = Date.now()
+      if (prev.view && this.h.autoPip?.()) void prev.view.webContents.executeJavaScript(AUTO_PIP_ENTER, true).catch(() => {})
+    }
     if (this.pair && !this.pair.includes(id)) this.pair = null // leaving the pair ends the split
     this.active = id
     this.lastBySpace.set(t.spaceId, id)
@@ -289,11 +529,25 @@ export class TabManager {
     if (t.url !== BLANK && !t.view) {
       this.makeView(t)
       t.view!.webContents.loadURL(t.url).catch(() => {})
+    } else if (t.view && this.h.autoPip?.()) {
+      void t.view.webContents.executeJavaScript(AUTO_PIP_EXIT, true).catch(() => {})
     }
     this.h.onFind({ open: false, active: 0, total: 0 })
     if (t.view) this.h.onActivated?.(t.view.webContents)
     this.syncVisibility()
+    this.enforceCap()
     this.h.onChange()
+  }
+
+  // Waking a tab can push the count of live renderers over the cap: the least recently used idle tab goes to sleep.
+  private enforceCap(): void {
+    const max = this.h.maxAwake?.() ?? 0
+    if (max <= 0) return
+    const awake = [...this.tabs.values()].filter((x) => x.view).map((x) => ({
+      id: x.id, lastActive: x.lastActive,
+      keep: x.id === this.active || !!this.pair?.includes(x.id) || x.audible || x.loading || !!x.keepAwake,
+    }))
+    for (const id of overflowToSleep(awake, max)) this.sleep(id)
   }
 
   navigate(input: string, id: number | null = this.active): void {
@@ -309,11 +563,11 @@ export class TabManager {
     this.h.onChange()
   }
 
-  close(id: number): void {
+  close(id: number, silent = false): void {
     const t = this.tabs.get(id)
     if (!t) return
-    if (t.url !== BLANK && !t.priv) { this.closed.push({ url: t.url, title: t.title }); this.h.onClosed?.(t.title) }
-    if (this.closed.length > 20) this.closed.shift()
+    if (t.url !== BLANK && !t.priv) { this.closed.push({ url: t.url, title: t.title }); if (!silent) this.h.onClosed?.(t.title) }
+    if (this.closed.length > 50) this.closed.shift()
     const next = nextActiveAfterClose(this.inSpace(t.spaceId), id, this.active)
     this.order = this.order.filter((x) => x !== id)
     this.tabs.delete(id)
@@ -404,8 +658,23 @@ export class TabManager {
   moveTab(id: number, spaceId: string): void {
     const t = this.tabs.get(id)
     if (!t || t.spaceId === spaceId) return
+    const oldSes = t.view ? this.h.sessionFor(t.priv, t.spaceId) : null
     t.spaceId = spaceId
+    const newSes = this.h.sessionFor(t.priv, spaceId)
+    if (t.view && oldSes !== newSes) {
+      this.destroyView(t)
+      if (this.active === id && t.url !== BLANK) { this.makeView(t); t.view!.webContents.loadURL(t.url).catch(() => {}); this.syncVisibility() }
+    }
     if (this.active === id) this.lastBySpace.set(spaceId, id) // the active tab drags the view into its new space
+    this.h.onChange()
+  }
+
+  recreateSpaceViews(spaceId: string): void {
+    for (const t of this.tabs.values()) {
+      if (t.spaceId !== spaceId || t.priv || !t.view) continue
+      this.destroyView(t)
+      if (t.id === this.active && t.url !== BLANK) { this.makeView(t); t.view!.webContents.loadURL(t.url).catch(() => {}); this.syncVisibility() }
+    }
     this.h.onChange()
   }
 
@@ -440,9 +709,18 @@ export class TabManager {
   stop(): void { this.currentWc()?.stop() }
   zoom(dir: 1 | -1 | 0): void {
     const wc = this.currentWc()
-    if (!wc) return
+    if (wc) this.zoomOf(wc, dir)
+  }
+  private zoomOf(wc: WebContents, dir: 1 | -1 | 0): void {
     wc.setZoomLevel(dir === 0 ? 0 : Math.max(-3, Math.min(5, wc.getZoomLevel() + dir * 0.5)))
     this.h.onChange()
+  }
+
+  // A link wants to start another program. Only right after a click or key press in the page, and only after the user said yes.
+  private externalFrom(url: string, inputAt: number): void {
+    if (classifyScheme(url) !== 'ask') return
+    if (Date.now() - inputAt > 5000) return
+    this.h.onExternal?.(url)
   }
   find(text: string, forward = true, next = false): void {
     const wc = this.currentWc()
@@ -465,5 +743,101 @@ export class TabManager {
     return true
   }
 
+  splitWith(id: number): boolean {
+    const cur = this.current()
+    const target = this.tabs.get(id)
+    if (!cur || !target || cur.id === target.id || cur.spaceId !== target.spaceId || cur.priv !== target.priv) return false
+    this.pair = [cur.id, target.id]
+    this.ensureView(cur.id)
+    this.ensureView(target.id)
+    this.syncVisibility()
+    this.h.onChange()
+    return true
+  }
+
+  swapSplit(): boolean {
+    if (!this.pair) return false
+    this.pair = [this.pair[1], this.pair[0]]
+    this.syncVisibility()
+    this.h.onChange()
+    return true
+  }
+
+  setSplitRatio(r: number): void {
+    if (!Number.isFinite(r)) return
+    this.splitRatio = Math.max(0.2, Math.min(0.8, r))
+    this.layout()
+  }
+
   focusPage(): void { this.currentWc()?.focus() }
+
+  // Closes tabs nobody has looked at for hours. They stay in the reopen list (Ctrl+Shift+T).
+  // Pinned, kept-awake, audible and split tabs and the one in front are left alone.
+  closeIdle(now = Date.now()): number {
+    const hours = this.h.closeAfterHours?.() ?? 0
+    if (hours <= 0) return 0
+    let n = 0
+    for (const t of [...this.tabs.values()]) {
+      if (t.id === this.active || this.pair?.includes(t.id) || t.pinId || t.keepAwake || t.audible || t.url === BLANK) continue
+      if (now - t.lastActive > hours * 3_600_000) { this.close(t.id, true); n++ }
+    }
+    return n
+  }
+
+  // ───── peek: a link in a panel over the page. Esc puts it away, Ctrl+Enter keeps it as a tab ─────
+  private peekView: { view: WebContentsView; url: string } | null = null
+
+  hasPeek(): boolean { return this.peekView !== null }
+
+  peek(url: string): void {
+    if (!/^https?:/i.test(url)) return
+    this.closePeek()
+    const cur = this.current()
+    const view = new WebContentsView({
+      webPreferences: { session: this.h.sessionFor(!!cur?.priv, cur?.spaceId ?? this.h.spaceId()), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
+    })
+    const wc = view.webContents
+    this.peekView = { view, url }
+    wc.setWindowOpenHandler(({ url: u }) => {
+      if (/^https?:/i.test(u)) wc.loadURL(this.clean(u)).catch(() => {})
+      return { action: 'deny' }
+    })
+    wc.on('did-navigate', (_e, u) => { if (this.peekView?.view === view) { this.peekView.url = u; this.h.onChange() } })
+    wc.on('before-input-event', (e, input) => {
+      if (input.type !== 'keyDown') return
+      if (input.key === 'Escape') { e.preventDefault(); this.closePeek() }
+      else if (input.key === 'Enter' && input.control) { e.preventDefault(); this.keepPeek() }
+    })
+    this.h.win.contentView.addChildView(view)
+    view.setBorderRadius(16)
+    this.layoutPeek()
+    wc.loadURL(this.clean(url)).catch(() => {})
+    wc.focus()
+    this.h.onChange()
+  }
+
+  closePeek(): void {
+    const p = this.peekView
+    if (!p) return
+    this.peekView = null
+    this.h.win.contentView.removeChildView(p.view)
+    p.view.webContents.close()
+    this.focusPage()
+    this.h.onChange()
+  }
+
+  keepPeek(): void {
+    const url = this.peekView?.url
+    if (!url) return
+    this.closePeek()
+    this.create(url, true, '', { afterTabId: this.active ?? undefined })
+  }
+
+  private layoutPeek(): void {
+    if (!this.peekView) return
+    const r = this.rect
+    const dx = Math.round(r.width * 0.06)
+    const dy = Math.round(r.height * 0.04)
+    this.peekView.view.setBounds({ x: r.x + dx, y: r.y + dy, width: Math.max(0, r.width - 2 * dx), height: Math.max(0, r.height - 2 * dy) })
+  }
 }

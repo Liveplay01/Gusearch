@@ -20,7 +20,7 @@ export async function until(fn, what, ms = 8000) {
   }
 }
 
-export async function launch({ port, env = {}, pages = {} }) {
+export async function launch({ port, env = {}, pages = {}, args = [] }) {
   const profile = mkdtempSync(join(tmpdir(), 'gus-e2e-'))
   const server = createServer((req, res) => {
     const html = pages[req.url?.split('?')[0] ?? ''] ?? '<title>404</title>'
@@ -28,7 +28,7 @@ export async function launch({ port, env = {}, pages = {} }) {
   })
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
   const origin = `127.0.0.1:${server.address().port}`
-  const proc = spawn(electron, ['.'], { cwd: appDir, env: { ...process.env, GUS_USER_DATA: profile, GUS_TEST_PORT: String(port), ...env }, stdio: 'ignore' })
+  const proc = spawn(electron, ['.', ...args], { cwd: appDir, env: { ...process.env, GUS_USER_DATA: profile, GUS_TEST_PORT: String(port), ...env }, stdio: 'ignore' })
   let browser
   let ui
   try {
@@ -43,12 +43,12 @@ export async function launch({ port, env = {}, pages = {} }) {
   const errors = []
   ui.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
   ui.on('pageerror', (e) => errors.push(String(e)))
-  await until(() => ui.evaluate(() => document.querySelectorAll('.tab').length === 1), 'first tab')
+  await until(() => ui.evaluate(() => document.querySelectorAll('.tab:not([data-closing])').length === 1), 'first tab')
 
   const h = {
     ui, browser, origin, profile, errors, pid: proc.pid,
     page: (part) => browser.contexts()[0].pages().find((p) => p.url().includes(part)),
-    tabs: () => ui.evaluate(() => [...document.querySelectorAll('.tab')].map((e) => ({ title: e.querySelector('.title').textContent, selected: e.getAttribute('aria-selected') === 'true', state: e.dataset.state ?? '' }))),
+    tabs: () => ui.evaluate(() => [...document.querySelectorAll('.tab:not([data-closing])')].map((e) => ({ title: e.querySelector('.title').textContent, selected: e.getAttribute('aria-selected') === 'true', state: e.dataset.state ?? '' }))),
     screen: () => ui.evaluate(() => document.body.dataset.screen),
     press: (accel) => ui.evaluate((a) => window.gus.invoke('test:key', a), accel),
     async go(text) {

@@ -3,17 +3,25 @@ import { parse, TomlError } from 'smol-toml'
 import { parseAccel } from './keys.ts'
 import { ACTIONS, type ActionName } from './actions.ts'
 import { validateSite, type SiteRule } from './sites.ts'
+import { validateKeyword, type Keyword } from './keywords.ts'
+import { validProxy } from './proxy.ts'
+import { validMailTemplate } from './mail.ts'
+import { isAccent } from './color.ts'
 
 export { ACTIONS, type ActionName }
 
 export type Config = {
-  appearance: { theme: 'light' | 'dark' | 'system'; accent: string; tab_radius: string; layout: 'left' | 'right' | 'compact'; theme_css: string }
-  search: { engine: string }
-  tabs: { sleep_after_minutes: number; restore_session: boolean }
-  privacy: { https_upgrade: boolean; blocker: boolean }
+  appearance: { theme: 'light' | 'dark' | 'system'; accent: string; icon: 'accent' | 'white' | 'black'; tab_radius: string; layout: 'left' | 'right' | 'compact' | 'top'; density: 'compact' | 'normal' | 'roomy'; ui_scale: number; theme_css: string; fast_mode: boolean }
+  search: { engine: string; mail: string; translate: string }
+  tabs: { sleep_after_minutes: number; max_awake: number; restore_session: boolean; close_after_hours: number; auto_pip: boolean; mouse_gestures: boolean; home: string }
+  privacy: { https_upgrade: boolean; blocker: boolean; clean_links: boolean; block_popups: boolean; proxy: string; send_gpc: boolean; block_third_party_cookies: boolean; clear_on_exit: boolean }
+  web: { spellcheck: string }
+  downloads: { dir: string; ask: boolean }
+  window: { launcher_key: string }
   sync: { interval_minutes: number }
   keys: Record<ActionName, string>
   sites: SiteRule[]
+  keywords: Keyword[]
 }
 
 type Rule =
@@ -22,21 +30,54 @@ type Rule =
   | { t: 'int'; min: number; max: number; def: number }
   | { t: 'engine'; def: string }
   | { t: 'name'; def: string }
+  | { t: 'proxy'; def: string }
+  | { t: 'mail'; def: string }
+  | { t: 'accel'; def: string }
+  | { t: 'accent'; def: string }
+  | { t: 'url'; def: string }
+  | { t: 'langs'; def: string }
+  | { t: 'dir'; def: string }
+  | { t: 'wrap'; def: string }
 
 const SCHEMA: Record<string, Record<string, Rule>> = {
   appearance: {
     theme: { t: 'enum', values: ['light', 'dark', 'system'], def: 'system' },
-    accent: { t: 'enum', values: ['orange', 'blue', 'green', 'violet', 'rose'], def: 'orange' },
+    accent: { t: 'accent', def: 'orange' },
+    icon: { t: 'enum', values: ['accent', 'white', 'black'], def: 'accent' },
     tab_radius: { t: 'enum', values: ['pill', 'round', 'square'], def: 'round' },
-    layout: { t: 'enum', values: ['left', 'right', 'compact'], def: 'left' },
+    layout: { t: 'enum', values: ['left', 'right', 'compact', 'top'], def: 'left' },
+    density: { t: 'enum', values: ['compact', 'normal', 'roomy'], def: 'normal' },
+    ui_scale: { t: 'int', min: 70, max: 160, def: 100 },
     theme_css: { t: 'name', def: '' },
+    fast_mode: { t: 'bool', def: false },
   },
-  search: { engine: { t: 'engine', def: 'https://duckduckgo.com/?q=%s' } },
+  search: {
+    engine: { t: 'engine', def: 'https://duckduckgo.com/?q=%s' },
+    mail: { t: 'mail', def: '' },
+    translate: { t: 'wrap', def: 'https://translate.google.com/translate?sl=auto&tl=de&u=%s' },
+  },
   tabs: {
-    sleep_after_minutes: { t: 'int', min: 0, max: 1440, def: 20 },
+    sleep_after_minutes: { t: 'int', min: 0, max: 1440, def: 10 },
+    max_awake: { t: 'int', min: 0, max: 64, def: 8 },
     restore_session: { t: 'bool', def: true },
+    close_after_hours: { t: 'int', min: 0, max: 8760, def: 0 },
+    auto_pip: { t: 'bool', def: false },
+    mouse_gestures: { t: 'bool', def: true },
+    home: { t: 'url', def: '' },
   },
-  privacy: { https_upgrade: { t: 'bool', def: true }, blocker: { t: 'bool', def: true } },
+  privacy: {
+    https_upgrade: { t: 'bool', def: true },
+    blocker: { t: 'bool', def: true },
+    clean_links: { t: 'bool', def: true },
+    block_popups: { t: 'bool', def: true },
+    proxy: { t: 'proxy', def: '' },
+    send_gpc: { t: 'bool', def: true },
+    block_third_party_cookies: { t: 'bool', def: false },
+    clear_on_exit: { t: 'bool', def: false },
+  },
+  web: { spellcheck: { t: 'langs', def: '' } },
+  downloads: { dir: { t: 'dir', def: '' }, ask: { t: 'bool', def: false } },
+  window: { launcher_key: { t: 'accel', def: '' } },
   sync: { interval_minutes: { t: 'int', min: 0, max: 1440, def: 15 } },
 }
 
@@ -53,6 +94,7 @@ export function defaults(): Config {
   }
   c.keys = { ...ACTIONS }
   c.sites = []
+  c.keywords = []
   return c as unknown as Config
 }
 
@@ -63,6 +105,14 @@ function check(rule: Rule, v: unknown): string | null {
     case 'int': return Number.isInteger(v) && (v as number) >= rule.min && (v as number) <= rule.max ? null : `erwartet eine ganze Zahl von ${rule.min} bis ${rule.max}`
     case 'name': return typeof v === 'string' && /^[\w-]{0,40}$/.test(v) ? null : 'erwartet einen Dateinamen ohne Endung (Buchstaben, Ziffern, - und _)'
     case 'engine': return typeof v === 'string' && v.startsWith('https://') && v.includes('%s') ? null : 'erwartet eine https-Adresse mit %s'
+    case 'proxy': return typeof v === 'string' && validProxy(v) ? null : 'erwartet leer oder z. B. socks5://127.0.0.1:9050 (http, https, socks4, socks5)'
+    case 'mail': return typeof v === 'string' && validMailTemplate(v) ? null : 'erwartet leer oder eine https-Adresse mit %s für den Empfänger'
+    case 'accent': return isAccent(v) ? null : 'erlaubt: orange, blue, green, violet, rose oder eine Farbe wie #2F6FE4'
+    case 'url': return typeof v === 'string' && (v === '' || /^(https?:\/\/|file:\/\/)\S+$/i.test(v)) && v.length <= 500 ? null : 'erwartet leer oder eine Adresse mit https://'
+    case 'langs': return typeof v === 'string' && /^([a-z]{2,3}(-[A-Za-z]{2,4})?)?(\s*,\s*[a-z]{2,3}(-[A-Za-z]{2,4})?)*$/.test(v.trim()) ? null : 'erwartet leer oder Sprachcodes wie "de,en-US"'
+    case 'dir': return typeof v === 'string' && v.length <= 260 && !/[<>"|?*\0]/.test(v) ? null : 'erwartet leer (Downloads-Ordner) oder einen Ordnerpfad'
+    case 'wrap': return typeof v === 'string' && v.startsWith('https://') && v.includes('%s') && v.length <= 500 ? null : 'erwartet eine https-Adresse mit %s (die Seitenadresse)'
+    case 'accel': return typeof v === 'string' && (v === '' || parseAccel(v)) ? null : 'erwartet leer oder ein Kürzel wie Ctrl+Alt+Space'
   }
 }
 
@@ -99,6 +149,15 @@ export function loadConfig(text: string): Loaded {
         const r = validateSite(item)
         if (r.rule) config.sites.push(r.rule)
         else issues.push({ level: 'error', message: `sites #${i + 1}: ${r.error}` })
+      })
+      continue
+    }
+    if (sec === 'keywords') {
+      if (!Array.isArray(body)) { issues.push({ level: 'error', message: '[[keywords]] muss eine Liste von Einträgen sein' }); continue }
+      body.forEach((item, i) => {
+        const r = validateKeyword(item)
+        if (r.keyword) config.keywords.push(r.keyword)
+        else issues.push({ level: 'error', message: `keywords #${i + 1}: ${r.error}` })
       })
       continue
     }

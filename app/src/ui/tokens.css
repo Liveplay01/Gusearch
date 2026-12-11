@@ -50,7 +50,11 @@
   /* motion */
   --ease-out: cubic-bezier(.22, 1, .36, 1);
   --ease-spring: cubic-bezier(.32, .72, 0, 1);
+  --ease-settle: cubic-bezier(.32, .72, 0, 1);   /* same curve, no overshoot: a fast start that settles softly */
   --dur-fast: 150ms; --dur-base: 250ms;
+  --dur-enter: 260ms;   /* things arriving: panels, bars, new tabs */
+  --dur-exit: 140ms;    /* things leaving are quicker and quieter than they arrived (keep in sync with EXIT_MS in ui.ts) */
+  --dur-slow: 420ms;    /* start page only */
 
   /* depth: warm tinted, offset + blur */
   --shadow-sm: 0 1px 2px rgba(28, 20, 16, .06);
@@ -74,6 +78,13 @@
   --destructive: #FF8A80;
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, .4);
   --shadow-float: 0 12px 40px rgba(0, 0, 0, .55), 0 2px 6px rgba(0, 0, 0, .4);
+}
+
+/* Fast mode ([appearance] fast_mode): no durations, no soft shadows. shell.css switches the animations themselves off. */
+[data-fast] {
+  --dur-fast: 0ms; --dur-base: 0ms; --dur-enter: 0ms; --dur-exit: 0ms; --dur-slow: 0ms;
+  --shadow-sm: none;
+  --shadow-float: 0 0 0 1px var(--line);
 }
 
 /* accent choices (AA text pairs precomputed per theme) */

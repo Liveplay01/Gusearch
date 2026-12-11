@@ -1,0 +1,35 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "bounce-easing",
+        "value": "var(--ease-spring)",
+        "files": [
+          "c:/Users/Einrichtung/Documents/GitHub/Gusearch/app/src/ui/shell.css"
+        ],
+        "createdAt": "2026-12-11T07:31:10.826Z",
+        "reason": "Claude: --ease-spring is cubic-bezier(.32,.72,0,1) (docs/03), control points stay within 0..1 so it does not overshoot; detector matches the name only. Not user confirmed."
+      },
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "files": [
+          "c:/Users/Einrichtung/Documents/GitHub/Gusearch/app/src/ui/tokens.css"
+        ],
+        "createdAt": "2026-12-11T07:56:00.043Z",
+        "reason": "Claude: Inter is the documented brand font taken from gustaff.dev (docs/03-designsprache.md, PRODUCT.md Brand Commitments); predates this session. Not user confirmed in this session."
+      },
+      {
+        "rule": "clipped-overflow-container",
+        "value": "*",
+        "files": [
+          "src/ui/index.html"
+        ],
+        "createdAt": "2026-12-11T08:51:09.544Z",
+        "reason": "assistant: app shell, body{overflow:hidden} in shell.css since the first commit so the window never scrolls; positioned children are fixed/absolute overlays inside the viewport"
+      }
+    ]
+  }
+}

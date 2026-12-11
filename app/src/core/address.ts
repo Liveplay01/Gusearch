@@ -1,4 +1,6 @@
 // Turns what the user typed into a URL or a search. Pure, no Electron.
+import { expandKeyword, type Keyword } from './keywords.ts'
+
 export type Resolved = { kind: 'url' | 'search'; url: string }
 
 export const DEFAULT_ENGINE = 'https://duckduckgo.com/?q=%s'
@@ -9,7 +11,7 @@ const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/
 const DOMAIN = /^([a-z0-9-]+\.)+[a-z]{2,}$/i
 
 // Schemes we open when typed. javascript: and data: are never opened from the bar.
-const ALLOWED = new Set(['http:', 'https:', 'file:', 'about:'])
+const ALLOWED = new Set(['http:', 'https:', 'file:', 'about:', 'view-source:'])
 
 function isLocalHost(host: string): boolean {
   if (host === 'localhost' || host.endsWith('.localhost')) return true
@@ -37,9 +39,12 @@ export function search(query: string, engine: string): Resolved {
   return { kind: 'search', url: tpl.replace('%s', encodeURIComponent(query)) }
 }
 
-export function resolveInput(raw: string, engine: string = DEFAULT_ENGINE, httpsUpgrade = true): Resolved | null {
+export function resolveInput(raw: string, engine: string = DEFAULT_ENGINE, httpsUpgrade = true, keywords: Keyword[] = []): Resolved | null {
   const s = raw.trim()
   if (!s) return null
+
+  const kw = expandKeyword(s, keywords)
+  if (kw) return { kind: 'search', url: kw }
 
   const scheme = SCHEME.exec(s)
   if (scheme && !HOST_PORT.test(s)) {
