@@ -57,6 +57,7 @@ export type TabHost = {
   onContextHighlight?: (wc: WebContents, text: string) => void
   onPopupBlocked?: () => void
   sleepAfterMinutes: () => number
+  keepAwakeFor?: (url: string) => boolean // persistent website exception, in addition to the one-tab switch
   maxAwake?: () => number // cap on tabs with a live renderer; 0 or missing = no cap
   onChange: () => void
   onFind: (f: Partial<FindState>) => void
@@ -593,7 +594,7 @@ export class TabManager {
     if (max <= 0) return
     const awake = [...this.tabs.values()].filter((x) => x.view).map((x) => ({
       id: x.id, lastActive: x.lastActive,
-      keep: x.id === this.active || !!this.pair?.includes(x.id) || x.audible || x.loading || !!x.keepAwake,
+      keep: x.id === this.active || !!this.pair?.includes(x.id) || x.audible || x.loading || !!x.keepAwake || !!this.h.keepAwakeFor?.(x.url),
     }))
     for (const id of overflowToSleep(awake, max)) this.sleep(id)
   }
@@ -658,7 +659,7 @@ export class TabManager {
   sleepIdle(now = Date.now()): number {
     let n = 0
     for (const t of this.tabs.values()) {
-      if (shouldSleep({ active: t.id === this.active || !!this.pair?.includes(t.id), audible: t.audible, loading: t.loading, lastActive: t.lastActive, awake: !!t.view, keepAwake: t.keepAwake }, now, this.h.sleepAfterMinutes())) {
+      if (shouldSleep({ active: t.id === this.active || !!this.pair?.includes(t.id), audible: t.audible, loading: t.loading, lastActive: t.lastActive, awake: !!t.keepAwake || !!this.h.keepAwakeFor?.(t.url) }, now, this.h.sleepAfterMinutes())) {
         if (this.sleep(t.id)) n++
       }
     }

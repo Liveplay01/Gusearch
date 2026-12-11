@@ -553,6 +553,9 @@ form.block input { width: 140px; min-width: 0; height: 30px; border: 0; outline:
 .si-badge[data-sec='insecure'] { color: var(--destructive); }
 .si-stat { font-size: var(--t-sm); color: var(--text-muted); }
 .pop-actions .row { min-height: 44px; padding: var(--s2) 0; }
+.si-zoom { width: 86px; min-height: 30px; padding: 3px 7px; font-size: 12px; }
+.si-permissions { margin: 4px 0 8px; padding: 9px 11px; border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--text-muted); font-size: 12px; }
+.si-permissions b { color: var(--text); font-weight: 600; }
 .pop-foot { display: flex; justify-content: flex-end; gap: var(--s2); padding-top: var(--s1); }
 .qr-card { align-items: center; text-align: center; }
 .qr-card .pop-head { width: 100%; text-align: left; }

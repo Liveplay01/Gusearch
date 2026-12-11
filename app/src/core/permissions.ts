@@ -31,3 +31,9 @@ export function forget(mem: Remembered, origin: string, perm: string): Remembere
   const { [origin]: _o, ...others } = mem
   return Object.keys(rest).length ? { ...others, [origin]: rest } : others
 }
+
+/** Removes every remembered decision for one origin, without touching other sites. */
+export function forgetOrigin(mem: Remembered, origin: string): Remembered {
+  const { [origin]: _removed, ...rest } = mem
+  return rest
+}

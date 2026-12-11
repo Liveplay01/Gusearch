@@ -1393,9 +1393,22 @@ function renderSiteInfo(s: SiteInfoState | null): void {
   badge.textContent = s.secure ? 'Verschlüsselt' : s.local ? 'Lokal' : 'Nicht verschlüsselt'
   badge.dataset.sec = s.secure ? 'secure' : s.local ? 'local' : 'insecure'
   $('si-blocked').textContent = s.blocked === 0 ? 'Bisher nichts blockiert' : `${s.blocked} Tracker und Werbeanfragen blockiert`
+  const zoom = $<HTMLSelectElement>('si-zoom')
+  const exact = [...zoom.options].some((o) => Number(o.value) === s.zoom)
+  if (exact) zoom.value = String(s.zoom)
+  else { zoom.value = '100'; zoom.title = `Aktuell ${s.zoom} %; wähle einen Wert zum Speichern` }
   $('si-dusk').setAttribute('aria-checked', String(s.dusk))
   $('si-blocker').setAttribute('aria-checked', String(!s.blockerOff))
   $('si-js').setAttribute('aria-checked', String(!s.jsOff))
+  $('si-awake').setAttribute('aria-checked', String(s.keepAwake))
+  const permBox = $('si-permissions')
+  permBox.hidden = s.permissions.length === 0
+  permBox.replaceChildren(...s.permissions.map((p) => {
+    const row = document.createElement('div')
+    row.append(Object.assign(document.createElement('b'), { textContent: p.label }), document.createTextNode(p.decision === 'allow' ? ' · erlaubt' : ' · blockiert'))
+    return row
+  }))
+  $('si-clear-perms').hidden = s.permissions.length === 0
   siteInfoOverlay.hidden = false
   void gus.invoke('ui:top', true)
 }
@@ -1407,6 +1420,9 @@ siteInfoOverlay.addEventListener('mousedown', (e) => { if (e.target === siteInfo
 $('si-dusk').addEventListener('click', () => void gus.invoke<SiteInfoState | null>('site:toggle-dusk').then(renderSiteInfo))
 $('si-blocker').addEventListener('click', () => void gus.invoke<SiteInfoState | null>('site:toggle-blocker').then(renderSiteInfo))
 $('si-js').addEventListener('click', () => void gus.invoke<SiteInfoState | null>('site:toggle-js').then(renderSiteInfo))
+$<HTMLSelectElement>('si-zoom').addEventListener('change', (e) => void gus.invoke<SiteInfoState | null>('site:set-zoom', Number((e.target as HTMLSelectElement).value)).then(renderSiteInfo))
+$('si-awake').addEventListener('click', () => void gus.invoke<SiteInfoState | null>('site:toggle-awake').then(renderSiteInfo))
+$('si-clear-perms').addEventListener('click', () => void gus.invoke<SiteInfoState | null>('site:clear-permissions').then(renderSiteInfo))
 $('si-clear').addEventListener('click', () => { closeSiteInfo(); void gus.invoke('site:clear') })
 $('si-qr').addEventListener('click', () => { closeSiteInfo(); void gus.invoke<{ url: string; title: string; svg: string } | null>('qr:get').then((q) => { if (q) showQr(q) }) })
 

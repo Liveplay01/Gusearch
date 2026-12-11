@@ -41,7 +41,7 @@ import { findCommands } from '../core/commands.ts'
 import { parseBlock, parsePlacement, placeBlock, SLOTS, TEMPLATE, validId, type Block, type Placement } from '../core/blocks.ts'
 import { PARTS, allowedIn, partById } from '../core/layout.ts'
 import { addHidden, cssFor, resetHidden, validSelector, type HiddenRules } from '../core/hide.ts'
-import { ASKABLE, decide, forget, originOf, remember, type Remembered } from '../core/permissions.ts'
+import { ASKABLE, decide, forget, forgetOrigin, originOf, remember, type Remembered } from '../core/permissions.ts'
 import { parseBookmarks, mergeBookmarks } from '../core/importer.ts'
 import { bump, parseStats, roll, type Stats } from '../core/stats.ts'
 import * as browserImport from './browserimport.ts'
@@ -83,6 +83,8 @@ let favicons: Favicons
 let hidden: HiddenRules = {}
 let dusk: string[] = [] // hosts whose pages are forced dark
 let jsOffHosts: string[] = [] // hosts with JS disabled via site inspector
+let siteZoom: Record<string, number> = {} // exact host -> zoom percent, selected in the site inspector
+let awakeHosts: string[] = [] // hosts that must not be put to sleep
 let notes: NotesStore = emptyNotes()
 let snapshots: Snapshot[] = []
 const configuredSessions = new Set<Electron.Session>()
@@ -315,9 +317,11 @@ function applySiteRules(wc: Electron.WebContents): void {
   const r = rulesFor(url, config.sites)
   const defUa = app.userAgentFallback.replace(/\sElectron\/\S+/, '').replace(/\sgusearch\/\S+/i, '')
   wc.setUserAgent(r.ua ?? defUa)
-  if (r.zoom !== undefined) wc.setZoomFactor(r.zoom / 100)
-  if (r.css) void wc.insertCSS(r.css).catch(() => {})
   const host = hostOf(url)
+  // A config.toml rule is intentional and therefore wins over the quick site setting.
+  // Reset explicitly on every navigation: WebContents otherwise keeps the previous site's zoom.
+  wc.setZoomFactor((r.zoom ?? (host ? siteZoom[host] : undefined) ?? 100) / 100)
+  if (r.css) void wc.insertCSS(r.css).catch(() => {})
   if (r.dark || (host && duskOn(dusk, host))) void wc.insertCSS(DUSK_CSS).catch(() => {})
   const hide = host ? cssFor(hidden[host] ?? []) : ''
   if (hide) void wc.insertCSS(hide).catch(() => {})
@@ -343,15 +347,20 @@ function buildSiteInfo(): SiteInfoState | null {
   const host = hostOf(url)
   const r = rulesFor(url, config.sites)
   const wc = tabs.currentWc()
+  const origin = originOf(url)
+  const grants = origin ? perms[origin] ?? {} : {}
   return {
     url,
     host: host || url,
     secure: url.startsWith('https:'),
     local: host === 'localhost' || host === '127.0.0.1' || url.startsWith('file:'),
     blocked: wc ? blocker.blocked(wc.id) : 0,
+    zoom: Math.round((wc?.getZoomFactor() ?? 1) * 100),
     dusk: r.dark || (!!host && duskOn(dusk, host)),
     blockerOff: !config.privacy.blocker,
     jsOff: r.js === false || (!!host && jsOffHosts.some((h) => hostMatches(host, h))),
+    keepAwake: !!host && awakeHosts.some((h) => hostMatches(host, h)),
+    permissions: Object.entries(grants).map(([perm, decision]) => ({ label: ASKABLE[perm] ?? perm, decision })),
   }
 }
 
@@ -1392,6 +1401,31 @@ function registerIpc(): void {
     wc.reload()
     return buildSiteInfo()
   })
+  on('site:set-zoom', (zoom) => {
+    const wc = tabs.currentWc()
+    const host = hostOf(wc?.getURL() ?? '')
+    const n = num(zoom)
+    if (!wc || !host || !Number.isInteger(n) || n < 50 || n > 300) return buildSiteInfo()
+    if (n === 100) delete siteZoom[host]
+    else siteZoom[host] = n
+    data.write('sitezoom.json', JSON.stringify(siteZoom))
+    wc.setZoomFactor(n / 100)
+    pushTabs()
+    return buildSiteInfo()
+  })
+  on('site:toggle-awake', () => {
+    const host = hostOf(tabs.currentWc()?.getURL() ?? '')
+    if (!host) return buildSiteInfo()
+    if (awakeHosts.includes(host)) awakeHosts = awakeHosts.filter((h) => h !== host)
+    else awakeHosts = [...awakeHosts, host].slice(-500)
+    data.write('awake.json', JSON.stringify(awakeHosts))
+    return buildSiteInfo()
+  })
+  on('site:clear-permissions', () => {
+    const origin = originOf(tabs.currentWc()?.getURL() ?? '')
+    if (origin) { perms = forgetOrigin(perms, origin); data.write('permissions.json', JSON.stringify(perms)) }
+    return buildSiteInfo()
+  })
   on('site:clear', () => runCommand('clear_site'))
   on('snap:list', () => snapshots)
   on('snap:save', (name) => {
@@ -1529,6 +1563,7 @@ function createWindow(): void {
     runAction: (a) => { if (a in ACTIONS) run(a as ActionName) },
     runCommand: (id) => void runCommand(id),
     sleepAfterMinutes: () => config.tabs.sleep_after_minutes,
+    keepAwakeFor: (url) => { const host = hostOf(url); return !!host && awakeHosts.some((h) => hostMatches(host, h)) },
     maxAwake: () => config.tabs.max_awake,
     onChange: pushTabs,
     onFind: (f) => { find = { ...find, ...f }; send('find', find) },
@@ -1631,6 +1666,11 @@ app.whenReady().then(async () => {
   } catch { downloads = [] }
   try { const d: unknown = JSON.parse(data.read('dusk.json') ?? '[]'); dusk = Array.isArray(d) ? d.filter((x): x is string => typeof x === 'string') : [] } catch { dusk = [] }
   try { const j: unknown = JSON.parse(data.read('jsoff.json') ?? '[]'); jsOffHosts = Array.isArray(j) ? j.filter((x): x is string => typeof x === 'string') : [] } catch { jsOffHosts = [] }
+  try {
+    const z: unknown = JSON.parse(data.read('sitezoom.json') ?? '{}')
+    siteZoom = z && typeof z === 'object' && !Array.isArray(z) ? Object.fromEntries(Object.entries(z as Record<string, unknown>).filter(([host, value]) => /^[a-z0-9.-]+$/i.test(host) && Number.isInteger(value) && (value as number) >= 50 && (value as number) <= 300)) as Record<string, number> : {}
+  } catch { siteZoom = {} }
+  try { const a: unknown = JSON.parse(data.read('awake.json') ?? '[]'); awakeHosts = Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string' && /^[a-z0-9.-]+$/i.test(x)).slice(-500) : [] } catch { awakeHosts = [] }
   try { notes = parseNotes(JSON.parse(data.read('annotations.json') ?? 'null')) } catch { notes = emptyNotes() }
   try { snapshots = parseSnapshots(JSON.parse(data.read('snapshots.json') ?? '[]')) } catch { snapshots = [] }
   try { readLater = parseReadLater(JSON.parse(data.read('readlater.json') ?? '[]')) } catch { readLater = [] }

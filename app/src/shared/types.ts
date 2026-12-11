@@ -64,9 +64,12 @@ export type SiteInfoState = {
   secure: boolean
   local: boolean
   blocked: number
+  zoom: number
   dusk: boolean
   blockerOff: boolean
   jsOff: boolean
+  keepAwake: boolean
+  permissions: { label: string; decision: 'allow' | 'deny' }[]
 }
 
 export type NotesPayload = {
@@ -93,7 +96,7 @@ export const INVOKE_CHANNELS = [
   'ext:list', 'ext:install', 'ext:remove',
   'menu:main', 'menu:shell', 'start:get', 'stats:get', 'import:detect', 'import:run', 'welcome:state', 'welcome:done', 'start:links-set', 'start:pick-image', 'start:clear-image', 'api:info', 'api:rotate',
   'qr:get', 'notes:get', 'notes:save', 'notes:highlight-rm', 'notes:scroll',
-  'site:info', 'site:toggle-blocker', 'site:toggle-dusk', 'site:toggle-js', 'site:clear',
+  'site:info', 'site:toggle-blocker', 'site:toggle-dusk', 'site:toggle-js', 'site:set-zoom', 'site:toggle-awake', 'site:clear-permissions', 'site:clear',
   'snap:list', 'snap:save', 'snap:open', 'snap:remove',
   'test:blank-tab', // handler exists only when GUS_TEST_PORT is set: opens a blank tab
   'test:external', // handler exists only when GUS_TEST_PORT is set: the last link that asked to open another app

@@ -532,13 +532,17 @@
       </div>
       <div class="si-stat" id="si-blocked"></div>
       <div class="pop-actions">
+        <div class="row"><label class="si-lbl" for="si-zoom"><svg class="ico"><use href="#i-zoom-in"/></svg>Zoom für diese Website</label><select class="field pick si-zoom" id="si-zoom" aria-label="Zoom für diese Website"><option value="80">80 %</option><option value="90">90 %</option><option value="100">100 %</option><option value="110">110 %</option><option value="125">125 %</option><option value="150">150 %</option><option value="175">175 %</option><option value="200">200 %</option></select></div>
+        <div class="row"><span class="si-lbl"><svg class="ico"><use href="#i-sleep"/></svg>Auf dieser Website nie schlafen</span><button class="switch" role="switch" aria-checked="false" aria-label="Auf dieser Website nie schlafen" id="si-awake"></button></div>
         <div class="row"><span class="si-lbl"><svg class="ico"><use href="#i-moon"/></svg>Seite abdunkeln</span><button class="switch" role="switch" aria-checked="false" aria-label="Seite abdunkeln" id="si-dusk"></button></div>
         <div class="row"><span class="si-lbl"><svg class="ico"><use href="#i-shield"/></svg>Tracker und Werbung blockieren</span><button class="switch" role="switch" aria-checked="true" aria-label="Tracker und Werbung blockieren" id="si-blocker"></button></div>
         <div class="row"><span class="si-lbl"><svg class="ico"><use href="#i-code"/></svg>JavaScript erlauben</span><button class="switch" role="switch" aria-checked="true" aria-label="JavaScript erlauben" id="si-js"></button></div>
       </div>
+      <div class="si-permissions" id="si-permissions" hidden></div>
       <div class="pop-foot">
         <button class="ghost" id="si-qr"><svg class="ico"><use href="#i-qr"/></svg>QR-Code</button>
         <button class="ghost" id="si-clear" title="Cookies und gespeicherte Daten dieser Website löschen und neu laden"><svg class="ico"><use href="#i-trash"/></svg>Daten löschen</button>
+        <button class="ghost" id="si-clear-perms" hidden>Berechtigungen zurücksetzen</button>
         <button class="ghost solid" id="si-close">Fertig</button>
       </div>
     </div>

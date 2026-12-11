@@ -71,6 +71,14 @@ test('qr code modal, site info inspector, and notes drawer work', async () => {
   await h.ui.click('#btn-site-info')
   await until(() => h.ui.evaluate(() => !document.getElementById('site-info-overlay').hidden), 'site info open')
   assert.ok(await h.ui.evaluate(() => /127\.0\.0\.1/.test(document.getElementById('si-host')?.textContent ?? '')))
+  await h.ui.selectOption('#si-zoom', '125')
+  await until(() => {
+    try { return /127\.0\.0\.1/.test(readFileSync(join(h.profile, 'sitezoom.json'), 'utf8')) } catch { return false }
+  }, 'site zoom saved')
+  await h.ui.click('#si-awake')
+  await until(() => {
+    try { return /127\.0\.0\.1/.test(readFileSync(join(h.profile, 'awake.json'), 'utf8')) } catch { return false }
+  }, 'site sleep exception saved')
   await h.ui.click('#si-qr')
   await until(() => h.ui.evaluate(() => !document.getElementById('qr-overlay').hidden && !!document.querySelector('#qr-box svg')), 'qr svg rendered')
   await h.ui.click('#qr-close')
