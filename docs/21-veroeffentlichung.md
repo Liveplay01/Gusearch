@@ -141,3 +141,34 @@ reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\UrlAssociatio
 - [ ] Update von der vorherigen Version getestet (ältere Version installieren, neues Release veröffentlichen, 20 s warten)
 - [ ] `latest.yml` und Installer im nicht als Draft markierten Release
 - [ ] Alte Profile und Spaces öffnen sich nach dem Update unverändert
+
+## 9. Aussehen und Ablauf des Installers
+
+Der Installer ist ein NSIS-Assistent im Gusearch-Stil. Er bleibt per Benutzer (kein Administrator, keine Frage "alle Benutzer / nur ich").
+
+| Seite | Inhalt |
+|---|---|
+| Willkommen | Seitenleiste in Dunkel mit Logo, Name und Leitsatz (`app/build/installerSidebar.bmp`) |
+| Zielordner | Kopfbild mit Logo (`installerHeader.bmp`), Standard `%LOCALAPPDATA%\Programs\Gusearch` |
+| Fertig | "Gusearch jetzt starten" (an) und "Als Standardbrowser wählen" (aus, öffnet `ms-settings:defaultapps`) |
+| Deinstallation | eigene Seitenleiste (`uninstallerSidebar.bmp`), vor dem Entfernen die Frage, ob Profil und Daten (`%APPDATA%\Gusearch`) gelöscht werden. Vorgabe ist Nein. Still und bei Updates wird nie gefragt, die Daten bleiben. |
+
+- Sprache fest Deutsch (`nsis.language = 1031`), Herausgeber "Gustaff" (`author` in `package.json`).
+- Bilder neu erzeugen: `npm run installer:art` (rendert HTML mit Inter über Electron, schreibt die drei BMP). Farben stehen im Skript `app/scripts/make-installer-art.cjs`, passend zu `tokens.css`.
+- Seiten und Texte: `app/build/installer.nsh` (Datei muss UTF-8 mit BOM bleiben, sonst zeigt NSIS die Umlaute falsch).
+
+### Update-Ablauf in der App
+
+Einstellungen → Über zeigt Status, Fortschrittsbalken beim Laden und die Release-Notizen ("Das ist neu"). "Neu starten und installieren" installiert still (ohne Assistent) und startet Gusearch danach selbst. Wer nichts klickt, bekommt das Update beim nächsten Beenden.
+
+### Getestet (12.12.2026, Windows 11, unsignierter Build)
+
+- Installation über den Assistenten: alle Seiten, Programm startet, Verknüpfungen, Registry-Einträge für den Standardbrowser, Eintrag in "Installierte Apps" mit Version und Herausgeber.
+- Update 0.1.0 → 0.1.1 mit denselben Argumenten wie electron-updater (`--updated /S --force-run`): 32 s, ohne Fenster, Version 0.1.1, Gusearch startet neu, Daten bleiben. Der Download über GitHub wurde dabei nicht geprüft (nur das Einspielen).
+- Deinstallation mit "Nein": Programm, Verknüpfungen und Registry weg, Daten bleiben.
+
+### Offen
+
+- Die Antwort "Ja" der Deinstallations-Frage (löscht `%APPDATA%\Gusearch`) ist nicht an echten Daten getestet, um die Entwicklungsprofile nicht zu verlieren. Vor dem Release einmal mit einem Wegwerf-Benutzer prüfen.
+- Signatur: braucht die Azure-Secrets (Abschnitt 3). Bis dahin warnt SmartScreen.
+- Der automatische Update-Download gegen ein echtes GitHub-Release ist erst mit dem ersten Tag `v0.1.1` prüfbar (Abschnitt 8).

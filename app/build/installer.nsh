@@ -1,4 +1,4 @@
-; Registers Gusearch as a browser Windows can offer under "Default apps" (per user, no admin rights needed).
+﻿; Registers Gusearch as a browser Windows can offer under "Default apps" (per user, no admin rights needed).
 ; Windows 10/11 still ask the person to pick it in Settings once; the app cannot force that choice.
 !macro customInstall
   WriteRegStr HKCU "Software\Classes\GusearchURL" "" "Gusearch URL"
@@ -17,7 +17,66 @@
   WriteRegStr HKCU "Software\RegisteredApplications" "Gusearch" "Software\Clients\StartMenuInternet\Gusearch\Capabilities"
 !macroend
 
+; A browser is a per-user program: no "all users / only me" question, no administrator prompt.
+!macro customInstallMode
+  StrCpy $isForceCurrentInstall "1"
+!macroend
+
+; Welcome page with the Gusearch sidebar (build/installerSidebar.bmp). Skipped when an update runs the installer.
+!macro customWelcomePage
+  !insertmacro skipPageIfUpdated
+  !define MUI_WELCOMEPAGE_TITLE "Willkommen bei Gusearch"
+  !define MUI_WELCOMEPAGE_TEXT "Gusearch ist ein leiser, schneller und umbaubarer Browser.$\r$\n$\r$\nDie Installation braucht keine Administratorrechte und dauert wenige Sekunden. Klicke auf Weiter, um zu beginnen."
+  !insertmacro MUI_PAGE_WELCOME
+!macroend
+
+; Finish page: start the browser and, optionally, open the Windows page where the default browser is chosen.
+; Windows does not let an app set itself as default; the person has to pick it there once.
+!macro customFinishPage
+  Function StartApp
+    ${if} ${isUpdated}
+      StrCpy $1 "--updated"
+    ${else}
+      StrCpy $1 ""
+    ${endif}
+    ${StdUtils.ExecShellAsUser} $0 "$launchLink" "open" "$1"
+  FunctionEnd
+
+  Function OpenDefaultApps
+    ExecShell "open" "ms-settings:defaultapps"
+  FunctionEnd
+
+  !define MUI_FINISHPAGE_TITLE "Gusearch ist installiert"
+  !define MUI_FINISHPAGE_TEXT "Alles ist bereit. Updates lädt Gusearch von selbst im Hintergrund und installiert sie beim nächsten Beenden."
+  !define MUI_FINISHPAGE_RUN
+  !define MUI_FINISHPAGE_RUN_FUNCTION "StartApp"
+  !define MUI_FINISHPAGE_RUN_TEXT "Gusearch jetzt starten"
+  !define MUI_FINISHPAGE_SHOWREADME
+  !define MUI_FINISHPAGE_SHOWREADME_FUNCTION "OpenDefaultApps"
+  !define MUI_FINISHPAGE_SHOWREADME_TEXT "Als Standardbrowser wählen (Windows-Einstellungen)"
+  !define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
+  !insertmacro MUI_PAGE_FINISH
+!macroend
+
+!macro customUnWelcomePage
+  !define MUI_WELCOMEPAGE_TITLE "Gusearch deinstallieren"
+  !define MUI_WELCOMEPAGE_TEXT "Gusearch wird von diesem Computer entfernt. Ob dein Profil erhalten bleibt, fragen wir dich vor dem Entfernen.$\r$\n$\r$\nKlicke auf Weiter, um fortzufahren."
+  !insertmacro MUI_UNPAGE_WELCOME
+!macroend
+
 !macro customUnInstall
+  ; Profile, history, bookmarks and settings live in %APPDATA%\Gusearch. Ask before touching them.
+  ; Not asked when an update replaces the old version, and never in a silent uninstall (the data stays).
+  ${ifNot} ${isUpdated}
+  ${andIfNot} ${Silent}
+    MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Sollen auch dein Profil, Verlauf, Lesezeichen und alle Einstellungen gelöscht werden?$\r$\n$\r$\nWähle Nein, um sie für eine spätere Neuinstallation zu behalten." IDNO gus_keep_data
+    SetShellVarContext current
+    RMDir /r "$APPDATA\Gusearch"
+    ${if} $installMode == "all"
+      SetShellVarContext all
+    ${endif}
+    gus_keep_data:
+  ${endIf}
   DeleteRegValue HKCU "Software\RegisteredApplications" "Gusearch"
   DeleteRegKey HKCU "Software\Clients\StartMenuInternet\Gusearch"
   DeleteRegKey HKCU "Software\Classes\GusearchURL"

@@ -22,6 +22,9 @@ export type ApiHost = {
   bookmarks: () => { url: string; title: string }[]
   addBookmark: (url: string, title: string) => boolean
   history: (q: string, limit: number) => { url: string; title: string; ts: number }[]
+  commands: () => { id: string; label: string }[] // palette commands a script may run
+  runCommand: (id: string) => boolean // false = unknown or not allowed
+  groupTabs: (ids: number[], name: string) => number // returns how many tabs landed in the new group
 }
 
 class ApiError extends Error {
@@ -120,6 +123,9 @@ export class ApiServer {
       if (path === '/v1/screenshot' && m === 'GET') return reply(200, Buffer.from((await this.ops.screenshot(tabId(q.get('tabId')))).data, 'base64'), 'image/png')
       if (path === '/v1/bookmarks' && m === 'GET') return reply(200, this.ops.bookmarks())
       if (path === '/v1/bookmarks' && m === 'POST') return reply(201, this.ops.addBookmark(webUrl(b.url), typeof b.title === 'string' ? b.title.slice(0, 200) : ''))
+      if (path === '/v1/commands' && m === 'GET') { if (!this.h.control()) throw new ApiError(403, 'Steuern ist aus: [api] allow_control = true'); return reply(200, this.ops.commands()) }
+      if (path === '/v1/command' && m === 'POST') { if (!this.h.control()) throw new ApiError(403, 'Steuern ist aus: [api] allow_control = true'); return reply(200, this.ops.runCommand(str(b.id, 'id', 60))) }
+      if (path === '/v1/group' && m === 'POST') { if (!this.h.control()) throw new ApiError(403, 'Steuern ist aus: [api] allow_control = true'); return reply(200, this.ops.groupTabs((Array.isArray(b.tabIds) ? b.tabIds : []).map(Number).filter(Number.isInteger).slice(0, 100), typeof b.name === 'string' ? b.name.slice(0, 80) : '')) }
       if (path === '/v1/history' && m === 'GET') return reply(200, this.ops.history(q.get('q') ?? '', Math.min(Number(q.get('limit') ?? 50) || 50, 200)))
       if (m === 'POST' && ['/v1/eval', '/v1/click', '/v1/type'].includes(path)) {
         if (!this.h.control()) throw new ApiError(403, 'Seiten bedienen ist aus: in den Einstellungen unter Schnittstellen einschalten (allow_control)')
@@ -138,7 +144,7 @@ export class ApiServer {
 const ENDPOINTS = [
   'GET /v1/tabs', 'POST /v1/tabs {url, active?}', 'POST /v1/tabs/:id/activate', 'DELETE /v1/tabs/:id', 'POST /v1/navigate {url, tabId?}',
   'GET /v1/page?tabId=&format=text|links|html', 'GET /v1/screenshot?tabId= (PNG)', 'GET /v1/bookmarks', 'POST /v1/bookmarks {url, title?}', 'GET /v1/history?q=&limit=',
-  'POST /v1/eval {code, tabId?} (allow_control)', 'POST /v1/click {selector, tabId?} (allow_control)', 'POST /v1/type {selector, text, tabId?} (allow_control)', 'POST /mcp (Model Context Protocol)',
+  'GET /v1/commands (allow_control)', 'POST /v1/command {id} (allow_control)', 'POST /v1/group {tabIds, name} (allow_control)', 'POST /v1/eval {code, tabId?} (allow_control)', 'POST /v1/click {selector, tabId?} (allow_control)', 'POST /v1/type {selector, text, tabId?} (allow_control)', 'POST /mcp (Model Context Protocol)',
 ]
 
 async function readJson(req: IncomingMessage): Promise<unknown> {
@@ -180,6 +186,9 @@ function makeOps(h: ApiHost) {
     bookmarks: () => h.bookmarks(),
     addBookmark: (url: string, title: string) => ({ ok: h.addBookmark(url, title) }),
     history: (q: string, limit: number) => h.history(q, limit),
+    commands: () => h.commands(),
+    runCommand: (id: string) => { if (!h.runCommand(id)) throw new ApiError(404, `Befehl „${id}“ gibt es nicht oder er ist für die Schnittstelle gesperrt`); return { ok: true } },
+    groupTabs: (ids: number[], name: string) => ({ grouped: h.groupTabs(ids, name) }),
   }
 }
 
@@ -200,6 +209,9 @@ function makeTools(o: ReturnType<typeof makeOps>): Tool[] {
     tool('list_bookmarks', 'Listet die Lesezeichen.', {}, [], () => json(o.bookmarks())),
     tool('add_bookmark', 'Speichert ein Lesezeichen.', { url: { type: 'string' }, title: { type: 'string' } }, ['url'], (a) => json(o.addBookmark(webUrl(a.url), typeof a.title === 'string' ? a.title : ''))),
     tool('search_history', 'Durchsucht den Verlauf nach Titel und Adresse.', { query: { type: 'string' }, limit: { type: 'integer' } }, [], (a) => json(o.history(typeof a.query === 'string' ? a.query : '', Math.min(Number(a.limit) || 30, 200)))),
+    tool('list_commands', 'Listet die Befehle der Befehlsleiste (id und Name), die run_command ausführen darf.', {}, [], () => json(o.commands()), true),
+    tool('run_command', 'Führt einen Befehl der Befehlsleiste aus (z. B. reader, split, mute_all, close_duplicates). Wirkt auf den Tab vorne. Löschen und Systemänderungen sind gesperrt.', { id: { type: 'string' } }, ['id'], (a) => json(o.runCommand(str(a.id, 'id', 60))), true),
+    tool('group_tabs', 'Fasst Tabs zu einer benannten Gruppe zusammen (nur normale Tabs desselben Spaces, nicht gepinnt).', { tabIds: { type: 'array', items: { type: 'integer' } }, name: { type: 'string' } }, ['tabIds', 'name'], (a) => json(o.groupTabs((Array.isArray(a.tabIds) ? a.tabIds : []).map(Number).filter(Number.isInteger).slice(0, 100), typeof a.name === 'string' ? a.name.slice(0, 80) : '')), true),
     tool('click', 'Klickt das erste Element, das zum CSS-Selektor passt.', { selector: { type: 'string' }, ...tabProp }, ['selector'], async (a) => text(String(await o.click(idOf(a), str(a.selector, 'selector', 500)))), true),
     tool('type_text', 'Trägt Text in ein Eingabefeld ein (CSS-Selektor). Ersetzt den Inhalt.', { selector: { type: 'string' }, text: { type: 'string' }, ...tabProp }, ['selector', 'text'], async (a) => text(String(await o.type(idOf(a), str(a.selector, 'selector', 500), typeof a.text === 'string' ? a.text.slice(0, 20_000) : ''))), true),
     tool('run_javascript', 'Führt JavaScript im Tab aus und gibt das Ergebnis (JSON) zurück. Mächtig: nur mit Bedacht.', { code: { type: 'string' }, ...tabProp }, ['code'], async (a) => json(await o.evalJs(idOf(a), str(a.code, 'code', 20_000))), true),

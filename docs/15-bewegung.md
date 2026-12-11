@@ -7,7 +7,8 @@ Die Oberfläche bewegt sich, damit Änderungen verständlich bleiben: Etwas, das
 - Bewegt werden nur `opacity` und die einzelnen Eigenschaften `translate`, `scale` und `rotate`. Die einzige Ausnahme ist die Höhe eines Tabs, der erscheint oder geschlossen wird, damit die Liste nachrückt statt zu springen.
 - **Zustandswechsel sind Transitions** (Hover, Schalter, Auswahl). Sie lassen sich mitten in der Bewegung umkehren. **Einmalige Auftritte sind Keyframes** (Panel, Tab, Stern).
 - Auftritte laufen mit `--ease-out` oder `--ease-spring` und `--dur-enter` (260 ms). Abgänge sind kürzer (`--dur-exit`, 140 ms) und leiser.
-- Druck auf Knöpfe: `scale(.97)`, bei kleinen Controls `.94`. Kein `transition: all`.
+- Druck auf Knöpfe: `scale(.97)`, Symbolknöpfe `.9`, bei kleinen Controls `.94`. Kein `transition: all`.
+- Dinge, die lebendig wirken sollen (Pop, Zähler, Auswahl), nutzen `--ease-back`: Sie schwingen ein wenig über und setzen sich.
 - Auf der Startseite und in Einstellungen darf es etwas mehr sein (`--dur-slow`, 420 ms mit leichter Staffelung); in der dichten Tab-Liste nicht.
 
 ## Was sich bewegt
@@ -43,6 +44,29 @@ Die Handschrift von gustaff.dev: Formen strecken sich wie Tropfen und federn in 
 | Ladebalken | Streckt sich beim Beschleunigen, statt gleichmäßig zu gleiten |
 
 Kosten: Filter und Kreis laufen nur während der Bewegung, nichts im Leerlauf. Seiteninhalt bleibt unberührt.
+
+## Mehr Saft (Bewegung II)
+
+Jede Fläche antwortet jetzt, nicht nur die großen. Gestaffelt wird mit `sibling-index()` (höchstens acht bis zwölf Schritte, damit lange Listen nicht warten lassen).
+
+| Wo | Was |
+|---|---|
+| Dialoge (Willkommen, Website-Info, QR) | Hintergrund blendet ein, die Karte fällt mit leichtem Überschwingen herein, ihre Teile folgen nacheinander. Beim Schließen kurzer Abgang; die Oberfläche bleibt solange über der Seite (`ui:top`) |
+| Notizen-Leiste | Gleitet vom Rand herein und wieder hinaus; die Seite nimmt den Platz erst danach zurück |
+| Vorschau-Leiste, Zoom | Poppen auf und blenden aus; ändert sich der Zoom oder der Blocker-Zähler, schwillt der Wert kurz an |
+| Befehlsleiste | Die erste Liste läuft Zeile für Zeile ein; die gewählte Zeile trägt einen Balken, ihr Symbol wächst, der Hinweis gleitet herein. Gelöschte Verlaufseinträge schrumpfen weg |
+| Einstellungen | Zeilen laufen nach ihrer Seite gestaffelt ein; Listen (Bibliothek, Berechtigungen, Erweiterungen) schrumpfen eine entfernte Zeile weg, statt sie blinken zu lassen; das Symbol der gewählten Seite poppt; Auswahlknöpfe poppen beim Wählen; der Farbkreis wird beim Greifen größer; die Sicherheitsabfrage („Wirklich löschen?“) schüttelt sich |
+| Tabs | Das Symbol des gewählten Tabs poppt, Hover hebt Tab und Symbol leicht an, ein Tab mit Ton atmet, `+` und `×` drehen sich beim Hover |
+| Werkzeugleiste | Symbole schwellen beim Hover, das Zahnrad dreht sich, der Stern platzt mit einem Ring auf |
+| Ladebalken | Läuft am Ende bis zum Rand durch und blendet dann aus |
+| Fehlerseite | Teile folgen nacheinander, das Symbol poppt und schüttelt einmal den Kopf |
+| Startseite | Schnellzugriffe poppen gestaffelt auf, Hover hebt sie an, die Uhr gleitet bei jeder neuen Minute ein, das Suchfeld wächst beim Fokus |
+| Tooltip, Tab-Vorschau | Setzen sich weich auf, statt aufzublitzen |
+| Layout-Modus | Das × poppt, die Einfügelinie wächst aus dem Element, ein angehobenes Element hebt sich ab |
+| Lesemodus, Anmeldefenster | Seite blendet ein, der Text steigt auf, die Leiste fällt herein; Knöpfe geben beim Drücken nach |
+| Link-Kürzel (Hints) | Die Buchstaben poppen nacheinander auf |
+
+Auch das gilt nicht im Schnellmodus und bei „Bewegung reduzieren“. Getestet in `test/e2e/bewegung2.test.mjs`.
 
 ## Schnellmodus
 

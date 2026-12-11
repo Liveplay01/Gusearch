@@ -3,6 +3,8 @@ import { app, type BaseWindow, type DownloadItem, type Session } from 'electron'
 import { existsSync, mkdirSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import type { Toast } from '../shared/types.ts'
+import { safeName } from '../core/filename.ts'
+import { kindFolder } from '../core/downloadsort.ts'
 
 export function uniquePath(dir: string, name: string): string {
   const ext = extname(name)
@@ -26,7 +28,7 @@ export function togglePause(id: string): boolean | undefined {
 }
 
 export type Download = { name: string; path: string; ts: number }
-export type DownloadOpts = { dir: () => string; ask: () => boolean; parent: () => BaseWindow | undefined }
+export type DownloadOpts = { dir: () => string; ask: () => boolean; sort?: () => boolean; parent: () => BaseWindow | undefined }
 
 // The configured folder when it exists or can be made, else the system's Downloads folder.
 export function targetDir(configured: string): string {
@@ -36,18 +38,19 @@ export function targetDir(configured: string): string {
   return app.getPath('downloads')
 }
 
-// A name from a server is untrusted: no path, no reserved characters, no trailing dots or spaces.
-export function safeName(raw: string): string {
-  const n = basename(raw).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/[. ]+$/, '')
-  return n || 'download'
-}
+export { safeName }
 
 export function setupDownloads(ses: Session, send: (t: Toast) => void, remember: (id: string, path: string) => void, record?: (d: Download) => void, opts?: DownloadOpts): void {
   let n = 0
   ses.on('will-download', (_e, item: DownloadItem) => {
     const id = `dl${++n}`
-    const dir = targetDir(opts?.dir() ?? '')
-    const suggested = uniquePath(dir, safeName(item.getFilename()))
+    const base = targetDir(opts?.dir() ?? '')
+    const fileName = safeName(item.getFilename())
+    let dir = base
+    if (opts?.sort?.() && !opts.ask()) { // sorted by kind: Bilder, Dokumente … inside the target folder
+      try { dir = join(base, kindFolder(fileName)); mkdirSync(dir, { recursive: true }) } catch { dir = base }
+    }
+    const suggested = uniquePath(dir, fileName)
     if (opts?.ask()) item.setSaveDialogOptions({ defaultPath: suggested, title: 'Download speichern' }) // no save path set: the engine shows its dialog
     else item.setSavePath(suggested)
     let name = basename(suggested)

@@ -7,6 +7,7 @@ import type { Session } from 'electron'
 export class Blocker {
   private engine: ElectronBlocker | null = null
   private counts = new Map<number, number>()
+  private hosts = new Map<number, Map<string, number>>() // per tab: which hosts were stopped, for the site-info list
   private on = false
   private sessions: Session[]
   private onCount: () => void
@@ -50,6 +51,12 @@ export class Blocker {
     const engine = this.engine!
     engine.on('request-blocked', (r) => {
       this.counts.set(r.tabId, (this.counts.get(r.tabId) ?? 0) + 1)
+      try {
+        const h = new URL(r.url).hostname.replace(/^www\./, '')
+        const m = this.hosts.get(r.tabId) ?? new Map<string, number>()
+        if (m.size < 200 || m.has(h)) m.set(h, (m.get(h) ?? 0) + 1)
+        this.hosts.set(r.tabId, m)
+      } catch { /* not a URL: counted, not listed */ }
       this.onCount()
     })
     if (this.on) for (const s of this.sessions) engine.enableBlockingInSession(s)
@@ -74,5 +81,9 @@ export class Blocker {
 
   get ready(): boolean { return this.engine !== null }
   blocked(wcId: number): number { return this.counts.get(wcId) ?? 0 }
-  reset(wcId: number): void { this.counts.delete(wcId) }
+  reset(wcId: number): void { this.counts.delete(wcId); this.hosts.delete(wcId) }
+  /** The hosts stopped most often on this tab. */
+  top(wcId: number, n = 6): { host: string; count: number }[] {
+    return [...(this.hosts.get(wcId) ?? [])].sort((a, b) => b[1] - a[1]).slice(0, n).map(([host, count]) => ({ host, count }))
+  }
 }

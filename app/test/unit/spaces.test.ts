@@ -46,3 +46,20 @@ test('parseWorkspace survives garbage and drops pins of unknown spaces', () => {
   assert.equal(w.spaces.length, 1)
   assert.deepEqual(w.pins.map((p) => p.id), ['p1'])
 })
+
+import { addSplitPin, setPinUrl } from '../../src/core/spaces.ts'
+test('split pin: the second address is kept, survives a read, bad second address is refused', () => {
+  const w = emptyWorkspace()
+  const r = addSplitPin(w, 's1', 'https://a.example/', 'A', 'https://b.example/')
+  assert.equal(r?.pin.url2, 'https://b.example/')
+  assert.equal(parseWorkspace(JSON.parse(JSON.stringify(r!.w))).pins[0]?.url2, 'https://b.example/')
+  assert.equal(addSplitPin(w, 's1', 'https://a.example/', 'A', 'javascript:alert(1)'), null)
+})
+test('setPinUrl: moves a pin to a new page, refuses non-web addresses and unknown pins', () => {
+  const r = addSplitPin(emptyWorkspace(), 's1', 'https://a.example/', 'A', 'https://b.example/')!
+  const moved = setPinUrl(r.w, r.pin.id, 'https://c.example/x', 'C')
+  assert.equal(moved.pins[0]?.url, 'https://c.example/x')
+  assert.equal(moved.pins[0]?.url2, 'https://b.example/')
+  assert.equal(setPinUrl(r.w, r.pin.id, 'file:///etc/passwd', 'x'), r.w)
+  assert.equal(setPinUrl(r.w, 'nope', 'https://c.example/', 'x'), r.w)
+})

@@ -20,7 +20,7 @@ export async function until(fn, what, ms = 8000) {
   }
 }
 
-export async function launch({ port, env = {}, pages = {}, args = [], config = '' }) {
+export async function launch({ port, env = {}, pages = {}, args = [], config = '', vpn = false }) {
   const profile = mkdtempSync(join(tmpdir(), 'gus-e2e-'))
   if (config) writeFileSync(join(profile, 'config.toml'), config) // a profile that already has a config file
   const server = createServer((req, res) => {
@@ -29,7 +29,7 @@ export async function launch({ port, env = {}, pages = {}, args = [], config = '
   })
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
   const origin = `127.0.0.1:${server.address().port}`
-  const proc = spawn(electron, ['.', ...args], { cwd: appDir, env: { ...process.env, GUS_USER_DATA: profile, GUS_TEST_PORT: String(port), ...env }, stdio: 'ignore' })
+  const proc = spawn(electron, ['.', ...args], { cwd: appDir, env: { ...process.env, ...(vpn ? {} : { GUS_NO_VPN: '1' }), GUS_USER_DATA: profile, GUS_TEST_PORT: String(port), ...env }, stdio: 'ignore' })
   let browser
   let ui
   try {

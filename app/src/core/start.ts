@@ -12,7 +12,7 @@ export function parseStartLinks(raw: unknown): StartLink[] {
     const o = (item && typeof item === 'object' ? item : {}) as { title?: unknown; url?: unknown }
     if (typeof o.url !== 'string') continue
     const url = normalizeLinkUrl(o.url)
-    if (!url) continue
+    if (!url || out.some((x) => x.url === url)) continue // the same link twice is one
     const title = typeof o.title === 'string' ? o.title.trim().slice(0, 40) : ''
     out.push({ title: title || hostLabel(url), url })
   }

@@ -1,11 +1,14 @@
 // The command palette: type ">" in the command bar. Pure.
 import { ACTIONS, ACTION_LABELS, type ActionName } from './actions.ts'
+import { foldIncludes, words } from './fold.ts'
 
 export type Command = { id: string; label: string; action?: ActionName }
 
 export const EXTRA_COMMANDS: Command[] = [
   { id: 'show_welcome', label: 'Willkommen: Import, Look und Tipps' },
   { id: 'import_bookmarks', label: 'Lesezeichen importieren …' },
+  { id: 'import_arc', label: 'Aus Arc importieren (Spaces, Pins, offene Tabs)' },
+  { id: 'export_tabs', label: 'Offene Tabs exportieren …' },
   { id: 'open_config', label: 'config.toml öffnen' },
   { id: 'open_profile', label: 'Profilordner öffnen' },
   { id: 'switch_profile', label: 'Profil wechseln …' },
@@ -24,6 +27,7 @@ export const EXTRA_COMMANDS: Command[] = [
   { id: 'edit_layout', label: 'Layout anpassen (Module verschieben)' },
   { id: 'reader', label: 'Lesemodus ein/aus' },
   { id: 'split', label: 'Geteilte Ansicht ein/aus' },
+  { id: 'pin_split', label: 'Geteilte Ansicht als einen Pin speichern' },
   { id: 'swap_split', label: 'Geteilte Ansicht tauschen' },
   { id: 'pip', label: 'Video schwebend anzeigen' },
   { id: 'toggle_fast', label: 'Schnellmodus ein/aus (keine Animationen)' },
@@ -36,9 +40,16 @@ export const EXTRA_COMMANDS: Command[] = [
   { id: 'screenshot_region', label: 'Ausschnitt der Seite als Bild speichern' },
   { id: 'save_pdf', label: 'Seite als PDF speichern' },
   { id: 'export_bookmarks', label: 'Lesezeichen exportieren …' },
+  { id: 'add_keyword', label: 'Diese Website als Suchkürzel hinzufügen (z. B. „yt Katzen“)' },
+  { id: 'export_collected', label: 'Gesammelt exportieren (Markierungen, Notizen, Leseliste als Markdown)' },
   { id: 'export_history', label: 'Verlauf exportieren …' },
   { id: 'rename_tab', label: 'Tab umbenennen' },
   { id: 'group_tab', label: 'Tab gruppieren oder aus Gruppe lösen' },
+  { id: 'export_look', label: 'Look exportieren (Aussehen, Theme, CSS, Bausteine als eine Datei)' },
+  { id: 'import_look', label: 'Look importieren …' },
+  { id: 'summarize', label: 'Seite zusammenfassen (eigener KI-Dienst, nur wenn eingeschaltet)' },
+  { id: 'focus_timer', label: 'Fokus-Timer: ablenkende Websites sperren und nur die Seite zeigen' },
+  { id: 'tidy', label: 'Aufräumen: doppelte, leere und lange nicht angesehene Tabs' },
   { id: 'close_duplicates', label: 'Doppelte Tabs schließen' },
   { id: 'sleep_others', label: 'Andere Tabs schlafen legen' },
   { id: 'save_snapshot', label: 'Offene Tabs als Sitzung speichern' },
@@ -61,6 +72,13 @@ export const EXTRA_COMMANDS: Command[] = [
   { id: 'history_site', label: 'Verlauf dieser Website löschen' },
   { id: 'bookmark_all', label: 'Alle Tabs dieses Spaces als Lesezeichen' },
   { id: 'mute_all', label: 'Alle Tabs stummschalten' },
+  { id: 'snooze_hour', label: 'Tab zurückstellen: in einer Stunde' },
+  { id: 'snooze_evening', label: 'Tab zurückstellen: heute Abend' },
+  { id: 'snooze_tomorrow', label: 'Tab zurückstellen: morgen früh' },
+  { id: 'snooze_weekend', label: 'Tab zurückstellen: am Wochenende' },
+  { id: 'snooze_week', label: 'Tab zurückstellen: nächste Woche' },
+  { id: 'snooze_list', label: 'Zurückgestellte Tabs anzeigen' },
+  { id: 'screen_time', label: 'Bildschirmzeit anzeigen (heute, lokal)' },
   { id: 'check_update', label: 'Nach Updates suchen' },
 ]
 
@@ -69,7 +87,25 @@ export const ALL_COMMANDS: Command[] = [
   ...EXTRA_COMMANDS,
 ]
 
+// Other names people look for: English terms and the word they have in mind. Matched like the label, never shown.
+const ALIASES: Record<string, string> = {
+  tidy: 'Aufräumen', cleanup: 'Aufräumen', clean: 'Aufräumen', duplicate: 'duplizieren Doppelte', dark: 'Dunkle Seite erzwingen', night: 'Dunkle Seite erzwingen', reader: 'Lesemodus', zen: 'Fokus',
+  focus: 'Fokus-Timer', timer: 'Fokus-Timer', pomodoro: 'Fokus-Timer', vpn: 'VPN', translate: 'übersetzen', print: 'drucken PDF', pdf: 'PDF', screenshot: 'Bild speichern Screenshot', password: 'Passwort',
+  bookmark: 'Lesezeichen', bookmarks: 'Lesezeichen', history: 'Verlauf', cookies: 'Cookies Daten löschen', cache: 'Cache löschen', default: 'Standardbrowser', update: 'Updates', session: 'Sitzung', sleep: 'schlafen',
+  mute: 'stumm', snooze: 'zurückstellen Tab', later: 'zurückstellen', remind: 'zurückstellen', time: 'Bildschirmzeit', usage: 'Bildschirmzeit', screentime: 'Bildschirmzeit', split: 'Geteilte Ansicht', pip: 'Video schwebend', zoom: 'Zoom Vergrößern', copy: 'kopieren', link: 'Adresse Link', url: 'Adresse', qr: 'QR-Code',
+}
+const hit = (label: string, w: string): boolean => foldIncludes(label, w) || (Object.hasOwn(ALIASES, w) ? ALIASES[w]! : '').split(' ').some((a) => a !== '' && foldIncludes(label, a))
+
 export function findCommands(query: string): Command[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  return ALL_COMMANDS.filter((c) => words.every((w) => c.label.toLowerCase().includes(w))).slice(0, 12)
+  const ws = words(query)
+  if (!ws.length) return ALL_COMMANDS.slice(0, 12)
+  const scored: { c: Command; s: number }[] = []
+  for (const c of ALL_COMMANDS) {
+    if (!ws.every((w) => hit(c.label, w))) continue
+    const label = c.label.toLowerCase()
+    // starts with the query > a word starts with it > somewhere inside; a plain action beats an extra on ties (it has a shortcut)
+    const s = (label.startsWith(ws[0]!) ? 0 : label.split(/[\s(„]+/).some((w) => w.startsWith(ws[0]!)) ? 1 : 2) * 2 + (c.action ? 0 : 1)
+    scored.push({ c, s })
+  }
+  return scored.sort((a, b) => a.s - b.s).slice(0, 12).map((x) => x.c)
 }

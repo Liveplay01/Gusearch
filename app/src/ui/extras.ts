@@ -7,7 +7,7 @@ import { ENGINES, engineByUrl } from '../core/engines.ts'
 import { MAX_START_LINKS, normalizeLinkUrl } from '../core/start.ts'
 import { LOOKS } from '../core/looks.ts'
 import { isHex, PRESETS } from '../core/color.ts'
-import type { ApiInfo, ConfigState, DefaultBrowserState, ProfileState, StartData, StartLink, UpdateState } from '../shared/types.ts'
+import type { ApiInfo, ConfigState, DefaultBrowserState, ProfileState, Shelf, ShelfItem, StartData, StartLink, UpdateState } from '../shared/types.ts'
 
 export type Ctx = {
   gus: { invoke: <T = unknown>(ch: string, ...a: unknown[]) => Promise<T>; on: (ch: string, cb: (p: never) => void) => () => void }
@@ -15,6 +15,8 @@ export type Ctx = {
   getScreen: () => string
   syncSegs: () => void
   paintFav: (el: HTMLElement, url: string, letter: string) => void
+  setShown: (el: HTMLElement, shown: boolean) => void // show or hide with the shell's enter and exit motion
+  motionOn: () => boolean
 }
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T
@@ -130,7 +132,14 @@ export function mountExtras(ctx: Ctx) {
     const box = $('start-clock')
     if (box.hidden) return
     const now = new Date()
-    box.textContent = now.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
+    const shown = now.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
+    if (box.textContent && box.textContent !== shown) { // a new minute: the time slides in again
+      box.classList.remove('tick')
+      void box.offsetWidth
+      box.classList.add('tick')
+      box.addEventListener('animationend', () => box.classList.remove('tick'), { once: true })
+    }
+    box.textContent = shown
     clockTimer = window.setTimeout(tickClock, 60_000 - (now.getSeconds() * 1000 + now.getMilliseconds()))
   }
   async function renderStart(blank: boolean): Promise<void> {
@@ -162,17 +171,52 @@ export function mountExtras(ctx: Ctx) {
       }
       fromHistory = rows.length > 0
     }
+    const shelf = await gus.invoke<Shelf>('start:shelf')
+    const shelfEl = $('start-shelf')
+    const shelfKey = JSON.stringify(shelf)
+    shelfEl.hidden = !shelf.later.length && !shelf.closed.length
+    if (shelfEl.dataset.sig !== shelfKey) {
+      shelfEl.dataset.sig = shelfKey
+      const col = (title: string, items: ShelfItem[]): HTMLElement => {
+        const c = el('div', { className: 'shelf-col' })
+        c.append(el('h2', { textContent: title }))
+        for (const it of items) {
+          const b = el('button', { className: 'shelf-item', type: 'button' })
+          b.append(el('span', { className: 't', textContent: it.title }), el('span', { className: 'n', textContent: it.note }))
+          b.addEventListener('click', () => void gus.invoke('nav:go', it.url, false))
+          c.append(b)
+        }
+        return c
+      }
+      shelfEl.replaceChildren(...(shelf.later.length ? [col('Für später', shelf.later)] : []), ...(shelf.closed.length ? [col('Zuletzt geschlossen', shelf.closed)] : []))
+    }
     const h = new Date().getHours()
     $('start-greet').textContent = h < 5 ? 'Noch wach? Gute Nacht.' : h < 11 ? 'Guten Morgen.' : h < 17 ? 'Guten Tag.' : 'Guten Abend.'
     const hint = $('start-hint')
     hint.hidden = rows.length > 0 || s.links === 'off'
     hint.textContent = 'Noch leer hier. Tipp etwas ein, danach füllt sich das von selbst. Strg+L öffnet die Suche überall.'
     const proof = $('start-proof')
-    const st = await gus.invoke<{ today: number; total: number; since: string }>('stats:get')
+    const st = await gus.invoke<{ today: number; total: number; since: string; time?: string }>('stats:get')
     const asleep = document.querySelectorAll('.tab[data-state="sleeping"]').length
-    const bits = [st.today ? `Heute ${st.today.toLocaleString('de-DE')} Tracker gestoppt` : '', asleep ? `${asleep} ${asleep === 1 ? 'Tab schläft' : 'Tabs schlafen'}` : ''].filter(Boolean)
+    const item = (icon: string, text: string, tip: string): HTMLElement => {
+      const ico = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+      ico.setAttribute('class', 'ico')
+      ico.setAttribute('aria-hidden', 'true')
+      const use = document.createElementNS('http://www.w3.org/2000/svg', 'use')
+      use.setAttribute('href', `#i-${icon}`)
+      ico.append(use)
+      const it = el('span', { className: 'proof-item', title: tip })
+      it.setAttribute('aria-label', tip)
+      it.append(ico, text)
+      return it
+    }
+    const bits = [
+      st.today ? item('shield', st.today.toLocaleString('de-DE'), `Heute ${st.today.toLocaleString('de-DE')} Tracker gestoppt`) : null,
+      asleep ? item('sleep', String(asleep), `${asleep} ${asleep === 1 ? 'Tab schläft' : 'Tabs schlafen'}`) : null,
+      st.time ? el('span', { className: 'proof-item', textContent: st.time }) : null,
+    ].filter((b): b is HTMLElement => !!b)
     proof.hidden = !bits.length
-    proof.textContent = bits.join(' · ')
+    proof.replaceChildren(...bits)
     proof.title = `Seit ${st.since}: ${st.total.toLocaleString('de-DE')} Anfragen gestoppt. Alles bleibt auf diesem Rechner.`
     const chips = $('start-chips')
     chips.title = fromHistory ? 'Zuletzt besucht' : ''
@@ -186,7 +230,15 @@ export function mountExtras(ctx: Ctx) {
         ctx.paintFav(fav, r.url, (r.title || displayUrl(r.url) || '·').trim().charAt(0))
         b.append(fav, el('span', { textContent: r.title || displayUrl(r.url) }))
         b.addEventListener('click', () => void gus.invoke('nav:go', r.url, false))
-        return b
+        if (!fromHistory) return b
+        // chips that come from the history carry a cross on hover: forget the visit, the next one takes its place
+        const wrap = el('span', { className: 'chip-wrap' })
+        const x = el('button', { className: 'icon-btn sm chip-x', type: 'button', title: 'Aus dem Verlauf löschen' })
+        x.setAttribute('aria-label', `Aus dem Verlauf löschen: ${r.title || displayUrl(r.url)}`)
+        x.innerHTML = '<svg class="ico"><use href="#i-x"/></svg>'
+        x.addEventListener('click', async () => { await gus.invoke('lib:remove', 'history', r.url); chips.dataset.sig = ''; void renderStart(wasBlank) })
+        wrap.append(b, x)
+        return wrap
       }))
     }
     if (blank && !wasBlank && ctx.getScreen() === 'browse' && s.search) $<HTMLInputElement>('start-input').focus({ preventScroll: true })
@@ -277,9 +329,9 @@ export function mountExtras(ctx: Ctx) {
     $('w-next').textContent = n === 3 ? 'Los geht\u2019s' : n === 1 && wPicked.size ? 'Importieren und weiter' : 'Weiter'
   }
   function wClose(): void {
-    if (welcome.hidden) return
-    welcome.hidden = true
-    void gus.invoke('ui:top', false)
+    if (welcome.hidden || welcome.hasAttribute('data-leaving')) return
+    ctx.setShown(welcome, false)
+    window.setTimeout(() => { if (welcome.hidden) void gus.invoke('ui:top', false) }, ctx.motionOn() ? 170 : 0) // the page may cover the shell again only after the exit has played
     void gus.invoke('welcome:done')
   }
   async function wOpen(): Promise<void> {
@@ -308,7 +360,7 @@ export function mountExtras(ctx: Ctx) {
       })
       return b
     }))
-    welcome.hidden = false
+    ctx.setShown(welcome, true)
     void gus.invoke('ui:top', true)
     wShow(1)
     $('w-next').focus()
@@ -440,6 +492,13 @@ export function mountExtras(ctx: Ctx) {
     $('about-version').textContent = `Version ${u.current}${u.packaged ? '' : ' (Entwicklung)'}`
     $('update-msg').textContent = u.message || 'Noch nicht geprüft'
     $('update-install').hidden = u.phase !== 'ready'
+    const bar = $('update-bar')
+    bar.hidden = u.phase !== 'downloading'
+    bar.setAttribute('aria-valuenow', String(u.percent))
+    bar.querySelector('i')!.style.transform = `scaleX(${u.percent / 100})`
+    const showNotes = !!u.notes && (u.phase === 'downloading' || u.phase === 'ready' || u.phase === 'available')
+    $('update-notes-row').hidden = !showNotes
+    $('update-notes').textContent = showNotes ? u.notes : ''
     const chk = $<HTMLButtonElement>('update-check')
     const busy = u.phase === 'checking' || u.phase === 'available' || u.phase === 'downloading'
     chk.disabled = busy
@@ -539,7 +598,7 @@ export function mountExtras(ctx: Ctx) {
   const seam = $('side-resize')
   const MIN_W = 150
   const MAX_W = 420
-  const DEF_W = 216
+  const DEF_W = 196
   const setWidth = (w: number) => document.documentElement.style.setProperty('--side-pref', `${w}px`)
   const clampW = (w: number) => Math.round(Math.max(MIN_W, Math.min(MAX_W, w)))
   let dragging = false

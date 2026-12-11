@@ -1,0 +1,19 @@
+# Weekly dependency check. Electron is the one that matters most: it carries the browser engine, so its security fixes
+# are Gusearch's security fixes. Electron and the Ghostery blocker get their own pull requests, everything else is grouped.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /app
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      electron:
+        patterns: ["electron", "electron-*"]
+      tooling:
+        dependency-type: development
+        exclude-patterns: ["electron", "electron-*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

@@ -16,6 +16,20 @@ const message = (e: unknown): string => {
   return text.replace(/\s+/g, ' ').slice(0, 180)
 }
 
+// GitHub gives the release notes as HTML (or a list of per-version entries). The settings page shows short plain text.
+const plainNotes = (raw: unknown): string => {
+  const text = typeof raw === 'string' ? raw : Array.isArray(raw) ? raw.map((r) => (r && typeof r === 'object' && 'note' in r ? String((r as { note: unknown }).note ?? '') : '')).join('\n') : ''
+  return text
+    .replace(/<\/(li|p|h\d|div|ul|ol)>|<br\s*\/?>/gi, '\n')
+    .replace(/<li[^>]*>/gi, '• ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n\s*\n+/g, '\n')
+    .trim()
+    .slice(0, 600)
+}
+
 export class Updater {
   private state: UpdateState
   private manual = false
@@ -23,22 +37,22 @@ export class Updater {
 
   constructor(hooks: UpdaterHooks) {
     this.hooks = hooks
-    this.state = { phase: 'idle', current: app.getVersion(), version: '', percent: 0, message: '', packaged: app.isPackaged, auto: hooks.enabled() }
+    this.state = { phase: 'idle', current: app.getVersion(), version: '', percent: 0, message: '', notes: '', packaged: app.isPackaged, auto: hooks.enabled() }
     autoUpdater.autoDownload = false // the user sees the version first; download starts right after
     autoUpdater.autoInstallOnAppQuit = true // closing the app installs a finished download, never a forced restart
     autoUpdater.allowPrerelease = false
     autoUpdater.on('checking-for-update', () => this.set({ phase: 'checking', message: 'Suche nach Updates …' }))
     autoUpdater.on('update-available', (info) => {
-      this.set({ phase: 'available', version: info.version, percent: 0, message: `Version ${info.version} wird geladen …` })
+      this.set({ phase: 'available', version: info.version, percent: 0, notes: plainNotes(info.releaseNotes), message: `Version ${info.version} wird geladen …` })
       void autoUpdater.downloadUpdate().catch((e: unknown) => this.fail(e))
     })
     autoUpdater.on('update-not-available', () => {
-      this.set({ phase: 'none', version: '', percent: 0, message: 'Auf dem neuesten Stand' })
+      this.set({ phase: 'none', version: '', percent: 0, notes: '', message: 'Auf dem neuesten Stand' })
       if (this.manual) this.hooks.onManual(`Gusearch ${app.getVersion()} ist aktuell`)
     })
     autoUpdater.on('download-progress', (p) => this.set({ phase: 'downloading', percent: Math.max(0, Math.min(100, Math.round(p.percent))) }))
     autoUpdater.on('update-downloaded', (info) => {
-      this.set({ phase: 'ready', version: info.version, percent: 100, message: `Version ${info.version} ist bereit` })
+      this.set({ phase: 'ready', version: info.version, percent: 100, notes: plainNotes(info.releaseNotes) || this.state.notes, message: `Version ${info.version} ist bereit` })
       this.hooks.onReady(info.version)
     })
     autoUpdater.on('error', (e) => this.fail(e))
@@ -72,6 +86,7 @@ export class Updater {
 
   install(): void {
     if (this.state.phase !== 'ready') return
-    setImmediate(() => autoUpdater.quitAndInstall(false, true))
+    // Silent: no installer wizard between the click and the new version. forceRunAfter starts Gusearch again by itself.
+    setImmediate(() => autoUpdater.quitAndInstall(true, true))
   }
 }

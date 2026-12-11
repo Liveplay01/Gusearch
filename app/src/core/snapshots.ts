@@ -3,9 +3,11 @@ export type SnapshotTab = { url: string; title: string }
 export type Snapshot = { id: string; name: string; ts: number; tabs: SnapshotTab[] }
 
 export function createSnapshot(name: string, tabs: SnapshotTab[], ts: number): Snapshot | null {
-  const valid = tabs.filter((t) => /^https?:/i.test(t.url)).map((t) => ({ url: t.url, title: (t.title || t.url).slice(0, 120) }))
+  const seen = new Set<string>()
+  const valid = tabs.filter((t) => /^https?:/i.test(t.url) && !seen.has(t.url) && !!seen.add(t.url)).map((t) => ({ url: t.url, title: (t.title || t.url).slice(0, 120) }))
   if (!valid.length) return null
-  const clean = name.trim().replace(/\s+/g, ' ').slice(0, 60) || `Sitzung (${valid.length} Tabs)`
+  const day = new Date(ts).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })
+  const clean = name.trim().replace(/\s+/g, ' ').slice(0, 60) || `Sitzung ${day} (${valid.length} ${valid.length === 1 ? 'Tab' : 'Tabs'})`
   return { id: 'snap_' + ts, name: clean, ts, tabs: valid }
 }
 

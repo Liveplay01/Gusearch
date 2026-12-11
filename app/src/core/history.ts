@@ -1,28 +1,55 @@
 // Local history and bookmarks as plain in-memory models. Persistence lives in main/store. Pure.
+import { foldAll, foldAllPrepared, prepare, prepareQuery, words, type Prepared } from './fold.ts'
+
 export type Visit = { u: string; t: string; ts: number; n: number }
+
+/** The most pages kept. Past it the oldest, least visited go: an unbounded list slows every keystroke in the command bar. */
+export const MAX_VISITS = 20_000
+
+/** A page is one entry whatever #section is open ("#/route" and "#!/route" of one-page apps are real pages and stay). */
+export function visitKey(url: string): string {
+  const i = url.indexOf('#')
+  return i < 0 || /^#[/!]/.test(url.slice(i)) ? url : url.slice(0, i)
+}
 
 export class History {
   private map = new Map<string, Visit>()
+  // Lowercase copy of title + address per visit, made once instead of on every keystroke. A changed visit is a new object, so its entry is simply not found.
+  private prepared = new WeakMap<Visit, Prepared>()
 
   add(url: string, title: string, ts: number): Visit | null {
     if (!/^https?:|^file:/.test(url)) return null
-    const prev = this.map.get(url)
-    const v: Visit = { u: url, t: title || prev?.t || '', ts, n: (prev?.n ?? 0) + 1 }
-    this.map.set(url, v)
+    const key = visitKey(url)
+    const prev = this.map.get(key)
+    const v: Visit = { u: key, t: title || prev?.t || '', ts, n: (prev?.n ?? 0) + 1 }
+    this.map.set(key, v)
+    if (this.map.size > MAX_VISITS + 1000) this.trim()
     return v
   }
 
   get(url: string): Visit | undefined {
-    return this.map.get(url)
+    return this.map.get(visitKey(url))
   }
 
   setTitle(url: string, title: string): void {
-    const v = this.map.get(url)
-    if (v && title) v.t = title
+    const v = this.map.get(visitKey(url))
+    if (v && title) { v.t = title; this.prepared.delete(v) } // the title changed in place: its prepared copy is stale
   }
 
   load(visits: Visit[]): void {
-    for (const v of visits) this.map.set(v.u, v)
+    for (const v of visits) {
+      const key = visitKey(v.u)
+      const prev = this.map.get(key)
+      const newer = !prev || v.ts >= prev.ts ? v : prev
+      this.map.set(key, { ...newer, u: key, n: Math.max(prev?.n ?? 0, v.n) })
+    }
+    if (this.map.size > MAX_VISITS) this.trim()
+  }
+
+  // Keep the newest MAX_VISITS; among old pages the ones visited often outlive the ones seen once.
+  private trim(): void {
+    const keep = [...this.map.values()].sort((a, b) => (b.ts + Math.min(b.n, 50) * 86_400_000) - (a.ts + Math.min(a.n, 50) * 86_400_000)).slice(0, MAX_VISITS)
+    this.map = new Map(keep.map((v) => [v.u, v]))
   }
 
   all(): Visit[] {
@@ -34,7 +61,7 @@ export class History {
   }
 
   remove(url: string): void {
-    this.map.delete(url)
+    this.map.delete(visitKey(url))
   }
 
   // Forget everything seen at or after `ts` ("the last hour"). Returns how many entries went.
@@ -58,14 +85,16 @@ export class History {
 
   // Every query word must appear in title or url. Score: visit count, recency, prefix hits.
   search(query: string, limit: number, now: number): Visit[] {
-    const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+    const ws = words(query)
+    const q = prepareQuery(ws)
     const scored: { v: Visit; s: number }[] = []
     for (const v of this.map.values()) {
-      const hay = `${v.t} ${v.u}`.toLowerCase()
-      if (!words.every((w) => hay.includes(w))) continue
+      let p = this.prepared.get(v)
+      if (!p) { p = prepare(`${v.t} ${v.u}`); this.prepared.set(v, p) }
+      if (!foldAllPrepared(p, q)) continue
       const days = (now - v.ts) / 86_400_000
       const host = v.u.replace(/^\w+:\/\/(www\.)?/, '').toLowerCase()
-      const prefix = words.some((w) => host.startsWith(w)) ? 3 : 0
+      const prefix = ws.some((w) => host.startsWith(w)) ? 3 : 0
       scored.push({ v, s: Math.log2(v.n + 1) + prefix + 2 / (1 + days) })
     }
     return scored.sort((a, b) => b.s - a.s).slice(0, limit).map((x) => x.v)
@@ -105,7 +134,7 @@ export class Bookmarks {
   }
 
   search(query: string, limit: number): Bookmark[] {
-    const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-    return this.list.filter((b) => words.every((w) => `${b.t} ${b.u}`.toLowerCase().includes(w))).slice(0, limit)
+    const ws = words(query)
+    return this.list.filter((b) => foldAll(`${b.t} ${b.u}`, ws)).slice(0, limit)
   }
 }

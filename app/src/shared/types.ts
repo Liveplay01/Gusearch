@@ -32,7 +32,7 @@ export type TabsState = {
   active: number | null; tabs: TabInfo[]; canBack: boolean; canForward: boolean; bookmarked: boolean; zoom: number; blocked: number; split: [number, number] | null; splitRatio: number; peekUrl: string | null }
 
 export type Suggestion = {
-  kind: 'go' | 'search' | 'tab' | 'bookmark' | 'history' | 'command' | 'calc'
+  kind: 'go' | 'search' | 'tab' | 'bookmark' | 'history' | 'command' | 'calc' | 'note'
   title: string
   url: string
   tabId?: number
@@ -46,9 +46,11 @@ export type ConfigState = { config: Config; issues: Issue[]; text: string; path:
 
 export type { StartLink }
 export type StartData = { links: StartLink[]; bg: string | null } // bg: data URL of the chosen background picture
+export type ShelfItem = { title: string; url: string; note: string }
+export type Shelf = { later: ShelfItem[]; closed: ShelfItem[] }
 export type ApiInfo = { enabled: boolean; url: string; token: string; mcp: string; debugUrl: string }
 
-export type SyncStatus = { enabled: boolean; url: string; lastSync: number | null; lastError: string | null; busy: boolean; blocked: ('bookmark' | 'space' | 'pin')[] }
+export type SyncStatus = { enabled: boolean; url: string; lastSync: number | null; lastError: string | null; busy: boolean; blocked: ('bookmark' | 'space' | 'pin' | 'snapshot')[] }
 
 export type ProfileState = { active: Profile; list: Profile[]; defaultId: string }
 
@@ -59,6 +61,7 @@ export type UpdateState = {
   version: string
   percent: number
   message: string
+  notes: string // plain-text release notes of the new version, may be empty
   packaged: boolean
   auto: boolean
 }
@@ -89,6 +92,7 @@ export type SiteInfoState = {
   secure: boolean
   local: boolean
   blocked: number
+  blockedHosts: { host: string; count: number }[]
   zoom: number
   dusk: boolean
   blockerOff: boolean
@@ -108,7 +112,7 @@ export type NotesPayload = {
 
 // Everything the UI may ask main to do. Anything else is rejected in the preload and in main.
 export const INVOKE_CHANNELS = [
-  'tab:new', 'tab:new-private', 'tab:activate', 'tab:close', 'tab:reopen', 'tab:mute', 'tab:rename', 'tab:split-with', 'win:min', 'win:max', 'win:close',
+  'tab:new', 'tab:new-private', 'tab:hint', 'tab:activate', 'tab:close', 'tab:reopen', 'tab:mute', 'tab:rename', 'tab:split-with', 'win:min', 'win:max', 'win:close',
   'space:set', 'space:add', 'space:rename', 'space:remove', 'space:isolate', 'space:color', 'pin:toggle', 'pin:open', 'pin:remove',
   'nav:go', 'nav:back', 'nav:forward', 'nav:reload', 'nav:stop',
   'screen:set', 'page:rect', 'suggest', 'split:ratio', 'peek:keep', 'peek:close', 'clipboard:copy', 'ui:top',
@@ -118,9 +122,9 @@ export const INVOKE_CHANNELS = [
   'download:reveal', 'tab:move', 'tab:group', 'group:toggle', 'group:rename', 'group:menu', 'lib:list', 'lib:remove', 'block:toggle', 'block:place', 'layout:reset', 'menu:layout', 'drag:set', 'lib:close', 'block:new', 'block:open',
   'cmd:run', 'permission:answer', 'perm:list', 'perm:forget', 'favicon:get',
   'sync:status', 'sync:enable', 'sync:now', 'sync:force', 'sync:disable', 'sync:wipe', 'sync:key',
-  'menu:tab', 'menu:pin', 'keys:capture', 'custom:open', 'profile:open',
+  'menu:tab', 'menu:pin', 'menu:address', 'keys:capture', 'custom:open', 'profile:open',
   'ext:list', 'ext:install', 'ext:remove',
-  'menu:main', 'menu:shell', 'start:get', 'stats:get', 'import:detect', 'import:run', 'welcome:state', 'welcome:done', 'start:links-set', 'start:pick-image', 'start:clear-image', 'api:info', 'api:rotate',
+  'menu:main', 'menu:shell', 'start:get', 'start:shelf', 'tab:card', 'stats:get', 'import:detect', 'import:run', 'welcome:state', 'welcome:done', 'start:links-set', 'start:pick-image', 'start:clear-image', 'api:info', 'api:rotate',
   'qr:get', 'notes:get', 'notes:save', 'notes:highlight-rm', 'notes:scroll',
   'site:info', 'site:toggle-blocker', 'site:toggle-dusk', 'site:toggle-js', 'site:set-zoom', 'site:toggle-awake', 'site:toggle-history', 'site:clear-permissions', 'site:clear',
   'profile:state', 'profile:menu', 'profile:create', 'profile:rename', 'profile:color', 'profile:switch', 'profile:remove',
@@ -133,5 +137,5 @@ export const INVOKE_CHANNELS = [
 ] as const
 export type InvokeChannel = (typeof INVOKE_CHANNELS)[number]
 
-export const EVENT_CHANNELS = ['tabs', 'screen', 'settings-page', 'config', 'find', 'toast', 'fullscreen', 'sidebar', 'sync', 'drag', 'permission', 'favicon', 'library', 'window', 'rename', 'group-rename', 'qr', 'notes', 'site-info', 'profile', 'update', 'welcome'] as const
+export const EVENT_CHANNELS = ['tabs', 'screen', 'settings-page', 'config', 'find', 'toast', 'fullscreen', 'sidebar', 'focus', 'focus-set', 'sync', 'drag', 'permission', 'favicon', 'library', 'window', 'rename', 'group-rename', 'qr', 'notes', 'site-info', 'profile', 'update', 'welcome', 'near'] as const
 export type EventChannel = (typeof EVENT_CHANNELS)[number]

@@ -53,7 +53,8 @@ export function askCredentials(parent: BaseWindow, host: string, realm: string, 
 <style>html{background:${bg};color:${fg};font:14px system-ui,sans-serif}body{margin:20px}h1{font-size:15px;margin:0 0 4px}p{margin:0 0 14px;color:${mut};font-size:12.5px;overflow-wrap:anywhere}
 label{display:block;font-size:12px;color:${mut};margin:10px 0 4px}input{box-sizing:border-box;width:100%;padding:8px 10px;border:1px solid ${line};border-radius:8px;background:${field};color:${fg};font:inherit}
 input:focus{outline:2px solid #E8651A;outline-offset:-1px}.row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
-button,a{font:inherit;padding:7px 14px;border-radius:999px;border:1px solid ${line};background:transparent;color:${fg};text-decoration:none;cursor:pointer}button{background:#E8651A;border-color:#E8651A;color:#fff}</style>
+button,a{font:inherit;padding:7px 14px;border-radius:999px;border:1px solid ${line};background:transparent;color:${fg};text-decoration:none;cursor:pointer;transition:transform .15s cubic-bezier(.22,1,.36,1),filter .15s}button{background:#E8651A;border-color:#E8651A;color:#fff}button:hover{filter:brightness(1.08)}button:active,a:active{transform:scale(.95)}input{transition:border-color .15s}
+@keyframes in{from{opacity:0;transform:translateY(8px)}}form{animation:in .4s cubic-bezier(.22,1,.36,1)}@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}</style>
 <form action="https://gus-auth.invalid/submit"><h1>${isProxy ? 'Proxy-Anmeldung' : 'Anmeldung erforderlich'}</h1>
 <p>${esc(host)} verlangt Benutzername und Passwort${realm ? ` („${esc(realm)}“)` : ''}. ${secure ? '' : ' Die Verbindung ist nicht verschlüsselt.'}</p>
 <label for="u">Benutzername</label><input id="u" name="u" autocomplete="off" autofocus>

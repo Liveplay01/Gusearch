@@ -36,14 +36,14 @@ test('parseStartLinks drops junk, trims titles, falls back to the host, caps the
 test('config: new keys have defaults and are validated', () => {
   const d = loadConfig('').config
   assert.equal(d.appearance.style, 'solid')
-  assert.equal(d.appearance.sidebar_width, 216)
+  assert.equal(d.appearance.sidebar_width, 196)
   assert.equal(d.appearance.shortcut_hints, true)
   assert.equal(d.start.links, 'bookmarks')
   assert.equal(d.api.enabled, false) // nothing listens unless the user turns it on
   assert.equal(d.api.allow_control, false)
   assert.equal(d.api.remote_debugging, false)
   const bad = loadConfig('[appearance]\nsidebar_width = 9999\nstyle = "wet"\n[api]\nport = 80')
-  assert.equal(bad.config.appearance.sidebar_width, 216)
+  assert.equal(bad.config.appearance.sidebar_width, 196)
   assert.equal(bad.config.appearance.style, 'solid')
   assert.equal(bad.config.api.port, 7788)
   assert.ok(bad.issues.length >= 3)

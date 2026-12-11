@@ -1,7 +1,7 @@
 // Spaces and pins as plain data. Pure; persistence is main's job. Shaped for sync later: flat records with ids.
 import { isAccent } from './color.ts'
 export type Space = { id: string; name: string; isolated?: boolean; color?: string } // color: preset name or #RRGGBB, overrides the accent while this space is open
-export type Pin = { id: string; spaceId: string; url: string; title: string }
+export type Pin = { id: string; spaceId: string; url: string; title: string; url2?: string } // url2: a pin of two pages: opens as a split view
 export type Workspace = { spaces: Space[]; pins: Pin[] }
 
 export const MAX_NAME = 24
@@ -52,6 +52,21 @@ export function addPin(w: Workspace, spaceId: string, url: string, title: string
   return { w: { ...w, pins: [...w.pins, pin] }, pin }
 }
 
+/** A pin points to a new address (the page it was reset to). Unknown id or non-web address: unchanged. */
+export function setPinUrl(w: Workspace, id: string, url: string, title: string): Workspace {
+  if (!/^https?:/.test(url) || !w.pins.some((p) => p.id === id)) return w
+  return { ...w, pins: w.pins.map((p) => (p.id === id ? { ...p, url, title: title.slice(0, 120) || p.title } : p)) }
+}
+
+/** Pin two pages as one: the first is the pin, the second opens beside it. Null when either is not a web page. */
+export function addSplitPin(w: Workspace, spaceId: string, url: string, title: string, url2: string): { w: Workspace; pin: Pin } | null {
+  if (!/^https?:/.test(url2)) return null
+  const r = addPin(w, spaceId, url, title)
+  if (!r) return null
+  const pin = { ...r.pin, url2 }
+  return { w: { ...r.w, pins: r.w.pins.map((p) => (p.id === pin.id ? pin : p)) }, pin }
+}
+
 export function removePin(w: Workspace, id: string): Workspace {
   return { ...w, pins: w.pins.filter((p) => p.id !== id) }
 }
@@ -70,6 +85,6 @@ export function parseWorkspace(raw: unknown): Workspace {
   const ids = new Set(spaces.map((s) => s.id))
   const pins = (Array.isArray(o.pins) ? o.pins : []).flatMap((p: Partial<Pin>) =>
     typeof p?.id === 'string' && typeof p?.url === 'string' && /^https?:/.test(p.url) && typeof p?.spaceId === 'string' && ids.has(p.spaceId)
-      ? [{ id: p.id, spaceId: p.spaceId, url: p.url, title: typeof p.title === 'string' ? p.title : '' }] : [])
+      ? [{ id: p.id, spaceId: p.spaceId, url: p.url, title: typeof p.title === 'string' ? p.title : '', ...(typeof p.url2 === 'string' && /^https?:/.test(p.url2) ? { url2: p.url2 } : {}) }] : [])
   return { spaces, pins }
 }

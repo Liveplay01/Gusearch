@@ -47,7 +47,7 @@ test('library lists, filters and removes bookmarks; start page shows them', asyn
   await until(async () => (await h.screen()) === 'browse', 'bar closed')
   await h.ui.click('#btn-settings')
   await h.ui.click('[data-page-go="daten"]')
-  await h.ui.click('#lib-list .lib-row .ghost')
+  await h.ui.click('#lib-list .lib-row .lib-x')
   await until(() => h.ui.evaluate(() => document.querySelectorAll('#lib-list .lib-row').length === 0), 'removed')
 })
 

@@ -1,10 +1,13 @@
 // Tab manager: one WebContentsView per awake tab. Blank and sleeping tabs own no renderer at all.
 import { Menu, WebContentsView, clipboard, dialog, shell, type BaseWindow, type Session, type WebContents } from 'electron'
 import { classifyScheme, schemeName } from '../core/protocols.ts'
-import { textFragmentUrl } from '../core/urltools.ts'
-import { nextActiveAfterClose, overflowToSleep, shouldSleep } from '../core/tabs.ts'
+import { siteOf, textFragmentUrl } from '../core/urltools.ts'
+import { planMenu, selectionKind, selectionResult, type Section } from '../core/contextmenu.ts'
+import type { TidyTab } from '../core/tidy.ts'
+import { maxAwakeFor, needsTrim, nextActiveAfterClose, overflowToSleep, shouldSleep, sleepMinutesFor } from '../core/tabs.ts'
 import { resolveInput } from '../core/address.ts'
 import { cleanUrl } from '../core/cleanlink.ts'
+import { applyRewrite, type Rewrite } from '../core/rewrite.ts'
 import { popupAllowed } from '../core/popups.ts'
 import { mailUrl } from '../core/mail.ts'
 import type { Keyword } from '../core/keywords.ts'
@@ -33,9 +36,12 @@ type Tab = {
   groupId?: string
   priv: boolean
   keepAwake?: boolean
+  trimmedFor?: number // lastActive at the time its caches were dropped (once per stay in the background)
   themeColor?: string // <meta name="theme-color"> of the page, for accent_from_page
   error?: { title: string; hint: string }
 }
+
+const siteOfUrl = (u: string): string => { try { return siteOf(new URL(u).hostname) } catch { return '' } }
 
 export type Rect = { x: number; y: number; width: number; height: number }
 
@@ -48,17 +54,23 @@ export type TabHost = {
   ui: WebContentsView
   engine: () => { template: string; httpsUpgrade: boolean; keywords?: Keyword[] }
   cleanLinks?: () => boolean // strip tracking parameters from links
+  rewrites?: () => Rewrite[] // [[rewrites]]: a website that always opens as another one
   blockPopups?: () => boolean // pages may open a window only right after a click or key press
   mailTemplate?: () => string // webmail address for mailto: links, empty = the system's mail app
   closeAfterHours?: () => number // 0 = tabs are never closed for being idle
   autoPip?: () => boolean
   mouseGestures?: () => boolean
+  focusBlock?: (url: string) => string | null // focus timer: a hint when the address is closed right now
+  pinLinksPeek?: () => boolean // links from a pinned tab to another website open as a Peek
+  gesture?: (strokes: string[]) => string | null // what the strokes do (action, command or a built-in), null = nothing
+  runGesture?: (id: string) => void
   onOpenCommand?: () => void
   onContextHighlight?: (wc: WebContents, text: string) => void
   onPopupBlocked?: () => void
   sleepAfterMinutes: () => number
   keepAwakeFor?: (url: string) => boolean // persistent website exception, in addition to the one-tab switch
   maxAwake?: () => number // cap on tabs with a live renderer; 0 or missing = no cap
+  memoryPressure?: () => boolean // the system is short of RAM: shorter sleep time, lower cap
   onChange: () => void
   onFind: (f: Partial<FindState>) => void
   onVisit: (url: string, title: string) => void
@@ -73,6 +85,7 @@ export type TabHost = {
   onPageReady?: (wc: WebContents) => void
   onViewCreated?: (wc: WebContents) => void
   onActivated?: (wc: WebContents) => void
+  onLeave?: (id: number, wc: WebContents) => void // the tab in front is about to be left: a moment to take its picture
   onExternal?: (url: string) => void // a link wants another app (zoommtg:, steam: …): the shell asks first
   spellcheck?: () => boolean // opt-in: the dictionaries come from a download
   readLater?: (url: string, title: string) => void
@@ -227,7 +240,12 @@ export class TabManager {
   // Page on top of UI (normal browsing). The UI view goes on top again only while the command bar is open.
   syncVisibility(): void {
     const shown = this.pair && this.active !== null && this.pair.includes(this.active) ? this.pair : this.active !== null ? [this.active] : []
-    for (const t of this.tabs.values()) t.view?.setVisible(shown.includes(t.id) && this.showsPage(t))
+    for (const t of this.tabs.values()) {
+      if (!t.view) continue
+      const on = shown.includes(t.id) && this.showsPage(t)
+      t.view.setVisible(on)
+      if (!on) this.h.win.contentView.removeChildView(t.view) // a view that is not on screen is not in the window either
+    }
     for (const id of shown) {
       const t = this.tabs.get(id)
       if (t?.view && this.showsPage(t)) this.h.win.contentView.addChildView(t.view)
@@ -272,13 +290,10 @@ export class TabManager {
         gesture = null
         if (g.dirs.length) {
           this.suppressMenuUntil = Date.now() + 300
-          const code = g.dirs.slice(0, 2).join('')
-          if (code === 'L') this.back()
-          else if (code === 'R') this.forward()
-          else if (code === 'D') { this.deselect(); this.h.onOpenCommand?.() }
-          else if (code === 'DR') this.close(t.id)
-          else if (code === 'U') void wc.executeJavaScript('window.scrollTo({top:0,behavior:"smooth"})', true).catch(() => {})
-          else if (code === 'UD') wc.reload()
+          const id = this.h.gesture?.(g.dirs) ?? null
+          if (id === 'scroll_top') void wc.executeJavaScript('window.scrollTo({top:0,behavior:"smooth"})', true).catch(() => {})
+          else if (id === 'scroll_bottom') void wc.executeJavaScript('window.scrollTo({top:document.documentElement.scrollHeight,behavior:"smooth"})', true).catch(() => {})
+          else if (id) { if (id === 'focus_bar') this.deselect(); this.h.runGesture?.(id) }
         }
       }
     })
@@ -288,6 +303,7 @@ export class TabManager {
       if (Date.now() - (t.lastShift ?? 0) < 600) { t.lastShift = 0; this.peek(url); return { action: 'deny' } }
       if (this.h.blockPopups?.() && !popupAllowed(t.lastInput ?? 0, Date.now())) { this.h.onPopupBlocked?.(); return { action: 'deny' } }
       t.lastInput = 0 // one window per gesture
+      if (t.pinId && this.h.pinLinksPeek?.() && siteOfUrl(url) !== siteOfUrl(t.url)) { this.peek(url); return { action: 'deny' } } // a pin stays where it is; strangers get a quiet preview
       this.create(this.clean(url), true, '', { afterTabId: t.id })
       return { action: 'deny' }
     })
@@ -308,6 +324,15 @@ export class TabManager {
       t.content = undefined
       if (t.themeColor) { t.themeColor = undefined; sync() } // the next page brings its own colour, or none
       this.h.onMainNavigation?.(wc.id)
+      const closed = this.h.focusBlock?.(d.url) ?? null
+      if (closed) { // the focus timer is running and this website is on its list
+        wc.stop()
+        t.error = { title: 'Fokus: diese Seite ist gerade zu', hint: closed }
+        t.loading = false
+        if (t.id === this.active) this.syncVisibility()
+        sync()
+        return
+      }
       if (t.error) { t.error = undefined; if (t.id === this.active) this.syncVisibility() }
     })
     wc.on('did-fail-load', (_e, code, desc, failedUrl, isMainFrame) => {
@@ -365,84 +390,111 @@ export class TabManager {
 
   private contextMenu(wc: WebContents, p: Electron.ContextMenuParams): void {
     if (Date.now() < this.suppressMenuUntil) return
-    const items: Electron.MenuItemConstructorOptions[] = []
-    if (p.linkURL) {
-      const parentId = this.idByWc(wc)
-      items.push(
+    const url = wc.getURL()
+    const page = /^https?:/i.test(url)
+    const sel = p.selectionText.trim()
+    const priv = this.tabs.get(this.idByWc(wc) ?? -1)?.priv ?? false
+    const plan = planMenu({
+      link: !!p.linkURL, image: p.mediaType === 'image' && !!p.srcURL, media: p.mediaType === 'video' || p.mediaType === 'audio' ? p.mediaType : null,
+      selection: sel, editable: p.isEditable, misspelled: !!p.misspelledWord, inFrame: !!p.frameURL && p.frameURL !== url, page,
+      password: p.formControlType === 'input-password',
+    })
+    const parentId = this.idByWc(wc)
+    const cmd = (id: string) => () => this.h.runCommand?.(id)
+    const sep: Electron.MenuItemConstructorOptions = { type: 'separator' }
+    const media = (code: string) => () => { void wc.executeJavaScript(`(()=>{const e=document.elementFromPoint(${Math.round(p.x)},${Math.round(p.y)});const m=(e&&e.closest&&e.closest('video,audio'))||document.querySelector('video,audio');if(!m)return;${code}})()`, true).catch(() => {}) }
+    const sections: Record<Section, () => Electron.MenuItemConstructorOptions[]> = {
+      spelling: () => [
+        ...p.dictionarySuggestions.slice(0, 5).map((s2) => ({ label: s2, click: () => wc.replaceMisspelling(s2) })),
+        ...(p.dictionarySuggestions.length ? [sep] : []),
+        { label: 'Zum Wörterbuch hinzufügen', click: () => wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) },
+      ],
+      edit: () => p.formControlType === 'input-password'
+        ? [{ label: 'Einfügen', role: 'paste' }, { label: 'Alles auswählen', role: 'selectAll' }]
+        : [
+          { label: 'Rückgängig', role: 'undo' }, { label: 'Wiederholen', role: 'redo' }, sep,
+          { label: 'Ausschneiden', role: 'cut' }, { label: 'Kopieren', role: 'copy' }, { label: 'Einfügen', role: 'paste' },
+          { label: 'Als reinen Text einfügen', role: 'pasteAndMatchStyle' }, { label: 'Alles auswählen', role: 'selectAll' },
+        ],
+      selection: () => {
+        const short = sel.length > 24 ? `${sel.slice(0, 24)}…` : sel
+        const kind = selectionKind(sel)
+        const calc = selectionResult(sel)
+        const out: Electron.MenuItemConstructorOptions[] = [{ label: 'Kopieren', role: 'copy' }]
+        if (calc) out.push({ label: `= ${calc} kopieren`, click: () => clipboard.writeText(calc) })
+        if (kind === 'url') out.push({ label: 'Adresse in neuem Tab öffnen', click: () => this.create(this.clean(sel), false, '', { afterTabId: parentId }) })
+        else if (kind === 'email') out.push({ label: 'E-Mail schreiben', click: () => this.openMail(`mailto:${sel}`) })
+        else if (kind === 'phone') out.push({ label: 'Nummer kopieren (ohne Leerzeichen)', click: () => clipboard.writeText(sel.replace(/[^\d+]/g, '')) })
+        if (kind !== 'url') {
+          out.push({ label: `„${short}“ suchen`, click: () => this.create(this.h.engine().template.replace('%s', encodeURIComponent(sel)), false, '', { afterTabId: parentId, priv }) })
+          if (!priv) out.push({ label: `„${short}“ privat suchen`, click: () => this.create(this.h.engine().template.replace('%s', encodeURIComponent(sel)), false, '', { priv: true }) })
+        }
+        if (page) out.push(sep, { label: 'Textstelle markieren', click: () => this.h.onContextHighlight?.(wc, sel) }, { label: 'Link zu dieser Textstelle kopieren', click: () => { const l = textFragmentUrl(url, sel); if (l) clipboard.writeText(l) } })
+        return out
+      },
+      link: () => [
         { label: 'Link in neuem Tab öffnen', click: () => this.create(this.clean(p.linkURL), false, '', { afterTabId: parentId }) },
         { label: 'Link als Vorschau öffnen', click: () => this.peek(p.linkURL) },
-        { label: 'Link in privatem Tab öffnen', click: () => this.create(this.clean(p.linkURL), false, '', { priv: true }) },
+        ...(priv ? [] : [{ label: 'Link in privatem Tab öffnen', click: () => this.create(this.clean(p.linkURL), false, '', { priv: true }) }]),
         { label: 'Link zur Leseliste', click: () => this.h.readLater?.(this.clean(p.linkURL), p.linkText) },
         { label: 'Link-Adresse kopieren', click: () => clipboard.writeText(this.clean(p.linkURL)) },
-        { type: 'separator' },
-      )
-    }
-    if (p.mediaType === 'image' && p.srcURL) {
-      items.push(
-        { label: 'Bild in neuem Tab öffnen', click: () => this.create(p.srcURL, false) },
+        ...(p.linkText.trim() ? [{ label: 'Als Markdown-Link kopieren', click: () => clipboard.writeText(`[${p.linkText.trim().replace(/[[\]]/g, '')}](${this.clean(p.linkURL)})`) }] : []),
+      ],
+      image: () => [
+        { label: 'Bild in neuem Tab öffnen', click: () => this.create(p.srcURL, false, '', { afterTabId: parentId }) },
         { label: 'Bild kopieren', click: () => wc.copyImageAt(p.x, p.y) },
         { label: 'Bild speichern', click: () => wc.downloadURL(p.srcURL) },
         { label: 'Bildadresse kopieren', click: () => clipboard.writeText(p.srcURL) },
-        { type: 'separator' },
-      )
-    }
-    if (p.mediaType === 'video' || p.mediaType === 'audio') {
-      items.push(
+      ],
+      media: () => [
+        { label: 'Wiedergabe / Pause', click: media('m.paused?m.play():m.pause()') },
+        { label: 'Geschwindigkeit', submenu: [0.5, 0.75, 1, 1.25, 1.5, 2].map((r) => ({ label: `${r}×`, click: media(`m.playbackRate=${r}`) })) },
+        { label: 'Wiederholen', type: 'checkbox', checked: !!p.mediaFlags.isLooping, click: media('m.loop=!m.loop') },
         { label: p.mediaType === 'video' ? 'Video-Adresse kopieren' : 'Audio-Adresse kopieren', click: () => clipboard.writeText(p.srcURL) },
         { label: 'Medium speichern', click: () => wc.downloadURL(p.srcURL) },
         ...(p.mediaType === 'video' ? [{ label: 'Bild-in-Bild', click: () => { void wc.executeJavaScript(PIP, true).catch(() => {}) } }] : []),
-        { type: 'separator' },
-      )
-    }
-    if (p.misspelledWord) {
-      items.push(
-        ...p.dictionarySuggestions.slice(0, 5).map((s) => ({ label: s, click: () => wc.replaceMisspelling(s) })),
-        ...(p.dictionarySuggestions.length ? [{ type: 'separator' as const }] : []),
-        { label: 'Zum Wörterbuch hinzufügen', click: () => wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) },
-        { type: 'separator' },
-      )
-    }
-    const sel = p.selectionText.trim()
-    if (p.isEditable) {
-      items.push(
-        { label: 'Rückgängig', role: 'undo' }, { label: 'Wiederholen', role: 'redo' }, { type: 'separator' },
-        { label: 'Ausschneiden', role: 'cut' }, { label: 'Kopieren', role: 'copy' }, { label: 'Einfügen', role: 'paste' }, { label: 'Alles auswählen', role: 'selectAll' },
-        { type: 'separator' },
-      )
-    } else if (sel) {
-      const short = sel.length > 24 ? `${sel.slice(0, 24)}…` : sel
-      items.push(
-        { label: 'Kopieren', role: 'copy' },
-        { label: 'Textstelle markieren', click: () => this.h.onContextHighlight?.(wc, sel) },
-        { label: 'Link zu dieser Textstelle kopieren', click: () => { const l = textFragmentUrl(wc.getURL(), sel); if (l) clipboard.writeText(l) } },
-        { label: `„${short}“ suchen`, click: () => this.create(this.h.engine().template.replace('%s', encodeURIComponent(sel)), false, '', { afterTabId: this.idByWc(wc) }) },
-        { type: 'separator' },
-      )
-    }
-    const page = /^https?:/i.test(wc.getURL())
-    const cmd = (id: string) => () => this.h.runCommand?.(id)
-    items.push(
-      { label: 'Zurück', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() },
-      { label: 'Vor', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() },
-      { label: 'Neu laden', click: () => wc.reload() },
-      { type: 'separator' },
-      { label: this.h.isBookmarked(wc.getURL()) ? 'Lesezeichen entfernen' : 'Lesezeichen setzen', enabled: page, click: () => this.h.runAction?.('bookmark') },
-      { label: 'Adresse kopieren', click: () => clipboard.writeText(wc.getURL()) },
-      { label: 'Seite speichern unter …', enabled: page, click: () => this.h.runAction?.('save_page') },
-      { label: 'Drucken …', click: () => wc.print() },
-      { label: 'Mehr', enabled: page, submenu: [
+      ],
+      frame: () => [{ label: 'Eingebetteten Rahmen in neuem Tab öffnen', click: () => this.create(p.frameURL, false, '', { afterTabId: parentId }) }],
+      nav: () => [
+        { label: 'Zurück', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() },
+        { label: 'Vor', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() },
+        { label: 'Neu laden', click: () => wc.reload() },
+      ],
+      page: () => [
+        { label: this.h.isBookmarked(url) ? 'Lesezeichen entfernen' : 'Lesezeichen setzen', enabled: page, click: () => this.h.runAction?.('bookmark') },
+        { label: 'Adresse kopieren', click: () => clipboard.writeText(url) },
+        { label: 'Seite speichern unter …', enabled: page, click: () => this.h.runAction?.('save_page') },
+        { label: 'Drucken …', click: () => wc.print() },
+      ],
+      'page-more': () => [
         { label: 'Leseansicht', click: cmd('reader') },
         { label: 'Seite übersetzen', click: cmd('translate') },
         { label: 'QR-Code dieser Seite', click: cmd('qr_code') },
         { label: 'Zur Leseliste', click: cmd('read_later') },
-        { type: 'separator' },
+        { label: 'Archivierte Version', click: cmd('archive') },
+        sep,
         { label: 'Bildschirmfoto', click: cmd('screenshot') },
         { label: 'Als PDF speichern', click: cmd('save_pdf') },
         { label: 'Seitenquelltext anzeigen', click: () => this.h.runAction?.('view_source') },
-      ] },
-      { type: 'separator' },
-      { label: 'Element untersuchen', click: () => { if (!wc.isDevToolsOpened()) wc.openDevTools({ mode: 'detach' }); wc.inspectElement(p.x, p.y) } },
-    )
+      ],
+      inspect: () => [{ label: 'Element untersuchen', click: () => { if (!wc.isDevToolsOpened()) wc.openDevTools({ mode: 'detach' }); wc.inspectElement(p.x, p.y) } }],
+    }
+    const items: Electron.MenuItemConstructorOptions[] = []
+    const push = (group: Electron.MenuItemConstructorOptions[]): void => { if (group.length) { if (items.length) items.push(sep); items.push(...group) } }
+    const join = (names: Section[]): Electron.MenuItemConstructorOptions[] => {
+      const out: Electron.MenuItemConstructorOptions[] = []
+      for (const n of names) { const g = sections[n](); if (g.length) { if (out.length) out.push(sep); out.push(...g) } }
+      return out
+    }
+    const pageGroup: Section[] = ['nav', 'page', 'page-more']
+    let folded = false
+    for (const s of plan.sections) {
+      if (plan.pageInSubmenu && pageGroup.includes(s)) {
+        if (!folded) { folded = true; push([{ label: 'Seite', submenu: join(pageGroup.filter((n) => plan.sections.includes(n))) }]) }
+        continue
+      }
+      push(sections[s]())
+    }
     Menu.buildFromTemplate(items).popup()
   }
 
@@ -507,6 +559,14 @@ export class TabManager {
     for (const o of ids.slice(idx + 1)) if (!this.tabs.get(o)?.pinId) this.close(o)
   }
 
+  /** The tabs of a space as the tidy-up planner sees them, in tab order. */
+  tidyView(spaceId: string): TidyTab[] {
+    return this.inSpace(spaceId).flatMap((id) => {
+      const t = this.tabs.get(id)
+      return t && !t.priv ? [{ id, url: t.url, pinned: !!t.pinId, active: id === this.active || !!this.pair?.includes(id), keepAwake: !!t.keepAwake || !!this.h.keepAwakeFor?.(t.url), audible: t.audible, lastActive: t.lastActive, grouped: !!t.groupId }] : []
+    })
+  }
+
   closeDuplicates(spaceId: string): number {
     const seen = new Set<string>()
     let n = 0
@@ -551,7 +611,8 @@ export class TabManager {
   }
 
   private clean(url: string): string {
-    return this.h.cleanLinks?.() === false ? url : cleanUrl(url)
+    const cleaned = this.h.cleanLinks?.() === false ? url : cleanUrl(url)
+    return applyRewrite(cleaned, this.h.rewrites?.() ?? [])
   }
 
   // A mailto: link goes to the chosen webmail, or to the system's mail app when none is set.
@@ -568,6 +629,7 @@ export class TabManager {
     const prev = this.current()
     if (prev && prev !== t) {
       prev.lastActive = Date.now()
+      if (prev.view && !prev.priv) this.h.onLeave?.(prev.id, prev.view.webContents)
       if (prev.view && this.h.autoPip?.()) void prev.view.webContents.executeJavaScript(AUTO_PIP_ENTER, true).catch(() => {})
     }
     if (this.pair && !this.pair.includes(id)) this.pair = null // leaving the pair ends the split
@@ -590,7 +652,7 @@ export class TabManager {
 
   // Waking a tab can push the count of live renderers over the cap: the least recently used idle tab goes to sleep.
   private enforceCap(): void {
-    const max = this.h.maxAwake?.() ?? 0
+    const max = maxAwakeFor(this.h.maxAwake?.() ?? 0, !!this.h.memoryPressure?.())
     if (max <= 0) return
     const awake = [...this.tabs.values()].filter((x) => x.view).map((x) => ({
       id: x.id, lastActive: x.lastActive,
@@ -633,6 +695,9 @@ export class TabManager {
     if (t.priv && ![...this.tabs.values()].some((x) => x.priv)) this.h.onPrivateEmpty?.()
   }
 
+  /** The most recently closed tabs, newest first (the undo stack, not consumed). */
+  recentlyClosed(n = 4): { url: string; title: string }[] { return this.closed.slice(-n).reverse() }
+
   reopen(): void {
     const c = this.closed.pop()
     if (c) this.create(c.url, true, c.title)
@@ -658,14 +723,28 @@ export class TabManager {
   // Called once a minute. shortcut: fixed one-minute scan, not event-driven; fine until timers show up in profiling.
   sleepIdle(now = Date.now()): number {
     let n = 0
+    const minutes = sleepMinutesFor(this.h.sleepAfterMinutes(), !!this.h.memoryPressure?.())
     for (const t of this.tabs.values()) {
       // awake = has a renderer (only those can be put to sleep); keepAwake = the person or a site exception wants it awake.
       const keep = !!t.keepAwake || !!this.h.keepAwakeFor?.(t.url)
-      if (shouldSleep({ active: t.id === this.active || !!this.pair?.includes(t.id), audible: t.audible, loading: t.loading, lastActive: t.lastActive, awake: !!t.view, keepAwake: keep }, now, this.h.sleepAfterMinutes())) {
+      if (shouldSleep({ active: t.id === this.active || !!this.pair?.includes(t.id), audible: t.audible, loading: t.loading, lastActive: t.lastActive, awake: !!t.view, keepAwake: keep }, now, minutes)) {
         if (this.sleep(t.id)) n++
+      } else if (t.view && needsTrim({ active: t.id === this.active || !!this.pair?.includes(t.id), awake: true, lastActive: t.lastActive, trimmedFor: t.trimmedFor }, now)) {
+        t.trimmedFor = t.lastActive
+        void this.trim(t.view.webContents)
       }
     }
     return n
+  }
+
+  // A tab that stays in the background keeps its page, but not the memory a page only needs while it is looked at:
+  // the renderer is told once that the machine is short of memory, so Blink and V8 drop caches and collect garbage. The page itself stays alive.
+  private async trim(wc: WebContents): Promise<void> {
+    try {
+      if (wc.isDestroyed() || wc.debugger.isAttached()) return // a tab someone is debugging is left alone
+      wc.debugger.attach('1.3')
+      try { await wc.debugger.sendCommand('Memory.simulatePressureNotification', { level: 'critical' }) } finally { if (wc.debugger.isAttached()) wc.debugger.detach() }
+    } catch { /* the tab went away, or the page is not ready for a command: nothing to trim */ }
   }
 
   cycle(dir: 1 | -1): void {
@@ -903,6 +982,8 @@ export class TabManager {
     this.h.onChange()
     return true
   }
+
+  splitPair(): [number, number] | null { return this.pair }
 
   splitWith(id: number): boolean {
     const cur = this.current()

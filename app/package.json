@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Gusearch: schlanker Browser auf Electron-Basis (Phase 1, Kern).",
+  "author": "Gustaff",
   "main": "dist/main.js",
   "scripts": {
     "build": "node build.mjs",
@@ -15,6 +16,7 @@
     "test": "node --test \"test/unit/*.test.ts\"",
     "test:e2e": "npm run build && node --test --test-concurrency=1 \"test/e2e/*.test.mjs\"",
     "check": "npm run typecheck && npm test",
+    "installer:art": "electron scripts/make-installer-art.cjs",
     "installer": "npm run build && electron-builder --win nsis",
     "installer:azure": "npm run build && electron-builder --win nsis --config build/electron-builder.azure.cjs",
     "verify:signature": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-signature.ps1"
@@ -52,6 +54,8 @@
     "extraMetadata": {
       "main": "dist/main.js"
     },
+    "compression": "maximum",
+    "afterPack": "build/afterpack.cjs",
     "electronLanguages": [
       "de",
       "en-US"
@@ -80,6 +84,16 @@
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "include": "build/installer.nsh",
+      "language": "1031",
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/uninstallerSidebar.bmp",
+      "installerHeader": "build/installerHeader.bmp",
+      "installerIcon": "build/icons/gusearch-orange.ico",
+      "uninstallerIcon": "build/icons/gusearch-orange.ico",
+      "uninstallDisplayName": "Gusearch",
+      "runAfterFinish": true,
+      "createStartMenuShortcut": true,
+      "createDesktopShortcut": true,
       "deleteAppDataOnUninstall": false,
       "shortcutName": "Gusearch"
     }

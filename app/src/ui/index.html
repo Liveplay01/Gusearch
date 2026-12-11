@@ -19,6 +19,7 @@
   <symbol id="i-fwd" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
   <symbol id="i-reload" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+  <symbol id="i-vpn" viewBox="0 0 24 24"><circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h5a3 3 0 0 0 0-6h-2a3 3 0 0 1 0-6h5"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
   <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17.2v.1"/></symbol>
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></symbol>
@@ -125,6 +126,7 @@
       <button class="icon-btn" id="btn-reload" aria-label="Neu laden"><svg class="ico"><use href="#i-reload"/></svg></button>
 
       <div class="site" id="site">
+        <button class="icon-btn sm vpn-btn" id="btn-vpn" aria-label="VPN" data-state="off"><svg class="ico"><use href="#i-vpn"/></svg></button>
         <div class="pill-wrap">
           <button class="icon-btn sm pill-info-btn" id="btn-site-info" aria-label="Website-Info und Datenschutz" hidden><svg class="ico"><use href="#i-lock"/></svg></button>
           <button class="pill" id="pill" aria-label="Adresse oder Suche eingeben">
@@ -185,6 +187,7 @@
           <input id="start-input" type="text" placeholder="Suchen oder Adresse eingeben" aria-label="Suchen oder Adresse eingeben" autocomplete="off" spellcheck="false">
         </form>
         <div class="start-chips" id="start-chips" aria-label="Schnellzugriffe"></div>
+        <div class="start-shelf" id="start-shelf" hidden></div>
         <p class="start-hint" id="start-hint" hidden></p>
         <p class="start-proof" id="start-proof" hidden></p>
         <div class="zone" id="blocks-start" data-slot="start" data-label="Startseite" data-hook="blocks-start"></div>
@@ -202,7 +205,7 @@
         <svg class="ico lg"><use href="#i-warn"/></svg>
         <h1 id="fail-title"></h1>
         <p id="fail-hint"></p>
-        <button class="ghost solid" id="fail-retry">Erneut versuchen</button>
+        <div class="fail-actions"><button class="ghost solid" id="fail-retry">Erneut versuchen</button><button class="ghost" id="fail-archive" hidden>Archivierte Version ansehen</button></div>
       </div>
 
       <div class="settings" id="settings" hidden>
@@ -299,6 +302,8 @@
                 <button data-v="80">80 %</button><button data-v="90">90 %</button><button data-v="100">100 %</button><button data-v="115">115 %</button><button data-v="130">130 %</button></div></div>
             <div class="row"><div class="lbl"><b>Schnellmodus</b><small>Schaltet Animationen, Schatten und Effekte der Oberfläche ab, spart Rechenleistung. Auch mit <kbd>Strg L</kbd>, dann <kbd>&gt;</kbd> „Schnellmodus“</small></div>
               <button class="switch" role="switch" aria-checked="false" aria-label="Schnellmodus" data-set="appearance.fast_mode" data-bool></button></div>
+            <div class="row"><div class="lbl"><b>Knöpfe verstecken</b><small>Fenster-Knöpfe, Zurück, Vor, Neu laden und die anderen Knöpfe sind unsichtbar. Sie erscheinen, wenn die Maus am oberen Rand oder in der Seitenleiste ist, oder beim Tabben mit der Tastatur</small></div>
+              <button class="switch" role="switch" aria-checked="false" aria-label="Knöpfe verstecken" data-set="appearance.hide_controls" data-bool></button></div>
             <div class="row"><div class="lbl"><b>Flüssige Bewegung</b><small>Markierungen strecken sich wie Tropfen, Fenster federn herein, ein neues Farbschema breitet sich als Kreis aus. Aus: schlichte, weiche Übergänge. Im Schnellmodus immer aus. Auch mit <kbd>Strg L</kbd>, dann <kbd>&gt;</kbd> „Flüssige Bewegung“</small></div>
               <button class="switch" role="switch" aria-checked="false" aria-label="Flüssige Bewegung" data-set="appearance.liquid" data-bool></button></div>
           </section>
@@ -394,8 +399,10 @@
             <p class="lede">Version, Updates und die Rolle als Standardbrowser. Updates werden im Hintergrund geladen und erst beim nächsten Start angewendet.</p>
             <div class="row"><div class="lbl"><b>Gusearch</b><small id="about-version">Version wird geladen …</small></div>
               <button class="ghost" id="update-check">Nach Updates suchen</button></div>
-            <div class="row"><div class="lbl"><b>Update</b><small id="update-msg">Noch nicht geprüft</small></div>
+            <div class="row"><div class="lbl"><b>Update</b><small id="update-msg">Noch nicht geprüft</small>
+                <div class="upd-bar" id="update-bar" role="progressbar" aria-label="Update wird geladen" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div></div>
               <div class="inline"><button class="ghost solid" id="update-install" hidden>Neu starten und installieren</button></div></div>
+            <div class="row stack" id="update-notes-row" hidden><div class="lbl"><b>Das ist neu</b><small class="upd-notes" id="update-notes"></small></div></div>
             <div class="row"><div class="lbl"><b>Im Hintergrund nach Updates suchen</b><small>Täglich eine kurze Anfrage an GitHub. Geladen wird nur eine neue Version, nie ungefragt neu gestartet</small></div>
               <button class="switch" role="switch" aria-checked="true" aria-label="Im Hintergrund nach Updates suchen" data-set="update.check" data-bool></button></div>
             <div class="row"><div class="lbl"><b>Standardbrowser</b><small id="default-msg">Status wird geprüft …</small></div>
@@ -438,6 +445,8 @@
               <button class="switch" role="switch" aria-checked="true" aria-label="Suchfeld" data-set="start.search" data-bool></button></div>
             <div class="row"><div class="lbl"><b>Uhr</b></div>
               <button class="switch" role="switch" aria-checked="false" aria-label="Uhr" data-set="start.clock" data-bool></button></div>
+            <div class="row"><div class="lbl"><b>Regal</b><small>„Für später“ (Leseliste, die am längsten wartende zuerst) und „Zuletzt geschlossen“ unter den Schnellzugriffen</small></div>
+              <button class="switch" role="switch" aria-checked="true" aria-label="Regal" data-set="start.shelf" data-bool></button></div>
             <div class="row"><div class="lbl"><b>Schnellzugriffe</b><small>Aus den Lesezeichen, eigene Liste oder keine</small></div>
               <div class="seg" role="group" aria-label="Schnellzugriffe" data-set="start.links">
                 <button data-v="bookmarks">Lesezeichen</button><button data-v="custom">Eigene</button><button data-v="off">Aus</button></div></div>
@@ -560,6 +569,7 @@
         <span class="si-badge" id="si-sec"></span>
       </div>
       <div class="si-stat" id="si-blocked"></div>
+      <div class="si-hosts" id="si-hosts" hidden></div>
       <div class="pop-actions">
         <div class="row"><label class="si-lbl" for="si-zoom"><svg class="ico"><use href="#i-zoom-in"/></svg>Zoom für diese Website</label><select class="field pick si-zoom" id="si-zoom" aria-label="Zoom für diese Website"><option value="80">80 %</option><option value="90">90 %</option><option value="100">100 %</option><option value="110">110 %</option><option value="125">125 %</option><option value="150">150 %</option><option value="175">175 %</option><option value="200">200 %</option></select></div>
         <div class="row"><span class="si-lbl"><svg class="ico"><use href="#i-sleep"/></svg>Auf dieser Website nie schlafen</span><button class="switch" role="switch" aria-checked="false" aria-label="Auf dieser Website nie schlafen" id="si-awake"></button></div>

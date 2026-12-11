@@ -52,6 +52,15 @@ export const READER = `(() => {
     #gus-reader img,#gus-reader video{max-width:100%;height:auto;border-radius:8px}
     #gus-reader pre,#gus-reader code{font-family:ui-monospace,Consolas,monospace;font-size:.9em}
     #gus-reader a{color:#e8651a}
+    @keyframes gus-fade{from{opacity:0}}
+    @keyframes gus-rise{from{opacity:0;transform:translateY(14px)}}
+    @keyframes gus-drop{from{opacity:0;transform:translateY(-14px) scale(.96)}}
+    #gus-reader{animation:gus-fade .35s ease-out}
+    #gus-reader .gus-rbody{animation:gus-rise .6s cubic-bezier(.22,1,.36,1) .08s backwards}
+    #gus-reader .gus-rbar{animation:gus-drop .5s cubic-bezier(.34,1.56,.64,1) .2s backwards}
+    #gus-reader .gus-rbar button{transition:background .15s,transform .15s cubic-bezier(.22,1,.36,1)}
+    #gus-reader .gus-rbar button:active{transform:scale(.92)}
+    @media (prefers-reduced-motion:reduce){#gus-reader,#gus-reader *{animation:none!important;transition:none!important}}
   \`
   const bar = document.createElement('div')
   bar.className = 'gus-rbar'
@@ -78,6 +87,60 @@ export const READER = `(() => {
   scrollTo(0, 0)
   return 'on'
 })()`
+
+/** The OpenSearch description of the page, if it has one: resolves to the https search template or null. */
+export const OPENSEARCH = `(async () => {
+  const l = document.querySelector('link[rel="search"][type="application/opensearchdescription+xml"]')
+  if (!l) return null
+  const xml = new DOMParser().parseFromString(await (await fetch(l.href)).text(), 'application/xml')
+  const u = [...xml.querySelectorAll('Url')].find((x) => (x.getAttribute('type') || '').includes('html') && (x.getAttribute('method') || 'get').toLowerCase() === 'get')
+  const name = xml.querySelector('ShortName')?.textContent || ''
+  return u ? { template: new URL(u.getAttribute('template'), location.href).href.replace(/%7B/gi, '{').replace(/%7D/gi, '}'), name } : null
+})()`
+
+/** Link hints: labels on everything clickable in view. Resolves when the user has typed a label or pressed Esc. */
+export const linkHintsScript = (labels: string[]) => `new Promise((resolve) => {
+  if (window.__gusHints) { window.__gusHints(); }
+  const LABELS = ${JSON.stringify(labels)}
+  const sel = 'a[href], button, input:not([type=hidden]), textarea, select, summary, [role=button], [role=link], [role=tab], [onclick], [tabindex]:not([tabindex="-1"])'
+  const vis = (el) => { const r = el.getBoundingClientRect(); if (r.width < 4 || r.height < 4 || r.bottom < 0 || r.right < 0 || r.top > innerHeight || r.left > innerWidth) return null; const cs = getComputedStyle(el); if (cs.visibility === 'hidden' || cs.display === 'none' || +cs.opacity === 0) return null; const top = document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2)), Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2))); return top && (top === el || el.contains(top) || top.contains(el)) ? r : null }
+  const items = []
+  for (const el of document.querySelectorAll(sel)) { const r = vis(el); if (r) items.push({ el, r }); if (items.length >= LABELS.length) break }
+  if (!items.length) { resolve('none'); return }
+  const host = document.createElement('div')
+  host.style.cssText = 'position:fixed;inset:0;z-index:2147483647;pointer-events:none'
+  const tags = items.map((it, i) => {
+    const t = document.createElement('span')
+    t.textContent = LABELS[i].toUpperCase()
+    t.style.cssText = 'position:fixed;padding:1px 4px;border-radius:4px;background:#E8651A;color:#1D1D1F;font:700 11px/1.3 system-ui,sans-serif;box-shadow:0 1px 3px rgba(0,0,0,.4);left:' + Math.max(0, it.r.left) + 'px;top:' + Math.max(0, it.r.top) + 'px'
+    host.append(t)
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) t.animate([{ opacity: 0, transform: 'scale(.5)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 200, delay: Math.min(i, 20) * 12, easing: 'cubic-bezier(.34,1.56,.64,1)', fill: 'backwards' }) // the labels pop in one after another
+    return t
+  })
+  document.documentElement.append(host)
+  let typed = ''
+  const finish = (v) => { removeEventListener('keydown', key, true); removeEventListener('mousedown', cancel, true); host.remove(); window.__gusHints = null; resolve(v) }
+  const cancel = () => finish('cancel')
+  window.__gusHints = () => finish('replaced')
+  const key = (e) => {
+    if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta') return
+    e.preventDefault(); e.stopPropagation()
+    if (e.key === 'Escape') return finish('cancel')
+    if (e.key === 'Backspace') { typed = typed.slice(0, -1) } else if (e.key.length === 1) typed += e.key.toLowerCase(); else return
+    let hits = 0, hitIdx = -1
+    items.forEach((_, i) => { const on = LABELS[i].startsWith(typed); tags[i].style.display = on ? '' : 'none'; if (on) { hits++; hitIdx = i } })
+    if (hits === 0) return finish('cancel')
+    const exact = LABELS.findIndex((l, i) => i < items.length && l === typed)
+    if (hits === 1 || exact >= 0) {
+      const el = items[hits === 1 ? hitIdx : exact].el
+      const link = el.closest && el.closest('a[href]')
+      finish('clicked')
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) && !['checkbox', 'radio', 'button', 'submit'].includes((el.type || '').toLowerCase())) el.focus()
+      else el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window, ctrlKey: e.shiftKey && !!link, metaKey: false }))
+    }
+  }
+  addEventListener('keydown', key, true); addEventListener('mousedown', cancel, true)
+})`
 
 export const PIP = `(async () => {
   const v = [...document.querySelectorAll('video')].filter((x) => x.readyState > 0 && !x.disablePictureInPicture).sort((a, b) => b.videoWidth * b.videoHeight - a.videoWidth * a.videoHeight)[0]

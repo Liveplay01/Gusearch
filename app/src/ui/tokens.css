@@ -51,11 +51,13 @@
   --ease-out: cubic-bezier(.22, 1, .36, 1);
   --ease-spring: cubic-bezier(.32, .72, 0, 1);
   --ease-settle: cubic-bezier(.32, .72, 0, 1);   /* same curve, no overshoot: a fast start that settles softly */
+  --ease-back: cubic-bezier(.34, 1.56, .64, 1);   /* overshoots a little and lands: pops, badges, things that should feel alive */
   --ease-wobble: linear(0, 0.061, 0.208, 0.396, 0.589, 0.763, 0.906, 1.011, 1.079, 1.116, 1.126, 1.119, 1.101, 1.077, 1.053, 1.031, 1.012, 0.999, 0.99, 0.985, 0.984, 0.985, 0.987, 0.99, 1);   /* liquid mode: overshoots and settles, as on gustaff.dev */
   --dur-fast: 150ms; --dur-base: 250ms;
   --dur-enter: 260ms;   /* things arriving: panels, bars, new tabs */
   --dur-exit: 140ms;    /* things leaving are quicker and quieter than they arrived (keep in sync with EXIT_MS in ui.ts) */
   --dur-slow: 420ms;    /* start page only */
+  --dur-pop: 380ms;     /* a small thing that pops: star, badge, selected icon */
 
   /* depth: warm tinted, offset + blur */
   --shadow-sm: 0 1px 2px rgba(28, 20, 16, .06);
@@ -83,7 +85,7 @@
 
 /* Fast mode ([appearance] fast_mode): no durations, no soft shadows. shell.css switches the animations themselves off. */
 [data-fast] {
-  --dur-fast: 0ms; --dur-base: 0ms; --dur-enter: 0ms; --dur-exit: 0ms; --dur-slow: 0ms;
+  --dur-fast: 0ms; --dur-base: 0ms; --dur-enter: 0ms; --dur-exit: 0ms; --dur-slow: 0ms; --dur-pop: 0ms;
   --shadow-sm: none;
   --shadow-float: 0 0 0 1px var(--line);
 }

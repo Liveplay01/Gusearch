@@ -110,10 +110,10 @@ test('sidebar width: dragging the seam saves it, double click resets', async () 
   await h.ui.mouse.down()
   await h.ui.mouse.move(box.x + 83, box.y + 40, { steps: 4 })
   await h.ui.mouse.up()
-  await until(() => /sidebar_width = (2[89]\d|3\d\d)/.test(cfgText()), 'wider width written')
-  assert.ok((await h.ui.evaluate(() => document.querySelector('.side').getBoundingClientRect().width)) > 270)
+  await until(() => /sidebar_width = (2[7-9]\d|3\d\d)/.test(cfgText()), 'wider width written')
+  assert.ok((await h.ui.evaluate(() => document.querySelector('.side').getBoundingClientRect().width)) > 255)
   await h.ui.locator('#side-resize').dblclick()
-  await until(() => /sidebar_width = 216/.test(cfgText()), 'reset to 216')
+  await until(() => /sidebar_width = 196/.test(cfgText()), 'reset to 196')
 })
 
 test('tooltip: appears after a pause with the shortcut; the switch removes the shortcut', async () => {

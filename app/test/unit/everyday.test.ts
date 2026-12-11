@@ -107,3 +107,28 @@ test('every action is a palette command (the old 12-row limit hid the later ones
   for (const [, a] of ALIASES) assert.ok(a in ACTIONS, a)
   assert.equal(resolveInput('view-source:https://a.org/')?.url, 'view-source:https://a.org/')
 })
+
+import { jumpTasks, launchOptions } from '../../src/core/launch.ts'
+test('command line: --private, --space=Name, --space Name, --new-tab; unknown switches are ignored', () => {
+  assert.deepEqual(launchOptions(['--private']), { priv: true, space: '', newTab: false })
+  assert.deepEqual(launchOptions(['--space=Arbeit', '--new-tab']), { priv: false, space: 'Arbeit', newTab: true })
+  assert.equal(launchOptions(['--space', 'Schule']).space, 'Schule')
+  assert.equal(launchOptions(['--space', '--private']).space, '')
+  assert.deepEqual(launchOptions(['--foo', 'https://example.org']), { priv: false, space: '', newTab: false })
+})
+test('jump list: new tab, private tab, then one entry per space (quotes in a name cannot break the argument)', () => {
+  const t = jumpTasks([{ name: 'Alltag' }, { name: 'Sch"ule' }], 'C:/gus.exe')
+  assert.equal(t.length, 4)
+  assert.equal(t[2]!.arguments, '"--space=Alltag"')
+  assert.equal(t[3]!.arguments, '"--space=Schule"')
+  assert.ok(t.every((x) => x.program === 'C:/gus.exe'))
+})
+
+import { friendlyError, offersArchive } from '../../src/core/errors.ts'
+test('error page: an archived copy is offered when the server or page is gone, not for offline or certificate errors', () => {
+  assert.equal(offersArchive(friendlyError('net::ERR_CONNECTION_REFUSED').title), true)
+  assert.equal(offersArchive(friendlyError('net::ERR_NAME_NOT_RESOLVED').title), true)
+  assert.equal(offersArchive(friendlyError('net::ERR_INTERNET_DISCONNECTED').title), false)
+  assert.equal(offersArchive(friendlyError('net::ERR_CERT_DATE_INVALID').title), false)
+  assert.equal(offersArchive('Fokus: diese Seite ist gerade zu'), false)
+})

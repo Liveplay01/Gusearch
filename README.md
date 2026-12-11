@@ -38,6 +38,8 @@ Stand: 2026-12-10. Status: **Recherche und Plan, noch kein Produktcode.**
 | [docs/14-bausteine.md](docs/14-bausteine.md) | Eigene UI-Bausteine als Textdateien, Bibliothek in den Einstellungen |
 | [docs/19-schnittstellen.md](docs/19-schnittstellen.md) | REST, MCP und DevTools-Port für KI und Skripte, mit Sicherheitsregeln |
 | [docs/20-gefuehl.md](docs/20-gefuehl.md) | Gefühl und Wert: Befund der App, Recherche zu Produkten die begeistern, Maßnahmenliste |
+| [docs/22-ausbau.md](docs/22-ausbau.md) | Ausbau 2026-12-11: 36 Punkte (Menüs, Größe, Fokus, Gesammelt, Aufräumen, Look teilen …) mit ehrlichem Stand je Punkt |
+| [docs/23-verbesserungen.md](docs/23-verbesserungen.md) | Dreißig Verbesserungen vom 2026-12-11 (Adressleiste, Rechner, Links, Suche, Daten, Sicherheit), mit Test und ehrlichem Stand je Punkt |
 | [docs/quellen.md](docs/quellen.md) | Quellenliste und Lücken der Recherche |
 
 ## Wie verlässlich ist das hier?

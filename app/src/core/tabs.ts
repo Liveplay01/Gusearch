@@ -24,3 +24,23 @@ export function shouldSleep(
   if (afterMinutes <= 0 || !t.awake || t.active || t.audible || t.loading || t.keepAwake) return false
   return now - t.lastActive >= afterMinutes * 60_000
 }
+
+// Memory pressure: the system has little RAM left. Then idle tabs go to sleep sooner and fewer stay awake, so the machine does not start swapping.
+export function underPressure(freeKb: number, totalKb: number): boolean {
+  if (!(totalKb > 0)) return false
+  return freeKb < 1_000_000 || freeKb / totalKb < 0.12 // less than 1 GB or 12 % free
+}
+export const PRESSURE_SLEEP_MINUTES = 3
+export const PRESSURE_MAX_AWAKE = 5
+// 0 means "never sleep" / "no cap": the person's choice stands, pressure only tightens a limit that exists.
+export function sleepMinutesFor(configured: number, pressure: boolean): number {
+  return pressure && configured > 0 ? Math.min(configured, PRESSURE_SLEEP_MINUTES) : configured
+}
+export function maxAwakeFor(configured: number, pressure: boolean): number {
+  return pressure && configured > 0 ? Math.min(configured, PRESSURE_MAX_AWAKE) : configured
+}
+// A tab that has been in the background this long gets its caches dropped once (not again until it was in front again).
+export const TRIM_AFTER_MS = 60_000
+export function needsTrim(t: { active: boolean; awake: boolean; lastActive: number; trimmedFor?: number }, now: number): boolean {
+  return t.awake && !t.active && t.trimmedFor !== t.lastActive && now - t.lastActive >= TRIM_AFTER_MS
+}

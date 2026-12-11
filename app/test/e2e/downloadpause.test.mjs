@@ -28,6 +28,7 @@ const pauseBtn = () => h.ui.evaluate(() => { const b = document.getElementById('
 test('the toast of a running download offers Pausieren; paused progress stands still; Fortsetzen finishes it', async () => {
   await h.go(`127.0.0.1:${slow.address().port}/slow.bin`)
   await until(async () => { const b = await pauseBtn(); return !b.hidden && b.text === 'Pausieren' }, 'pause button')
+  await until(async () => (await bar()) > 0, 'first bytes arrived')
   await h.ui.click('#toast-pause')
   await until(async () => (await pauseBtn()).text === 'Fortsetzen', 'paused state')
   await wait(500) // in-flight data may still land

@@ -1,14 +1,15 @@
 // Sync model: records, local change detection, merge rules, and one sync pass. Pure over a Transport interface.
 // Rules (from the Search reference): latest wins per record, pull before push, never mass-delete, unknown fields pass through,
-// no echo of our own writes, and nothing but bookmarks, spaces and pins ever syncs (no history, no passwords, no private tabs).
+// no echo of our own writes, and nothing but bookmarks, spaces, pins and saved sessions ever syncs (no history, no passwords, no private tabs).
 import { decrypt, encrypt, opaqueId, type Keys } from './crypto.ts'
 import { parseWorkspace, type Pin, type Space } from './spaces.ts'
 import type { Bookmark } from './history.ts'
+import { parseSnapshots, type Snapshot } from './snapshots.ts'
 
-export type RecordKind = 'bookmark' | 'space' | 'pin'
+export type RecordKind = 'bookmark' | 'space' | 'pin' | 'snapshot'
 export type SyncRecord = { id: string; kind: RecordKind; updatedAt: number; device: string; deleted?: boolean; data?: Record<string, unknown> }
 export type Meta = Record<string, { updatedAt: number; device: string; hash: string; deleted?: boolean }>
-export type LocalState = { bookmarks: Bookmark[]; spaces: Space[]; pins: Pin[] }
+export type LocalState = { bookmarks: Bookmark[]; spaces: Space[]; pins: Pin[]; snapshots?: Snapshot[] } // saved sessions sync too; a state without them keeps working
 
 export interface Transport {
   pull(since: number): Promise<{ records: { id: string; rev: number; blob: string }[]; rev: number }>
@@ -26,6 +27,7 @@ export function toRecords(s: LocalState): Current {
   for (const b of s.bookmarks) m.set(`bookmark:${b.u}`, { kind: 'bookmark', data: { ...b } })
   for (const sp of s.spaces) m.set(`space:${sp.id}`, { kind: 'space', data: { ...sp } })
   for (const p of s.pins) m.set(`pin:${p.id}`, { kind: 'pin', data: { ...p } })
+  for (const n of s.snapshots ?? []) m.set(`snapshot:${n.id}`, { kind: 'snapshot', data: { ...n } })
   return m
 }
 
@@ -39,7 +41,7 @@ export function localChanges(cur: Current, meta: Meta, now: number, device: stri
     const m = meta[id]
     if (!m || m.deleted || m.hash !== stable(data)) records.push({ id, kind, updatedAt: now, device, data })
   }
-  const kinds: RecordKind[] = ['bookmark', 'space', 'pin']
+  const kinds: RecordKind[] = ['bookmark', 'space', 'pin', 'snapshot']
   const blocked: RecordKind[] = []
   for (const kind of kinds) {
     const known = Object.entries(meta).filter(([id, m]) => id.startsWith(kind + ':') && !m.deleted)
@@ -65,7 +67,8 @@ export function applyRecords(s: LocalState, accepted: SyncRecord[]): LocalState 
   }
   const pick = (kind: RecordKind) => [...cur.values()].filter((x) => x.kind === kind).map((x) => x.data)
   const ws = parseWorkspace({ spaces: pick('space'), pins: pick('pin') })
-  return { bookmarks: pick('bookmark').filter((b) => typeof b.u === 'string') as unknown as Bookmark[], spaces: ws.spaces, pins: ws.pins }
+  const snapshots = parseSnapshots(pick('snapshot')).sort((a, b) => b.ts - a.ts)
+  return { bookmarks: pick('bookmark').filter((b) => typeof b.u === 'string') as unknown as Bookmark[], spaces: ws.spaces, pins: ws.pins, snapshots }
 }
 
 export type SyncResult = { pulled: number; applied: number; pushed: number; undecryptable: number; blocked: RecordKind[] }

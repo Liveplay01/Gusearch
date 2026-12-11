@@ -176,3 +176,19 @@ test('HttpTransport: bearer token, redirect refused, errors named, url rules', a
   assert.equal(checkServerUrl('https://sync.example.org/'), 'https://sync.example.org')
   assert.equal(checkServerUrl('ftp://x'), null)
 })
+
+test('saved sessions (snapshots) travel between devices and can be removed again', async () => {
+  const k = deriveKeys(key)
+  const server = fakeServer()
+  const a = new Device('a', k, server)
+  const b = new Device('b', k, server)
+  a.state = { ...a.state, snapshots: [{ id: 'snap_1', name: 'Recherche', ts: 5, tabs: [{ url: 'https://example.org/', title: 'Beispiel' }] }] }
+  await a.sync(10)
+  await b.sync(20)
+  assert.equal(b.state.snapshots?.length, 1)
+  assert.equal(b.state.snapshots?.[0]?.name, 'Recherche')
+  b.state = { ...b.state, snapshots: [] }
+  await b.sync(30)
+  await a.sync(40)
+  assert.equal(a.state.snapshots?.length, 0)
+})

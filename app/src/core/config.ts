@@ -4,6 +4,10 @@ import { parseAccel } from './keys.ts'
 import { ACTIONS, type ActionName } from './actions.ts'
 import { validateSite, type SiteRule } from './sites.ts'
 import { validateKeyword, type Keyword } from './keywords.ts'
+import { validateRewrite, type Rewrite } from './rewrite.ts'
+import { parseGestures } from './gestures.ts'
+import { DEFAULT_BLOCK, validHostList } from './focus.ts'
+import { DEFAULT_ENDPOINT, validEndpoint } from './summarize.ts'
 import { validProxy } from './proxy.ts'
 import { validCountry, VPN_COUNTRIES } from './vpn.ts'
 import { validMailTemplate } from './mail.ts'
@@ -14,20 +18,24 @@ import { validRepo } from './update.ts'
 export { ACTIONS, type ActionName }
 
 export type Config = {
-  appearance: { theme: 'light' | 'dark' | 'system' | 'schedule'; dark_from: string; dark_until: string; style: 'solid' | 'glass'; accent: string; accent_from_page: boolean; sidebar_tint: 'off' | 'soft' | 'bold'; icon: 'accent' | 'white' | 'black'; tab_radius: string | number; layout: 'left' | 'right' | 'compact' | 'top'; density: 'compact' | 'normal' | 'roomy'; ui_scale: number; sidebar_width: number; shortcut_hints: boolean; theme_css: string; fast_mode: boolean; liquid: boolean }
-  start: { background: 'none' | 'dawn' | 'ocean' | 'forest' | 'dusk' | 'graphite' | 'image'; search: boolean; links: 'bookmarks' | 'custom' | 'off'; clock: boolean }
+  appearance: { theme: 'light' | 'dark' | 'system' | 'schedule'; dark_from: string; dark_until: string; style: 'solid' | 'glass'; accent: string; accent_from_page: boolean; sidebar_tint: 'off' | 'soft' | 'bold'; icon: 'accent' | 'white' | 'black'; tab_radius: string | number; layout: 'left' | 'right' | 'compact' | 'top'; density: 'compact' | 'normal' | 'roomy'; ui_scale: number; sidebar_width: number; shortcut_hints: boolean; theme_css: string; fast_mode: boolean; liquid: boolean; hide_controls: boolean }
+  start: { background: 'none' | 'dawn' | 'ocean' | 'forest' | 'dusk' | 'graphite' | 'image'; search: boolean; links: 'bookmarks' | 'custom' | 'off'; clock: boolean; shelf: boolean }
   api: { enabled: boolean; port: number; allow_control: boolean; remote_debugging: boolean; debug_port: number }
-  search: { engine: string; mail: string; translate: string }
-  tabs: { sleep_after_minutes: number; max_awake: number; restore_session: boolean; close_after_hours: number; auto_pip: boolean; mouse_gestures: boolean; home: string }
-  privacy: { https_upgrade: boolean; blocker: boolean; clean_links: boolean; block_popups: boolean; proxy: string; vpn: boolean; vpn_country: string; send_gpc: boolean; block_third_party_cookies: boolean; clear_on_exit: boolean }
+  search: { engine: string; mail: string; translate: string; builtin_keywords: boolean }
+  tabs: { sleep_after_minutes: number; max_awake: number; restore_session: boolean; close_after_hours: number; auto_pip: boolean; mouse_gestures: boolean; home: string; tidy_after_hours: number; pin_links: 'tab' | 'peek'; share_site_process: boolean }
+  privacy: { https_upgrade: boolean; blocker: boolean; clean_links: boolean; block_popups: boolean; proxy: string; vpn: boolean; vpn_country: string; send_gpc: boolean; block_third_party_cookies: boolean; clear_on_exit: boolean; screen_time: boolean; preconnect: boolean }
   web: { spellcheck: string }
-  downloads: { dir: string; ask: boolean }
+  downloads: { dir: string; ask: boolean; sort: boolean }
   update: { check: boolean; repo: string }
+  focus: { minutes: number; block: string }
+  ai: { enabled: boolean; endpoint: string; model: string; key: string; language: 'de' | 'en' }
   window: { launcher_key: string }
   sync: { interval_minutes: number }
   keys: Record<ActionName, string>
   sites: SiteRule[]
   keywords: Keyword[]
+  rewrites: Rewrite[]
+  gestures: Record<string, string>
 }
 
 type Rule =
@@ -44,6 +52,9 @@ type Rule =
   | { t: 'time'; def: string }
   | { t: 'radius'; def: string }
   | { t: 'url'; def: string }
+  | { t: 'hosts'; def: string }
+  | { t: 'endpoint'; def: string }
+  | { t: 'text'; max: number; def: string }
   | { t: 'langs'; def: string }
   | { t: 'dir'; def: string }
   | { t: 'repo'; def: string }
@@ -62,25 +73,30 @@ const SCHEMA: Record<string, Record<string, Rule>> = {
     tab_radius: { t: 'radius', def: 'round' },
     layout: { t: 'enum', values: ['left', 'right', 'compact', 'top'], def: 'left' },
     density: { t: 'enum', values: ['compact', 'normal', 'roomy'], def: 'normal' },
-    ui_scale: { t: 'int', min: 70, max: 160, def: 100 },
-    sidebar_width: { t: 'int', min: 150, max: 420, def: 216 },
+    ui_scale: { t: 'int', min: 70, max: 160, def: 90 },
+    sidebar_width: { t: 'int', min: 150, max: 420, def: 196 },
     shortcut_hints: { t: 'bool', def: true },
     theme_css: { t: 'name', def: '' },
     fast_mode: { t: 'bool', def: false },
     liquid: { t: 'bool', def: true },
+    hide_controls: { t: 'bool', def: false },
   },
   search: {
     engine: { t: 'engine', def: 'https://duckduckgo.com/?q=%s' },
     mail: { t: 'mail', def: '' },
     translate: { t: 'wrap', def: 'https://translate.google.com/translate?sl=auto&tl=de&u=%s' },
+    builtin_keywords: { t: 'bool', def: true },
   },
   tabs: {
     sleep_after_minutes: { t: 'int', min: 0, max: 1440, def: 10 },
     max_awake: { t: 'int', min: 0, max: 64, def: 8 },
+    share_site_process: { t: 'bool', def: true },
     restore_session: { t: 'bool', def: true },
     close_after_hours: { t: 'int', min: 0, max: 8760, def: 0 },
     auto_pip: { t: 'bool', def: false },
     mouse_gestures: { t: 'bool', def: true },
+    tidy_after_hours: { t: 'int', min: 0, max: 720, def: 72 },
+    pin_links: { t: 'enum', values: ['tab', 'peek'], def: 'tab' },
     home: { t: 'url', def: '' },
   },
   privacy: {
@@ -89,17 +105,31 @@ const SCHEMA: Record<string, Record<string, Rule>> = {
     clean_links: { t: 'bool', def: true },
     block_popups: { t: 'bool', def: true },
     proxy: { t: 'proxy', def: '' },
-    vpn: { t: 'bool', def: false },
+    vpn: { t: 'bool', def: true },
     vpn_country: { t: 'country', def: '' },
     send_gpc: { t: 'bool', def: true },
     block_third_party_cookies: { t: 'bool', def: false },
     clear_on_exit: { t: 'bool', def: false },
+    screen_time: { t: 'bool', def: true },
+    preconnect: { t: 'bool', def: true },
   },
   start: {
     background: { t: 'enum', values: ['none', 'dawn', 'ocean', 'forest', 'dusk', 'graphite', 'image'], def: 'none' },
     search: { t: 'bool', def: true },
     links: { t: 'enum', values: ['bookmarks', 'custom', 'off'], def: 'bookmarks' },
     clock: { t: 'bool', def: false },
+    shelf: { t: 'bool', def: true },
+  },
+  focus: {
+    minutes: { t: 'int', min: 5, max: 240, def: 25 },
+    block: { t: 'hosts', def: DEFAULT_BLOCK },
+  },
+  ai: {
+    enabled: { t: 'bool', def: false },
+    endpoint: { t: 'endpoint', def: DEFAULT_ENDPOINT },
+    model: { t: 'text', max: 80, def: 'claude-haiku-5-5' },
+    key: { t: 'text', max: 300, def: '' },
+    language: { t: 'enum', values: ['de', 'en'], def: 'de' },
   },
   api: {
     enabled: { t: 'bool', def: false },
@@ -109,7 +139,7 @@ const SCHEMA: Record<string, Record<string, Rule>> = {
     debug_port: { t: 'int', min: 1024, max: 65535, def: 9222 },
   },
   web: { spellcheck: { t: 'langs', def: '' } },
-  downloads: { dir: { t: 'dir', def: '' }, ask: { t: 'bool', def: false } },
+  downloads: { dir: { t: 'dir', def: '' }, ask: { t: 'bool', def: false }, sort: { t: 'bool', def: false } },
   update: { check: { t: 'bool', def: true }, repo: { t: 'repo', def: 'Liveplay01/Gusearch' } },
   window: { launcher_key: { t: 'accel', def: '' } },
   sync: { interval_minutes: { t: 'int', min: 0, max: 1440, def: 15 } },
@@ -129,6 +159,8 @@ export function defaults(): Config {
   c.keys = { ...ACTIONS }
   c.sites = []
   c.keywords = []
+  c.rewrites = []
+  c.gestures = {}
   return c as unknown as Config
 }
 
@@ -143,6 +175,9 @@ function check(rule: Rule, v: unknown): string | null {
     case 'country': return validCountry(v) ? null : `erwartet leer (Tor wählt selbst) oder einen Ländercode: ${Object.keys(VPN_COUNTRIES).join(', ')}`
     case 'mail': return typeof v === 'string' && validMailTemplate(v) ? null : 'erwartet leer oder eine https-Adresse mit %s für den Empfänger'
     case 'accent': return isAccent(v) ? null : 'erlaubt: orange, blue, green, violet, rose oder eine Farbe wie #2F6FE4'
+    case 'endpoint': return validEndpoint(v) ? null : 'erwartet eine https-Adresse'
+    case 'text': return typeof v === 'string' && v.length <= rule.max ? null : `höchstens ${rule.max} Zeichen`
+    case 'hosts': return validHostList(v) ? null : 'erwartet Websites, durch Komma getrennt, z. B. "youtube.com, reddit.com"'
     case 'url': return typeof v === 'string' && (v === '' || /^(https?:\/\/|file:\/\/)\S+$/i.test(v)) && v.length <= 500 ? null : 'erwartet leer oder eine Adresse mit https://'
     case 'repo': return typeof v === 'string' && validRepo(v) ? null : 'erwartet "Besitzer/Name" eines GitHub-Projekts'
     case 'langs': return typeof v === 'string' && /^([a-z]{2,3}(-[A-Za-z]{2,4})?)?(\s*,\s*[a-z]{2,3}(-[A-Za-z]{2,4})?)*$/.test(v.trim()) ? null : 'erwartet leer oder Sprachcodes wie "de,en-US"'
@@ -154,6 +189,30 @@ function check(rule: Rule, v: unknown): string | null {
   }
 }
 
+const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+function distance(a: string, b: string): number {
+  const prev = Array.from({ length: b.length + 1 }, (_, i) => i)
+  for (let i = 1; i <= a.length; i++) {
+    let diag = prev[0]!
+    prev[0] = i
+    for (let j = 1; j <= b.length; j++) {
+      const up = prev[j]!
+      prev[j] = Math.min(prev[j]! + 1, prev[j - 1]! + 1, diag + (a[i - 1] === b[j - 1] ? 0 : 1))
+      diag = up
+    }
+  }
+  return prev[b.length]!
+}
+
+/** " – meintest du „x“?" when a typo is one or two letters away from a known name, else "". */
+export function didYouMean(name: string, known: string[]): string {
+  let best = ''
+  let bd = Infinity
+  for (const k of known) { const d = distance(name.toLowerCase(), k.toLowerCase()); if (d < bd) { bd = d; best = k } }
+  return best && bd <= Math.max(1, Math.min(2, Math.floor(best.length / 3))) ? ` – meintest du „${best}“?` : ''
+}
+
 // Line of `key =` inside `[section]`, for error messages.
 function lineOf(text: string, section: string, key: string): number | undefined {
   const lines = text.split(/\r?\n/)
@@ -161,7 +220,7 @@ function lineOf(text: string, section: string, key: string): number | undefined 
   for (let i = 0; i < lines.length; i++) {
     const sec = /^\s*\[([^\]]+)\]/.exec(lines[i]!)
     if (sec) cur = sec[1]!.trim()
-    else if (cur === section && new RegExp(`^\\s*${key}\\s*=`).test(lines[i]!)) return i + 1
+    else if (cur === section && new RegExp(`^\\s*${escapeRe(key)}\\s*=`).test(lines[i]!)) return i + 1
   }
   return undefined
 }
@@ -199,9 +258,24 @@ export function loadConfig(text: string): Loaded {
       })
       continue
     }
+    if (sec === 'rewrites') {
+      if (!Array.isArray(body)) { issues.push({ level: 'error', message: '[[rewrites]] muss eine Liste von Einträgen sein' }); continue }
+      body.forEach((item, i) => {
+        const r = validateRewrite(item)
+        if (r.rewrite) config.rewrites.push(r.rewrite)
+        else issues.push({ level: 'error', message: `rewrites #${i + 1}: ${r.error}` })
+      })
+      continue
+    }
+    if (sec === 'gestures') {
+      const g = parseGestures(body)
+      config.gestures = g.table
+      for (const m of g.problems) issues.push({ level: 'error', message: m, line: undefined })
+      continue
+    }
     const rules = sec === 'keys' ? null : SCHEMA[sec]
     if (!rules && sec !== 'keys') {
-      issues.push({ level: 'warning', message: `Unbekannter Abschnitt [${sec}]` })
+      issues.push({ level: 'warning', message: `Unbekannter Abschnitt [${sec}]${didYouMean(sec, [...Object.keys(SCHEMA), 'keys', 'sites', 'keywords', 'rewrites', 'gestures'])}` })
       continue
     }
     if (typeof body !== 'object' || body === null || Array.isArray(body)) {
@@ -211,13 +285,13 @@ export function loadConfig(text: string): Loaded {
     for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
       const line = lineOf(text, sec, key)
       if (sec === 'keys') {
-        if (!(key in ACTIONS)) issues.push({ level: 'warning', message: `Unbekannte Aktion „${key}“`, line })
+        if (!(key in ACTIONS)) issues.push({ level: 'warning', message: `Unbekannte Aktion „${key}“${didYouMean(key, Object.keys(ACTIONS))}`, line })
         else if (typeof value !== 'string' || !parseAccel(value)) issues.push({ level: 'error', message: `keys.${key}: ungültiges Kürzel`, line })
         else config.keys[key as ActionName] = value
         continue
       }
       const rule = rules![key]
-      if (!rule) { issues.push({ level: 'warning', message: `Unbekannter Schlüssel ${sec}.${key}`, line }); continue }
+      if (!rule) { issues.push({ level: 'warning', message: `Unbekannter Schlüssel ${sec}.${key}${didYouMean(key, Object.keys(rules!))}`, line }); continue }
       const problem = check(rule, value)
       if (problem) issues.push({ level: 'error', message: `${sec}.${key}: ${problem}`, line })
       else (config as unknown as Record<string, Record<string, unknown>>)[sec]![key] = value
@@ -234,7 +308,7 @@ export function literal(v: string | number | boolean): string {
 export function patchToml(text: string, section: string, key: string, value: string | number | boolean): string {
   const nl = text.includes('\r\n') ? '\r\n' : '\n'
   const lines = text.split(/\r?\n/)
-  const keyRe = new RegExp(`^(\\s*${key}\\s*=\\s*)(?:"(?:[^"\\\\]|\\\\.)*"|'[^']*'|[^#\\s]+)(.*)$`)
+  const keyRe = new RegExp(`^(\\s*${escapeRe(key)}\\s*=\\s*)(?:"(?:[^"\\\\]|\\\\.)*"|'[^']*'|[^#\\s]+)(.*)$`)
   let cur = ''
   let secStart = -1
   let secEnd = lines.length

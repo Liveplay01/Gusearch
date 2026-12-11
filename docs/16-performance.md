@@ -59,3 +59,110 @@ Beobachtung am Rande: Electron beendet sich sofort (Exit -1, ohne Meldung), wenn
 - **Vorschläge pro Tastendruck:** `History.search` bildet pro Eintrag `toLowerCase()`-Texte neu. Bei sehr großem Verlauf (50.000+) die Kleinschreibung einmal zwischenspeichern.
 - **Installer:** Sprachdateien außer `de` und `en-US` weglassen (49 MB, Dokument 07).
 - **Erweiterungen:** Jede Erweiterung bringt eigene Hintergrundprozesse. Standard bleibt: nur auf Klick installieren.
+
+## Runde 2 (2026-12-11): Hebel gesucht, gemessen, übernommen
+
+Messaufbau: Ryzen 3 5300U, 5,8 GB RAM, `electron .` mit frischem Profil, Prozessbaum per `Win32_Process`, privater Speicher (`PrivateMemorySize64`) als Hauptzahl, weil das Working Set stark schwankt.
+
+**Leerlauf ist schon am Boden.** Nacktes Electron mit einem leeren Fenster: 4 Prozesse, 147 MB privat. Gusearch mit leerem Tab: 4 Prozesse, 171–175 MB privat. Die Shell kostet also nur rund 28 MB über dem, was jede Electron-App mindestens braucht. JS-Heap des Hauptprozesses: 13 MB, die Blocker-Engine (115.000 Netzwerkregeln, 31.000 Kosmetikregeln) rund 7 MB. Der Rest ist native Electron-Basis.
+
+**Chromium-Schalter bringen im Leerlauf nichts.** Gemessen und verworfen (alle im Rauschen, ±3 MB): `--disable-features=MediaRouter,Translate,OptimizationHints,…`, `--disable-background-networking --disable-component-update --disable-sync …`, `--js-flags=--max-lazy`, `--disable-gpu-shader-disk-cache`. Wer sie anpreist, hat nicht gemessen. Der Speicher hängt an den Tabs, nicht an der Shell.
+
+### Übernommen
+
+| Änderung | Messung | Wo |
+|---|---|---|
+| **Tabs derselben Website teilen einen Renderer** (`--process-per-site`, `tabs.share_site_process = true`) | 6 Tabs einer Website: 7 → 2 Renderer, Renderer-Speicher 300 → 187 MB, gesamt 631 → 553 MB privat (2 Läufe je Variante, ±5 MB). Rund 14 MB je weiterem Tab derselben Website. Andere Websites bleiben getrennte Prozesse. Preis: Ein Absturz trifft alle Tabs dieser Website; abschaltbar. | `main.ts`, `config.ts`, `defaults/config.toml`, e2e `share.test.mjs` |
+| **Hintergrund-Tabs werden einmal beschnitten**: Nach 60 s im Hintergrund bekommt der Renderer einmal `Memory.simulatePressureNotification` (critical). Blink und V8 werfen Caches weg, Müll wird gesammelt. Die Seite bleibt am Leben. | 6 künstliche Seiten mit viel Müll: 645 → 280 MB privat. 6 echte Seiten (Wikipedia, HN, GitHub, MDN, python.org, nodejs.org): 552 → 478 MB, also rund 12 MB je Tab. Der Wert hängt von der Seite ab. Bilder werden beim Zurückwechseln neu dekodiert. | `core/tabs.ts` (`needsTrim`), `main/tabs.ts` (`trim`, im Minutentakt von `sleepIdle`) |
+| **Speicherdruck**: Weniger als 1 GB oder 12 % RAM frei → Tabs schlafen nach 3 statt 10 Minuten, höchstens 5 bleiben wach (nur wenn die Einstellung nicht 0 ist, "nie schlafen" und "unbegrenzt" bleiben deine Wahl). | Logik per Unit-Test belegt (`pressure.test.ts`); der Effekt auf einem vollen Rechner ist nicht gemessen. Auf diesem Rechner mit 5,8 GB liegt der freie Speicher im Alltag oft nahe der Grenze. | `core/tabs.ts`, `main.ts` (`memoryPressure`) |
+| **Mauszeiger-Abfrage seltener**: `hide_controls` (Standard an) fragte alle 100 ms die Zeigerposition ab, immer. Jetzt 100 ms nur in der Nähe der Fensterkante, sonst 400 ms. | Etwa 70 % weniger Aufwachvorgänge des Hauptprozesses im Alltag; Verhalten an der Kante unverändert. CPU-Anteil war schon klein, nicht einzeln gemessen. | `main.ts` (`trackNear`) |
+| **Tor-Paket 75 → 36 MB**: `pluggable_transports` (Brücken, 34 MB), `tor-gencert` und Doku bleiben aus der App. Das eingebaute VPN nutzt keine Brücken. | `dist/tor` 75 → 36 MB. VPN-e2e (verbindet wirklich über Tor) läuft weiter. | `build.mjs` |
+| **Installer: maximale Kompression** (`build.compression = maximum`). | Installer nicht neu gebaut, Gewinn nicht gemessen. | `package.json` |
+
+### Getestet und verworfen
+
+- **Shell-Renderer früher starten** (`loadFile` vor dem Blocker): Start bis UI geladen unverändert (765–815 ms gegen 690–800 ms). Der Renderer-Start ist der Engpass, nicht der Hauptprozess.
+- **Hintergrund-Tabs einfrieren** (`Page.setWebLifecycleState frozen`): würde Benachrichtigungen von Webmail und Chat stoppen. Chrome nimmt dafür Ausnahmen (WebSocket, WebRTC, Locks), die wir nicht sehen können. Schlafen nach 10 Minuten und das Beschneiden bleiben die sicheren Hebel.
+
+### Ehrliche Einordnung
+
+Gusearch benutzt dieselbe Engine wie Chrome. Eine Seite braucht hier nicht weniger Speicher als dort, ein Vorsprung ist nur durch Richtlinien möglich: weniger Prozesse (Prozess je Website), Tabs früh schlafen legen, Hintergrund beschneiden, keine eigenen Dienste im Hintergrund. Das ist umgesetzt. Mit Search (42 MB, nativ auf WebKit) kann eine Electron-App im Leerlauf nicht mithalten, das Minimum ist die Electron-Basis von 147 MB.
+
+Noch offen: Messung gegen Chrome/Edge mit der neuen Fassung (10 echte Tabs), Installergröße nach Neubau, `dxcompiler.dll` (25 MB, nur für WebGPU) und `geoip6` (17 MB, nur für Ausstiegsländer über IPv6) als weitere Kandidaten zum Weglassen.
+
+### Verlaufssuche im Adressfeld (2026-12-11)
+
+`History.search` bildete pro Eintrag und Tastendruck neu die Kleinschreibung und die gefalteten Texte (ä→ae, é→e). Bei 20.000 Einträgen (die Obergrenze) kostete das 130–230 ms je Tastendruck, auf einem Rechner unter Last. Jetzt wird je Eintrag einmal ein vorbereiteter Text angelegt (`core/fold.ts`: `prepare`, `prepareQuery`, `foldAllPrepared`), die gefalteten Fassungen erst bei Bedarf. Dasselbe Datenset, gleiche Last: Treffer ohne Ergebnis 137 → 25 ms, 3 Wörter 232 → 38 ms, mit Umlauten 126 → 50 ms. Ergebnis identisch zu `foldAll` (Unit-Test `foldprepared.test.ts`, inklusive Titeländerung nach der ersten Suche).
+
+### Teststand nach Runde 2
+
+Unit 276/276. E2E 126/128. Rot sind `a space can carry its own accent colour` und `accent from page follows theme-color` (`appearance.test.mjs`): ein neu angelegter Raum wird geöffnet und übernimmt die Farbe des anderen Raums. Mit `GUS_SEPARATE_PROCESSES=1` (Prozess-Teilen aus) identisch rot, also nicht von dieser Runde verursacht, sondern vom bereits vorhandenen, nicht committeten Stand in `spaces.ts`.
+
+## Runde 3 (2026-12-11): Größe, GPU-Speicher, Vergleich mit Chrome
+
+### Größe
+
+| | vorher | nachher |
+|---|---|---|
+| Installer | 132,0 MB | 113,7 MB (−18,3 MB, −14 %) |
+| Installiert (`win-unpacked`) | 399 MB | 321 MB |
+
+Weggelassen: `dxcompiler.dll` (25 MB, übersetzt nur WebGPU-Shader; ohne sie ist WebGPU nicht verfügbar, WebGL, Video und 2D sind unberührt), `geoip6` (17 MB, nur für Ausstiegsländer über IPv6; ohne die Datei lässt `torrc` die Zeile weg), dazu die Tor-Kürzungen aus Runde 2. `LICENSES.chromium.html` bleibt, die Lizenzangabe gehört zur Auslieferung. Umsetzung: `build/afterpack.cjs` und der Tor-Filter in `build.mjs`. Gepackte App startet (4 Prozesse, 173 MB privat im Leerlauf, wie im Entwicklungsmodus). Der Installer ist gebaut, aber nicht durchinstalliert.
+
+### GPU-Prozess: der größte Unterschied zu Chrome
+
+Beim Vergleich mit 10 echten Tabs fiel auf: Der GPU-Prozess von Gusearch hatte 246 MB privat, der von Chrome 49 MB. Ursache war nicht der Seiteninhalt allein: ausgeblendete Tabs blieben als unsichtbare Unteransichten im Fenster und hielten GPU-Speicher. Jetzt werden nicht sichtbare Tabs aus dem Fenster genommen (`syncVisibility` in `main/tabs.ts`), nicht nur unsichtbar gestellt. Messung mit 8 lokalen Seiten (Text und Bild): GPU privat 312 → 255 MB, Zuwachs je Tab von rund 20 auf rund 12 MB.
+
+Gemessen und nicht übernommen:
+
+| Schalter | GPU privat bei 8 Tabs | Grund dagegen |
+|---|---|---|
+| `--disable-gpu-rasterization` | 312 → 170 MB | Rastert auf der CPU: Scrollen schwerer Seiten ruckelt eher, besonders auf der schwachen Grafik dieses Rechners. Der Speicher wandert zum Teil in die Renderer. Nicht auf Ruckeln gemessen, deshalb nicht übernommen. |
+| `--force-gpu-mem-available-mb=128/256` | −45 MB | Im Rauschen und schlechter als das Herausnehmen aus dem Fenster. |
+| `--disable-features=CalculateNativeWinOcclusion` | kein Effekt | – |
+| Beschneiden der Seiten-Renderer (Runde 2) | kein Effekt auf den GPU-Prozess | Wirkt nur im Renderer. |
+
+Ein Speicherdruck-Signal auf Browser-Ebene (über den DevTools-Port) senkte den GPU-Prozess um weitere 74 MB. Aus Electron heraus gibt es dafür keinen Weg ohne offenen Debug-Port, deshalb nicht umgesetzt.
+
+### Vergleich mit Chrome 158 (10 echte Tabs, 25–30 s Wartezeit, 2 Läufe)
+
+Seiten: Wikipedia, Hacker News, GitHub, MDN, example.com, example.org, iana.org, python.org, nodejs.org, electronjs.org. Edge ließ sich nicht messen: auf diesem Rechner (Education-Windows) ist `msedge.exe` nicht installiert, nur WebView2.
+
+| | Chrome 158 | Gusearch |
+|---|---|---|
+| Prozesse | 20 | 9 |
+| Working Set | 1351–1361 MB | 1211–1228 MB (−10 %) |
+| Privat | 667–712 MB | 711–713 MB (gleichauf) |
+| Tabs wach | 10 | 5 (5 schlafen, siehe unten) |
+
+Wichtig für die Einordnung: Auf diesem Rechner (5,8 GB, im Test rund 1 GB frei) greift die neue Speicherdruck-Regel, daher bleiben nur 5 Tabs wach und 5 schlafen. Chrome hält alle 10 geladen und liegt trotzdem beim privaten Speicher gleichauf. Gusearch zahlt für die 5 schlafenden Tabs nichts, braucht aber mehr in Browser- (100 gegen 59 MB) und GPU-Prozess (190 gegen 49 MB); mit allen 10 geladen läge es nach dieser Rechnung über Chrome (Annahme, nicht gemessen). Fazit ohne Schönfärberei: **beim Speicher kein Vorsprung gegenüber Chrome**, klar weniger Prozesse, Working Set etwas kleiner. Wer den Speicher unter Chrome drücken will, stellt `tabs.max_awake` niedriger (aber: Tabs laden beim Zurückkehren neu).
+
+Nicht gemessen: Scroll-Flüssigkeit, Tab-Wechsel gegen Chrome, Akkulaufzeit.
+
+## Runde 4 (2026-12-11): Verbindungen vorab, Scroll-Messung
+
+### Verbindung vorab öffnen (`privacy.preconnect`, Standard an)
+
+Wenn die Adressleiste beim Tippen eine Seite als obersten Treffer zeigt (`go`, `history`, `bookmark`, nur https, mindestens 3 Zeichen, nicht bei `>`, `+`, `!`, `%`, `?`), öffnet der Browser die Verbindung (DNS, TCP, TLS) schon, bevor du Enter drückst. Dasselbe gilt für einen schlafenden Tab, auf dem der Zeiger 120 ms ruht. Pro Ursprung höchstens einmal je Minute. Nie in privaten Tabs, nie mit VPN.
+
+Messung (nackte Electron-App, frische Sitzung je Lauf, Zeit bis zum ersten Byte der Seite, 6 Websites): ohne 196–573 ms, mit vorab geöffneter Verbindung 33–399 ms. Gewinn 80–400 ms, im Mittel rund 170 ms; am wenigsten bei electronjs.org (123 ms), am meisten bei Hacker News (407 ms). Die Gesamtladezeit sinkt um dieselbe Größenordnung. Preis: Die Website sieht einen Verbindungsaufbau, bevor du die Adresse bestätigst (Chrome macht dasselbe). Abschaltbar in `config.toml`. Code: `core/preconnect.ts` (Unit-Test `preconnect.test.ts`), `main.ts` (`warmUp`, `preconnectOrigin`), `ui.ts` (Zeiger auf schlafendem Tab, Kanal `tab:hint`).
+
+Nicht per e2e-Test belegt: Ein Test bräuchte einen https-Server mit Zertifikat. Geprüft ist, dass Tippen und Zeigen keine Fehler erzeugen.
+
+### Verworfen, mit Messung
+
+Seite mit 1500 Karten (Verläufe, Schatten), Scrollen per `requestAnimationFrame`, Bildabstand je Frame in Millisekunden:
+
+| Schalter | Bildrate beim Scrollen | GPU-Speicher | Ergebnis |
+|---|---|---|---|
+| Standard | 60 Hz (p50 16,7 ms, 0 Frames über 20 ms) | 125 MB (1 Tab) | – |
+| `--disable-gpu-rasterization` | 30 Hz bei schnellem Scrollen (p50 33 ms, 84 von 154 Frames über 20 ms) | −85 MB bei 8 Tabs | halbiert die Flüssigkeit, verworfen |
+| `--disable-gpu-compositing` | 30 Hz auch beim ruhigen Scrollen (p50 33 ms, 62 von 83 Frames über 20 ms) | 125 → 48 MB, gesamt −79 MB | verworfen |
+| `--disable-direct-composition`, `--disable-features=Vulkan,SkiaGraphite`, `--use-angle=d3d11on12` | kein Gewinn oder mehr Speicher | 134 / 139 / 224 MB | verworfen |
+
+Der Speicher des GPU-Prozesses ist der Preis für die 60 Hz auf dieser Grafik. Ein Seitenfenster allein (trivialer Inhalt) hebt ihn von 96 auf 164 MB; Chrome liegt dort bei rund 50 MB, aus dem Unterschied lässt sich mit den Mitteln von Electron nichts mehr gewinnen, ohne die Flüssigkeit zu opfern.
+
+### Wo noch etwas liegt
+
+- Speicherdruck-Signal auf Browser-Ebene (−74 MB GPU) braucht einen offenen Debug-Port; ein eigener Weg aus Electron fehlt.
+- Jede Anfrage durchläuft zwei Listener im Hauptprozess (Blocker, Kopfzeilen für `Sec-GPC`). Das kostet pro Seite grob einige zehn Millisekunden Hauptprozess-Zeit, nicht einzeln gemessen. Der GPC-Listener ließe sich nur sparen, wenn `send_gpc` aus ist.
