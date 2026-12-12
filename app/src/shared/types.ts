@@ -133,11 +133,12 @@ export const INVOKE_CHANNELS = [
   'update:state', 'update:check', 'update:install', 'default:status', 'default:open',
   'snap:list', 'snap:save', 'snap:open', 'snap:remove',
   'test:blank-tab', // handler exists only when GUS_TEST_PORT is set: opens a blank tab
+  'test:essential', // handler exists only when GUS_TEST_PORT is set: turns a pin into an essential and back
   'test:external', // handler exists only when GUS_TEST_PORT is set: the last link that asked to open another app
   'test:lib', // handler exists only when GUS_TEST_PORT is set: is the library window visible
   'test:key', // handler exists only when GUS_TEST_PORT is set; in normal runs the call is rejected
 ] as const
 export type InvokeChannel = (typeof INVOKE_CHANNELS)[number]
 
-export const EVENT_CHANNELS = ['tabs', 'screen', 'settings-page', 'config', 'find', 'toast', 'fullscreen', 'sidebar', 'focus', 'focus-set', 'sync', 'drag', 'permission', 'favicon', 'library', 'window', 'rename', 'group-rename', 'qr', 'notes', 'site-info', 'profile', 'update', 'welcome', 'near', 'widevine'] as const
+export const EVENT_CHANNELS = ['tabs', 'screen', 'settings-page', 'config', 'find', 'toast', 'fullscreen', 'sidebar', 'focus', 'focus-set', 'sync', 'drag', 'permission', 'favicon', 'library', 'window', 'rename', 'group-rename', 'qr', 'notes', 'site-info', 'profile', 'update', 'welcome', 'near', 'widevine', 'arm-bar'] as const
 export type EventChannel = (typeof EVENT_CHANNELS)[number]

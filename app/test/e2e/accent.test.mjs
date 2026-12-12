@@ -36,7 +36,7 @@ test('clicking the ring changes the hue, the square changes saturation', async (
 })
 
 test('a preset swatch replaces the custom colour and clears the inline values', async () => {
-  await h.ui.click('.swatch[data-v="blue"]')
+  await h.ui.click('.swatch[data-v="blue"]:visible')
   await until(async () => (await saved()) === 'blue', 'preset saved')
   assert.equal(await h.ui.evaluate(() => document.documentElement.style.getPropertyValue('--accent')), '')
   assert.equal(await h.ui.evaluate(() => document.documentElement.dataset.accent), 'blue')

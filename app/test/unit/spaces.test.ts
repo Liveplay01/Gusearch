@@ -63,3 +63,16 @@ test('setPinUrl: moves a pin to a new page, refuses non-web addresses and unknow
   assert.equal(setPinUrl(r.w, r.pin.id, 'file:///etc/passwd', 'x'), r.w)
   assert.equal(setPinUrl(r.w, 'nope', 'https://c.example/', 'x'), r.w)
 })
+
+import { setEssential, MAX_ESSENTIALS } from '../../src/core/spaces.ts'
+test('essential: flag survives a read, is limited, and is not reused by a plain pin', () => {
+  const r = addPin(emptyWorkspace(), 's1', 'https://a.example/', 'A')!
+  const w = setEssential(r.w, r.pin.id, true, 's1')!
+  assert.equal(parseWorkspace(JSON.parse(JSON.stringify(w))).pins[0]?.essential, true)
+  assert.notEqual(addPin(w, 's1', 'https://a.example/', 'A')!.pin.id, r.pin.id)
+  assert.equal(setEssential(w, r.pin.id, false, 's1')!.pins[0]?.essential, undefined)
+  let full = emptyWorkspace()
+  for (let i = 0; i <= MAX_ESSENTIALS; i++) full = addPin(full, 's1', `https://${i}.example/`, '')!.w
+  for (const p of full.pins.slice(0, MAX_ESSENTIALS)) full = setEssential(full, p.id, true, 's1')!
+  assert.equal(setEssential(full, full.pins[MAX_ESSENTIALS]!.id, true, 's1'), null)
+})

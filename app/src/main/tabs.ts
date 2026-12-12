@@ -5,7 +5,7 @@ import { siteOf, textFragmentUrl } from '../core/urltools.ts'
 import { planMenu, selectionKind, selectionResult, type Section } from '../core/contextmenu.ts'
 import type { TidyTab } from '../core/tidy.ts'
 import { maxAwakeFor, needsTrim, nextActiveAfterClose, overflowToSleep, shouldSleep, sleepMinutesFor } from '../core/tabs.ts'
-import { resolveInput } from '../core/address.ts'
+import { resolveInput, SETTINGS_URL } from '../core/address.ts'
 import { cleanUrl } from '../core/cleanlink.ts'
 import { applyRewrite, type Rewrite } from '../core/rewrite.ts'
 import { popupAllowed } from '../core/popups.ts'
@@ -47,7 +47,7 @@ export type Rect = { x: number; y: number; width: number; height: number }
 
 export type TabHost = {
   win: BaseWindow
-  sessionFor: (priv: boolean, spaceId: string) => Session
+  sessionFor: (priv: boolean, spaceId: string, pinId?: string) => Session
   spaceId: () => string
   onPrivateEmpty?: () => void
   onClosed?: (title: string) => void // a normal tab was closed: the shell offers to undo
@@ -95,6 +95,7 @@ export type TabHost = {
 
 const BLANK = 'about:blank'
 const PAGE_RADIUS = 12 // the page card; keep in sync with --radius-md in tokens.css
+const hasPage = (url: string): boolean => url !== BLANK && url !== SETTINGS_URL // only these ever get a renderer of their own
 
 export class TabManager {
   private tabs = new Map<number, Tab>()
@@ -110,6 +111,7 @@ export class TabManager {
   private pair: [number, number] | null = null // split view: two tabs side by side
   private splitRatio = 0.5
   private suppressMenuUntil = 0
+  private beforeSettings: number | null = null // the tab the settings were opened from
 
   private h: TabHost
 
@@ -119,7 +121,7 @@ export class TabManager {
 
   // ───── state ─────
   private info(t: Tab): TabInfo {
-    return { id: t.id, url: t.url, title: t.title, ...(t.customTitle ? { customTitle: t.customTitle } : {}), sleeping: !t.view && t.url !== BLANK, audible: t.audible, muted: t.muted, loading: t.loading, spaceId: t.spaceId, pinId: t.pinId, ...(t.groupId ? { groupId: t.groupId } : {}), priv: t.priv, keepAwake: t.keepAwake, ...(t.themeColor ? { themeColor: t.themeColor } : {}), error: t.error }
+    return { id: t.id, url: t.url, title: t.title, ...(t.customTitle ? { customTitle: t.customTitle } : {}), sleeping: !t.view && hasPage(t.url), audible: t.audible, muted: t.muted, loading: t.loading, spaceId: t.spaceId, pinId: t.pinId, ...(t.groupId ? { groupId: t.groupId } : {}), priv: t.priv, keepAwake: t.keepAwake, ...(t.themeColor ? { themeColor: t.themeColor } : {}), error: t.error }
   }
 
   state(): Omit<TabsState, 'spaces' | 'pins' | 'space'> {
@@ -258,7 +260,7 @@ export class TabManager {
   private makeView(t: Tab): void {
     const view = new WebContentsView({
       // Electron lets pages play sound without a click by default. Chrome's rule (needs a click or key press first) keeps background tabs quiet and idle.
-      webPreferences: { session: this.h.sessionFor(t.priv, t.spaceId), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true, autoplayPolicy: 'document-user-activation-required' }, // the session decides whether the checker runs at all
+      webPreferences: { session: this.h.sessionFor(t.priv, t.spaceId, t.pinId), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true, autoplayPolicy: 'document-user-activation-required' }, // the session decides whether the checker runs at all
     })
     t.view = view
     const wc = view.webContents
@@ -512,6 +514,25 @@ export class TabManager {
     return t.id
   }
 
+  // One settings tab per space: it is brought to the front, or made.
+  openSettings(): void {
+    const space = this.currentSpace(this.h.spaceId())
+    const id = this.inSpace(space).find((i) => this.tabs.get(i)!.url === SETTINGS_URL) ?? this.createSleeping(SETTINGS_URL, 'Einstellungen', space)
+    if (id === this.active) return
+    this.beforeSettings = this.active
+    this.activate(id)
+  }
+
+  // The gear a second time, or Escape: back to where the person came from, and the settings tab goes away.
+  closeSettings(): void {
+    const t = this.current()
+    if (t?.url !== SETTINGS_URL) return
+    const back = this.beforeSettings === null ? undefined : this.tabs.get(this.beforeSettings)
+    if (back && back.spaceId === t.spaceId) this.activate(back.id)
+    else this.deselect()
+    this.close(t.id)
+  }
+
   // Restore a tab as sleeping: no view, no renderer, until it is activated.
   createSleeping(url: string, title: string, spaceId: string, pinId?: string, lastActive = Date.now(), customTitle?: string, groupId?: string): number {
     const t: Tab = { id: this.nextId++, url, title, ...(customTitle ? { customTitle } : {}), view: null, lastActive, loading: false, audible: false, spaceId, pinId, ...(groupId && !pinId ? { groupId } : {}), priv: false }
@@ -563,7 +584,7 @@ export class TabManager {
   tidyView(spaceId: string): TidyTab[] {
     return this.inSpace(spaceId).flatMap((id) => {
       const t = this.tabs.get(id)
-      return t && !t.priv ? [{ id, url: t.url, pinned: !!t.pinId, active: id === this.active || !!this.pair?.includes(id), keepAwake: !!t.keepAwake || !!this.h.keepAwakeFor?.(t.url), audible: t.audible, lastActive: t.lastActive, grouped: !!t.groupId }] : []
+      return t && !t.priv && t.url !== SETTINGS_URL ? [{ id, url: t.url, pinned: !!t.pinId, active: id === this.active || !!this.pair?.includes(id), keepAwake: !!t.keepAwake || !!this.h.keepAwakeFor?.(t.url), audible: t.audible, lastActive: t.lastActive, grouped: !!t.groupId }] : []
     })
   }
 
@@ -598,7 +619,7 @@ export class TabManager {
 
   duplicate(id: number): void {
     const t = this.tabs.get(id)
-    if (t && t.url !== BLANK) this.create(t.url, true, t.title, { priv: t.priv, spaceId: t.spaceId, afterTabId: t.id })
+    if (t && hasPage(t.url)) this.create(t.url, true, t.title, { priv: t.priv, spaceId: t.spaceId, afterTabId: t.id })
   }
 
   activateByWc(wc: WebContents): void { const id = this.idByWc(wc); if (id !== undefined) this.activate(id) }
@@ -637,7 +658,7 @@ export class TabManager {
     this.space = t.spaceId
     this.lastBySpace.set(t.spaceId, id)
     t.lastActive = Date.now()
-    if (t.url !== BLANK && !t.view) {
+    if (hasPage(t.url) && !t.view) {
       this.makeView(t)
       t.view!.webContents.loadURL(t.url).catch(() => {})
     } else if (t.view && this.h.autoPip?.()) {
@@ -666,6 +687,7 @@ export class TabManager {
     if (!t) { this.create(input, true); return }
     const url = this.resolve(input)
     if (url === BLANK) return
+    if (t.url === SETTINGS_URL) t.title = '' // the tab turns into a normal page
     t.url = url
     t.lastActive = Date.now()
     if (!t.view) { this.makeView(t); t.view!.webContents.loadURL(url).catch(() => {}) }
@@ -677,7 +699,7 @@ export class TabManager {
   close(id: number, silent = false): void {
     const t = this.tabs.get(id)
     if (!t) return
-    if (t.url !== BLANK && !t.priv) { this.closed.push({ url: t.url, title: t.title }); if (!silent) this.h.onClosed?.(t.title) }
+    if (hasPage(t.url) && !t.priv) { this.closed.push({ url: t.url, title: t.title }); if (!silent) this.h.onClosed?.(t.title) }
     if (this.closed.length > 50) this.closed.shift()
     const next = nextActiveAfterClose(this.inSpace(t.spaceId), id, this.active)
     this.order = this.order.filter((x) => x !== id)
@@ -805,16 +827,34 @@ export class TabManager {
   moveTab(id: number, spaceId: string): void {
     const t = this.tabs.get(id)
     if (!t || t.spaceId === spaceId) return
-    const oldSes = t.view ? this.h.sessionFor(t.priv, t.spaceId) : null
+    const oldSes = t.view ? this.h.sessionFor(t.priv, t.spaceId, t.pinId) : null
     t.spaceId = spaceId
     delete t.groupId
     this.pruneGroups()
-    const newSes = this.h.sessionFor(t.priv, spaceId)
+    const newSes = this.h.sessionFor(t.priv, spaceId, t.pinId)
     if (t.view && oldSes !== newSes) {
       this.destroyView(t)
       if (this.active === id && t.url !== BLANK) { this.makeView(t); t.view!.webContents.loadURL(t.url).catch(() => {}); this.syncVisibility() }
     }
     if (this.active === id) this.lastBySpace.set(spaceId, id) // the active tab drags the view into its new space
+    this.h.onChange()
+  }
+
+  // An essential's tab follows the person into the space it is opened from. Its session does not depend on the space, so the page stays loaded.
+  follow(id: number, spaceId: string): void {
+    const t = this.tabs.get(id)
+    if (!t || t.spaceId === spaceId) return
+    if (this.lastBySpace.get(t.spaceId) === id) this.lastBySpace.delete(t.spaceId)
+    if (this.pair?.includes(id)) this.pair = null // a split cannot span two spaces
+    t.spaceId = spaceId
+  }
+
+  // The tab's session changed: drop the page so it loads again with the right cookies.
+  recreateView(id: number): void {
+    const t = this.tabs.get(id)
+    if (!t?.view) return
+    this.destroyView(t)
+    if (t.id === this.active && t.url !== BLANK) { this.makeView(t); t.view!.webContents.loadURL(t.url).catch(() => {}); this.syncVisibility() }
     this.h.onChange()
   }
 
@@ -973,8 +1013,8 @@ export class TabManager {
     if (this.pair) { this.pair = null; this.syncVisibility(); this.h.onChange(); return true }
     const cur = this.current()
     if (!cur) return false
-    const ids = this.inSpace(cur.spaceId).filter((i) => !this.tabs.get(i)!.priv === !cur.priv)
-    if (ids.length < 2) return false
+    const ids = this.inSpace(cur.spaceId).filter((i) => !this.tabs.get(i)!.priv === !cur.priv && this.tabs.get(i)!.url !== SETTINGS_URL)
+    if (ids.length < 2 || cur.url === SETTINGS_URL) return false
     const other = ids[(ids.indexOf(cur.id) + 1) % ids.length]!
     this.pair = [cur.id, other]
     this.ensureView(other)
@@ -988,7 +1028,7 @@ export class TabManager {
   splitWith(id: number): boolean {
     const cur = this.current()
     const target = this.tabs.get(id)
-    if (!cur || !target || cur.id === target.id || cur.spaceId !== target.spaceId || cur.priv !== target.priv) return false
+    if (!cur || !target || cur.id === target.id || cur.spaceId !== target.spaceId || cur.priv !== target.priv || cur.url === SETTINGS_URL || target.url === SETTINGS_URL) return false
     this.pair = [cur.id, target.id]
     this.ensureView(cur.id)
     this.ensureView(target.id)

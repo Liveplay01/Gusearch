@@ -4,7 +4,7 @@ import { fromEvent, label } from '../core/keys.ts'
 import { VPN_COUNTRIES } from '../core/vpn.ts'
 import { isHex, pageAccent, PRESETS } from '../core/color.ts'
 import { applyAccent, mountWheel } from './accent.ts'
-import { completeDomain, displayUrl, isSecure, isLocal } from '../core/address.ts'
+import { completeDomain, displayUrl, isSecure, isLocal, SETTINGS_URL } from '../core/address.ts'
 import { offersArchive } from '../core/errors.ts'
 import { PARTS, allowedIn, partById, type Zone } from '../core/layout.ts'
 import type { TabGroup } from '../core/groups.ts'
@@ -112,7 +112,6 @@ let tabsState: TabsState = { split: null, splitRatio: 0.5, peekUrl: null, spaces
 let cfg: ConfigState | null = null
 let profileInfo: ProfileState | null = null
 let screen: Screen = 'browse'
-let returnTo: Screen = 'browse'
 let findState: FindState = { open: false, active: 0, total: 0 }
 
 const svg = (id: string) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', 'ico'); const u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', `#${id}`); s.append(u); return s }
@@ -325,7 +324,8 @@ function renderTabs(): void {
     el.toggleAttribute('data-loading', !!t.loading)
     el.toggleAttribute('data-muted', !!t.muted)
     const [fav, title, state] = el.children as unknown as HTMLElement[]
-    paintFav(fav!, t.url, initial(t))
+    if (t.url === SETTINGS_URL) fav!.replaceChildren(svg('i-gear'))
+    else paintFav(fav!, t.url, initial(t))
     if (!title!.querySelector('input')) title!.textContent = t.customTitle || t.title || displayUrl(t.url) || 'Neuer Tab'
     el.title = t.customTitle ? `${t.customTitle} (${t.title || t.url})` : (t.title || t.url)
     state!.replaceChildren(...(st === 'private' ? [svg('i-private')] : st === 'audio' ? [svg(t.muted ? 'i-mute' : 'i-sound')] : st === 'split' ? [svg('i-split')] : st === 'sleeping' ? [svg('i-sleep')] : []))
@@ -422,21 +422,30 @@ function renderProfile(): void {
   $('profile-dot').style.background = p.color ? (isHex(p.color) ? p.color : PRESETS[p.color] ?? '') : ''
 }
 function renderPins(): void {
-  const mine = tabsState.pins.filter((p) => p.spaceId === tabsState.space)
-  pinsEl.hidden = mine.length === 0
-  pinsEl.replaceChildren(...mine.map((p) => {
+  const essentials = tabsState.pins.filter((p) => p.essential)
+  const mine = tabsState.pins.filter((p) => !p.essential && p.spaceId === tabsState.space)
+  const all = [...essentials, ...mine]
+  pinsEl.hidden = all.length === 0
+  const tiles = all.map((p) => {
     const tab = tabsState.tabs.find((t) => t.pinId === p.id)
     const b = document.createElement('button')
     b.className = 'pin'
     paintFav(b, p.url, (p.title || displayUrl(p.url)).trim().charAt(0))
     b.title = p.title || displayUrl(p.url)
-    b.setAttribute('aria-label', `Pin: ${p.title || displayUrl(p.url)}`)
+    b.setAttribute('aria-label', `${p.essential ? 'Essential' : 'Pin'}: ${p.title || displayUrl(p.url)}`)
+    if (p.essential) b.dataset.essential = ''
     if (tab && tab.id === tabsState.active) b.setAttribute('aria-current', 'true')
     if (tab && !tab.sleeping) b.dataset.awake = ''
     b.addEventListener('click', () => void gus.invoke('pin:open', p.id))
     b.addEventListener('contextmenu', (e) => { e.preventDefault(); void gus.invoke('menu:pin', p.id) })
     return b
-  }))
+  })
+  if (essentials.length && mine.length) {
+    const sep = document.createElement('hr')
+    sep.className = 'pin-sep'
+    tiles.splice(essentials.length, 0, sep as unknown as HTMLButtonElement)
+  }
+  pinsEl.replaceChildren(...tiles)
 }
 
 tabList.addEventListener('keydown', (e) => {
@@ -458,8 +467,9 @@ function renderTopbar(): void {
   const cur = tabsState.tabs.find((t) => t.id === tabsState.active)
   const url = cur?.url ?? ''
   const blank = !url || url === 'about:blank'
+  const own = url === SETTINGS_URL // a page of the shell: no address to copy, bookmark or call insecure
   body.toggleAttribute('data-blank', blank)
-  pill.dataset.state = blank ? 'blank' : isSecure(url) || isLocal(url) ? 'secure' : 'insecure'
+  pill.dataset.state = blank ? 'blank' : own || isSecure(url) || isLocal(url) ? 'secure' : 'insecure'
   $('pill-text').textContent = blank ? 'Suchen oder Adresse eingeben' : displayUrl(url)
   ;($('btn-back') as HTMLButtonElement).disabled = screen !== 'layout' && !tabsState.canBack // a disabled button cannot be picked up, so arranging enables them
   ;($('btn-fwd') as HTMLButtonElement).disabled = screen !== 'layout' && !tabsState.canForward
@@ -468,7 +478,7 @@ function renderTopbar(): void {
   star.setAttribute('aria-label', tabsState.bookmarked ? 'Lesezeichen entfernen' : 'Lesezeichen setzen')
   if (tabsState.bookmarked && !prevStar.on && prevStar.url === url) kick(star, 'pop', 540) // only when this page was just bookmarked, not on a tab switch
   prevStar = { url, on: tabsState.bookmarked }
-  ;(star as HTMLButtonElement).disabled = blank && screen !== 'layout'
+  ;(star as HTMLButtonElement).disabled = (blank || own) && screen !== 'layout'
   const reload = $('btn-reload')
   const loading = !!cur?.loading
   if (loading !== prevLoading) kick(reload, 'swap', 300)
@@ -517,7 +527,7 @@ $('btn-settings').addEventListener('click', () => void gus.invoke('screen:set', 
 $('zoom').addEventListener('click', () => void gus.invoke('cmd:run', 'zoom_reset'))
 pill.addEventListener('click', () => {
   const url = tabsState.tabs.find((t) => t.id === tabsState.active)?.url ?? ''
-  void gus.invoke('screen:set', 'command', url === 'about:blank' ? '' : url)
+  void gus.invoke('screen:set', 'command', url === 'about:blank' || url === SETTINGS_URL ? '' : url)
 })
 // Marked, not open: the bar shows where the keys go. The first character opens the big search with it already typed.
 let openedByTyping = false
@@ -691,7 +701,7 @@ function commit(i: number, newTab: boolean, ctrl = false): void {
   else void gus.invoke('nav:go', r.kind === 'go' || r.kind === 'search' ? r.url : r.url, newTab)
 }
 
-function closeCommand(): void { void gus.invoke('screen:set', returnTo) }
+function closeCommand(): void { void gus.invoke('screen:set', 'browse') } // on the settings tab this shows the settings again
 
 cmdInput.addEventListener('input', (e) => {
   const t = (e as InputEvent).inputType ?? ''
@@ -737,9 +747,7 @@ window.addEventListener('resize', () => { if (screen === 'command') placeCommand
 
 // ───── screens ─────
 function applyScreen(ev: ScreenEvent): void {
-  const prev = screen
   screen = ev.screen
-  if (screen === 'command') returnTo = prev === 'settings' ? 'settings' : 'browse'
   body.dataset.screen = screen
   setShown(overlay, screen === 'command')
   setShown($('settings'), screen === 'settings')

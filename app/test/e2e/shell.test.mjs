@@ -94,7 +94,7 @@ test('settings: accent change writes the file, keeps comments, applies live', as
   await ui.locator('#btn-settings').click()
   await until(async () => (await screen()) === 'settings', 'settings')
   await ui.locator('[data-page-go="aussehen"]').click()
-  await ui.locator('[data-set="appearance.accent"] [data-v="blue"]').click()
+  await ui.locator('[data-set="appearance.accent"] [data-v="blue"]:visible').click()
   await until(() => ui.evaluate(() => document.documentElement.dataset.accent === 'blue'), 'accent applied')
   const text = readFileSync(cfgPath, 'utf8')
   assert.match(text, /accent = "blue"\s+# orange/)

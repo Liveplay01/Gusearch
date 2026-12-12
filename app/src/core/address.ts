@@ -102,8 +102,12 @@ export function completeDomain(input: string): string | null {
 }
 
 // Short form for the address pill: no scheme, no leading www.
+// The settings are a tab like any other, but the shell draws them itself: the tab has this address and never gets a page of its own.
+export const SETTINGS_URL = 'gusearch://settings'
+
 export function displayUrl(url: string): string {
   if (url === 'about:blank' || url === '') return ''
+  if (url === SETTINGS_URL) return 'Einstellungen'
   try {
     const u = new URL(url)
     if (u.protocol === 'file:') return decodeURIComponent(u.pathname)

@@ -69,6 +69,8 @@ code, .mono { font-family: var(--mono); font-size: .92em; }
 .pin { position: relative; display: grid; place-items: center; height: 36px; border-radius: 12px; background: var(--soft); font-weight: 600; font-size: var(--t-lg); color: var(--text-secondary); text-transform: uppercase; transition: background-color var(--dur-fast), transform var(--dur-fast) var(--ease-out); }
 .pin:hover { background: var(--soft-strong); }
 .pin:active { transform: scale(.97); }
+.pin-sep { grid-column: 1 / -1; width: 100%; margin: 0; border: 0; border-top: 1px solid var(--soft-strong); }
+[data-layout='top'] .pin-sep { width: 0; align-self: stretch; border-top: 0; border-left: 1px solid var(--soft-strong); }
 .pin[aria-current='true'] { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
 .pin[data-awake]::after { content: ''; position: absolute; right: 6px; bottom: 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 

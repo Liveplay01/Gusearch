@@ -39,6 +39,18 @@ test('Ctrl+Shift+P pins the tab: it moves into the pin grid and reopens from the
   await until(() => h.ui.locator('#pins .pin[aria-current="true"]').count().then((n) => n === 1), 'pin active')
 })
 
+test('an essential shows in every space and opens in the space it is clicked from', async () => {
+  const file = () => JSON.parse(readFileSync(join(h.profile, 'workspace.json'), 'utf8'))
+  await h.ui.evaluate((id) => window.gus.invoke('test:essential', id, true), file().pins[0].id)
+  await until(() => file().pins[0].essential === true, 'saved as essential')
+  await h.ui.locator('#spaces button').nth(1).click()
+  await until(async () => (await h.ui.locator('#pins .pin[data-essential]').count()) === 1, 'visible in space two')
+  await h.ui.locator('#pins .pin').click()
+  await until(() => h.ui.locator('#pins .pin[aria-current="true"]').count().then((n) => n === 1), 'essential active')
+  assert.equal(await h.ui.locator('#spaces button').nth(1).getAttribute('aria-pressed'), 'true', 'space two stays in front')
+  await h.ui.locator('#spaces button').first().click()
+})
+
 test('private tabs are marked, leave no history, and are not saved in the session', async () => {
   await h.press('Ctrl+Shift+N')
   await until(async () => (await h.tabs()).some((t) => t.state === 'private'), 'private tab')

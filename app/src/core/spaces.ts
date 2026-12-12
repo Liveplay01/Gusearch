@@ -1,10 +1,11 @@
 // Spaces and pins as plain data. Pure; persistence is main's job. Shaped for sync later: flat records with ids.
 import { isAccent } from './color.ts'
 export type Space = { id: string; name: string; isolated?: boolean; color?: string } // color: preset name or #RRGGBB, overrides the accent while this space is open
-export type Pin = { id: string; spaceId: string; url: string; title: string; url2?: string } // url2: a pin of two pages: opens as a split view
+export type Pin = { id: string; spaceId: string; url: string; title: string; url2?: string; essential?: boolean } // url2: a pin of two pages: opens as a split view; essential: shown in every space
 export type Workspace = { spaces: Space[]; pins: Pin[] }
 
 export const MAX_NAME = 24
+export const MAX_ESSENTIALS = 12
 
 export function emptyWorkspace(): Workspace {
   return { spaces: [{ id: 's1', name: 'Alltag' }], pins: [] }
@@ -46,7 +47,7 @@ export function removeSpace(w: Workspace, id: string): { w: Workspace; moveTo: s
 
 export function addPin(w: Workspace, spaceId: string, url: string, title: string): { w: Workspace; pin: Pin } | null {
   if (!/^https?:/.test(url) || !w.spaces.some((s) => s.id === spaceId)) return null
-  const existing = w.pins.find((p) => p.spaceId === spaceId && p.url === url)
+  const existing = w.pins.find((p) => !p.essential && p.spaceId === spaceId && p.url === url)
   if (existing) return { w, pin: existing }
   const pin = { id: nextId('p', w.pins.map((p) => p.id)), spaceId, url, title: title.slice(0, 120) }
   return { w: { ...w, pins: [...w.pins, pin] }, pin }
@@ -71,6 +72,16 @@ export function removePin(w: Workspace, id: string): Workspace {
   return { ...w, pins: w.pins.filter((p) => p.id !== id) }
 }
 
+/** Turns a pin into an essential, or back into a pin of the given space. Null for an unknown pin or space, or when the essentials are full. */
+export function setEssential(w: Workspace, id: string, on: boolean, spaceId: string): Workspace | null {
+  const pin = w.pins.find((p) => p.id === id)
+  if (!pin || !w.spaces.some((s) => s.id === spaceId)) return null
+  if (on && !pin.essential && w.pins.filter((p) => p.essential).length >= MAX_ESSENTIALS) return null
+  const { essential: _old, ...rest } = pin
+  const next: Pin = on ? { ...rest, essential: true } : { ...rest, spaceId }
+  return { ...w, pins: w.pins.map((p) => (p.id === id ? next : p)) }
+}
+
 export function neighbourSpace(w: Workspace, current: string, dir: 1 | -1): string {
   const i = Math.max(0, w.spaces.findIndex((s) => s.id === current))
   return w.spaces[(i + dir + w.spaces.length) % w.spaces.length]!.id
@@ -85,6 +96,6 @@ export function parseWorkspace(raw: unknown): Workspace {
   const ids = new Set(spaces.map((s) => s.id))
   const pins = (Array.isArray(o.pins) ? o.pins : []).flatMap((p: Partial<Pin>) =>
     typeof p?.id === 'string' && typeof p?.url === 'string' && /^https?:/.test(p.url) && typeof p?.spaceId === 'string' && ids.has(p.spaceId)
-      ? [{ id: p.id, spaceId: p.spaceId, url: p.url, title: typeof p.title === 'string' ? p.title : '', ...(typeof p.url2 === 'string' && /^https?:/.test(p.url2) ? { url2: p.url2 } : {}) }] : [])
+      ? [{ id: p.id, spaceId: p.spaceId, url: p.url, title: typeof p.title === 'string' ? p.title : '', ...(typeof p.url2 === 'string' && /^https?:/.test(p.url2) ? { url2: p.url2 } : {}), ...(p.essential === true ? { essential: true } : {}) }] : [])
   return { spaces, pins }
 }

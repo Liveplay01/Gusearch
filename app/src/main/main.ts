@@ -1,5 +1,6 @@
 // Gusearch main process: window, UI view, config, shortcuts, IPC. Phase 1.
 import * as electron from 'electron'
+import { SETTINGS_URL } from '../core/address.ts'
 import { app, powerMonitor, screen as displays, clipboard, ClipboardItem, BaseWindow, Menu, dialog, nativeImage, WebContentsView, globalShortcut, ipcMain, nativeTheme, session, shell } from 'electron'
 import { watch, readFileSync, readdirSync, existsSync, writeFileSync, mkdirSync, rmSync, renameSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
@@ -64,7 +65,7 @@ import { findArcSidebar } from './arcfile.ts'
 import { bump, parseStats, roll, type Stats } from '../core/stats.ts'
 import * as browserImport from './browserimport.ts'
 import { hostMatches, rulesFor } from '../core/sites.ts'
-import { addSplitPin, addPin, addSpace, emptyWorkspace, neighbourSpace, parseWorkspace, removePin, removeSpace, renameSpace, setPinUrl, setSpaceColor, toggleSpaceIsolation, type Workspace } from '../core/spaces.ts'
+import { addSplitPin, addPin, addSpace, emptyWorkspace, MAX_ESSENTIALS, neighbourSpace, parseWorkspace, removePin, removeSpace, renameSpace, setEssential, setPinUrl, setSpaceColor, toggleSpaceIsolation, type Workspace } from '../core/spaces.ts'
 import { newerRelease, releaseApi } from '../core/update.ts'
 import { defaultState, isGusearchDefault, parseUserChoice, PROGID } from '../core/defaultbrowser.ts'
 import { underPressure } from '../core/tabs.ts'
@@ -588,7 +589,9 @@ function openLib(): void {
 
 // ───── screens ─────
 function setScreen(s: Screen, prefill?: string): void {
+  if (s === 'browse' && tabs.current()?.url === SETTINGS_URL) s = 'settings' // what shows follows the tab in front
   screen = s
+  if (s === 'settings') tabs.openSettings()
   if (s === 'layout') openLib()
   else if (libWin && !libWin.isDestroyed() && libWin.isVisible()) libWin.hide()
   if (s !== 'browse') tabs.closePeek()
@@ -604,10 +607,17 @@ function setScreen(s: Screen, prefill?: string): void {
   pushTabs()
 }
 
+// Switching, closing or opening tabs also switches between the settings and the pages.
+function followTab(): void {
+  const on = tabs.current()?.url === SETTINGS_URL
+  if (on ? screen === 'browse' : screen === 'settings') setScreen(on ? 'settings' : 'browse')
+  else pushTabs()
+}
+
 // ───── actions & shortcuts ─────
 function toggleBookmark(): void {
   const t = tabs.current()
-  if (!t || t.url === 'about:blank') return
+  if (!t || t.url === 'about:blank' || t.url === SETTINGS_URL) return
   data.bookmarks.toggle(t.url, t.title, Date.now())
   data.saveBookmarks()
   pushTabs()
@@ -620,7 +630,7 @@ function run(a: ActionName): void {
     case 'new_window': createSecondWindow(); break
     case 'new_tab': tabs.deselect(); setScreen('command', ''); break // "Neuer Tab" lights up; the tab itself is made when an address is entered
     case 'close_tab': if (tabs.active !== null) tabs.close(tabs.active); break
-    case 'focus_bar': setScreen('command', cur && cur.url !== 'about:blank' ? cur.url : ''); break
+    case 'focus_bar': setScreen('command', cur && cur.url !== 'about:blank' && cur.url !== SETTINGS_URL ? cur.url : ''); break
     case 'next_tab': tabs.cycle(1); break
     case 'prev_tab': tabs.cycle(-1); break
     case 'reload': tabs.reload(); break
@@ -631,7 +641,7 @@ function run(a: ActionName): void {
     case 'zoom_out': tabs.zoom(-1); break
     case 'zoom_reset': tabs.zoom(0); break
     case 'bookmark': toggleBookmark(); break
-    case 'settings': setScreen(screen === 'settings' ? 'browse' : 'settings'); break
+    case 'settings': if (screen === 'settings') tabs.closeSettings(); else setScreen('settings'); break
     case 'toggle_sidebar': send('sidebar'); break
     case 'focus_mode': send('focus'); break
     case 'link_hints': { const wc = tabs.currentWc(); if (wc && /^https?:/i.test(wc.getURL())) { wc.focus(); void wc.executeJavaScript(linkHintsScript(hintLabels(120)), true).catch(() => null) } break }
@@ -678,12 +688,13 @@ const focusBlock = (url: string): string | null => focusUntil > Date.now() && is
 function openPin(id: unknown): void {
   const pin = ws.pins.find((p) => p.id === id)
   if (!pin) return
+  const spaceId = pin.essential ? tabs.currentSpace(ws.spaces[0]!.id) : pin.spaceId
   const existing = tabs.tabForPin(pin.id)
-  if (existing !== undefined) tabs.activate(existing)
+  if (existing !== undefined) { tabs.follow(existing, spaceId); tabs.activate(existing) }
   else {
-    const first = tabs.create(pin.url, true, pin.title, { spaceId: pin.spaceId, pinId: pin.id })
+    const first = tabs.create(pin.url, true, pin.title, { spaceId, pinId: pin.id })
     if (pin.url2) { // a pin of two pages: the second opens beside the first
-      const second = tabs.create(pin.url2, false, '', { spaceId: pin.spaceId, afterTabId: first })
+      const second = tabs.create(pin.url2, false, '', { spaceId, afterTabId: first })
       tabs.activate(first)
       tabs.splitWith(second)
     }
@@ -693,13 +704,27 @@ function openPin(id: unknown): void {
 
 function togglePin(tabId: number): void {
   const t = tabs.list().find((x) => x.id === tabId)
-  if (!t || t.priv) return
+  if (!t || t.priv || t.url === SETTINGS_URL) return
   if (t.pinId) { ws = removePin(ws, t.pinId); tabs.setPin(tabId, undefined) }
   else {
     const r = addPin(ws, t.spaceId, t.url, t.title)
     if (!r) return
     ws = r.w
     tabs.setPin(tabId, r.pin.id)
+  }
+  saveWorkspace()
+}
+
+function toggleEssential(pinId: string, on: boolean): void {
+  const tid = tabs.tabForPin(pinId)
+  const spaceId = tabs.currentSpace(ws.spaces[0]!.id)
+  const next = setEssential(ws, pinId, on, spaceId)
+  if (!next) { toast({ id: 'ess' + Date.now(), text: `Essentials sind voll (höchstens ${MAX_ESSENTIALS})`, done: true, ok: false }); return }
+  const home = ws.pins.find((p) => p.id === pinId)!.spaceId
+  ws = next
+  if (tid !== undefined) {
+    if (!on) tabs.follow(tid, spaceId) // the pin lands in this space, its tab too
+    if (ws.spaces.find((s) => s.id === (on ? home : spaceId))?.isolated) tabs.recreateView(tid)
   }
   saveWorkspace()
 }
@@ -1608,7 +1633,10 @@ function registerIpc(): void {
   on('nav:forward', () => tabs.forward())
   on('nav:reload', () => tabs.reload())
   on('nav:stop', () => tabs.stop())
-  on('screen:set', (s, prefill) => { if (s === 'browse' || s === 'command' || s === 'settings' || s === 'layout') setScreen(s, typeof prefill === 'string' ? str(prefill) : undefined) })
+  on('screen:set', (s, prefill) => { if (s === 'browse' || s === 'command' || s === 'settings' || s === 'layout') {
+    if (s === 'browse' && screen === 'settings') tabs.closeSettings() // the shell asks to leave the settings
+    else setScreen(s, typeof prefill === 'string' ? str(prefill) : undefined)
+  } })
   on('page:rect', (r) => {
     const o = r as Record<string, unknown>
     tabs.setRect({ x: Math.round(num(o.x)), y: Math.round(num(o.y)), width: Math.max(0, Math.round(num(o.width))), height: Math.max(0, Math.round(num(o.height))) })
@@ -1620,7 +1648,7 @@ function registerIpc(): void {
     const kb = w && !w.isDestroyed() ? app.getAppMetrics().find((m) => m.pid === w.getOSProcessId())?.memory.workingSetSize : undefined
     return { thumb: thumbs.get(t.id) ?? null, mb: kb ? Math.round(kb / 1024) : null, sleeping: t.sleeping }
   })
-  on('suggest', (q) => warmUp(str(q, 512), suggest(str(q, 512), { tabs: tabs.list(), history: data.history, bookmarks: data.bookmarks, engine: config.search.engine, httpsUpgrade: config.privacy.https_upgrade, keywords: config.keywords, tabText: tabs.contentMap(), readLater, snoozed, collected: collectedRows(), downloads, memory: String(q).trim().startsWith('%') ? memoryMap() : undefined, now: Date.now() })))
+  on('suggest', (q) => warmUp(str(q, 512), suggest(str(q, 512), { tabs: tabs.list().filter((t) => t.url !== SETTINGS_URL), history: data.history, bookmarks: data.bookmarks, engine: config.search.engine, httpsUpgrade: config.privacy.https_upgrade, keywords: config.keywords, tabText: tabs.contentMap(), readLater, snoozed, collected: collectedRows(), downloads, memory: String(q).trim().startsWith('%') ? memoryMap() : undefined, now: Date.now() })))
   on('find:start', (text) => { find = { open: true, active: 0, total: 0 }; tabs.find(str(text, 512)) })
   on('find:next', (fwd) => { const t = tabs.currentWc(); if (t && find.total) t.findInPage('', { forward: fwd !== false, findNext: true }) })
   on('find:stop', () => { find = { open: false, active: 0, total: 0 }; tabs.stopFind(); tabs.focusPage(); send('find', find) })
@@ -1649,6 +1677,7 @@ function registerIpc(): void {
       ui.webContents.sendInputEvent({ type: 'keyUp', keyCode, modifiers })
     })
     on('test:blank-tab', () => { tabs.create('about:blank', true) }) // the app starts without a tab; tests want one
+    on('test:essential', (id, v) => toggleEssential(str(id, 20), v === true)) // the pin menu is native, tests cannot click it
     on('test:external', () => lastExternal)
     on('test:lib', () => !!libWin && !libWin.isDestroyed() && libWin.isVisible())
   }
@@ -1667,7 +1696,8 @@ function registerIpc(): void {
         ...(pin && web && t.url !== pin.url ? [{ label: 'Zurück zur Pin-Seite', click: () => { tabs.navigate(pin.url, t.id); tabs.activate(t.id) } }, { label: 'Pin auf diese Seite setzen', click: () => { ws = setPinUrl(ws, pin.id, t.url, t.title); saveWorkspace() } }] : []),
       ],
       [
-        ...(t.priv ? [] : [{ label: t.pinId ? 'Pin lösen' : 'Anpinnen', click: () => togglePin(t.id) }]),
+        ...(t.priv || t.url === SETTINGS_URL ? [] : [{ label: t.pinId ? 'Pin lösen' : 'Anpinnen', click: () => togglePin(t.id) }]),
+        ...(t.priv || t.pinId || !/^https?:/i.test(t.url) ? [] : [{ label: 'Zu Essentials hinzufügen', click: () => { togglePin(t.id); const pinId = tabs.list().find((x) => x.id === t.id)?.pinId; if (pinId) toggleEssential(pinId, true) } }]),
         { label: 'Tab umbenennen', click: () => send('rename', { id: t.id, title: t.customTitle || t.title || '' }) },
         { label: 'In geteilter Ansicht öffnen', enabled: tabs.active !== null && tabs.active !== t.id && tabs.list().some((x) => x.id === tabs.active && x.spaceId === t.spaceId && x.priv === t.priv), click: () => tabs.splitWith(t.id) },
         ...(t.priv || t.pinId ? [] : [{ label: 'Tab-Gruppe', submenu: groupSubmenu(t) }]),
@@ -1743,6 +1773,7 @@ function registerIpc(): void {
       ...(t && t.url !== pin.url ? [{ label: 'Zurück zur Pin-Seite', click: () => { tabs.navigate(pin.url, t.id); tabs.activate(t.id) } }, { label: 'Pin auf die aktuelle Seite setzen', click: () => { ws = setPinUrl(ws, pin.id, t.url, t.title); saveWorkspace() } }] : []),
       ...(t && !t.sleeping && tabs.active !== t.id ? [{ label: 'Schlafen legen', click: () => tabs.sleep(t.id) }] : []),
       { label: 'Adresse kopieren', click: () => clipboard.writeText(pin.url) },
+      { label: pin.essential ? 'Aus Essentials entfernen' : 'Zu Essentials hinzufügen', click: () => toggleEssential(pin.id, !pin.essential) },
       { type: 'separator' },
       { label: 'Pin entfernen', click: () => { const x = tabs.tabForPin(pin.id); if (x !== undefined) tabs.setPin(x, undefined); ws = removePin(ws, pin.id); saveWorkspace() } },
     ]
@@ -2109,8 +2140,9 @@ function createWindow(): void {
 
   tabs = new TabManager({
     win, ui,
-    sessionFor: (priv, spaceId) => {
+    sessionFor: (priv, spaceId, pinId) => {
       if (priv) return privSes
+      if (pinId && ws.pins.some((p) => p.id === pinId && p.essential)) return ses // essentials keep one login everywhere
       const sp = ws.spaces.find((s) => s.id === spaceId)
       if (sp?.isolated) return configureSession(session.fromPartition(`persist:space-${sp.id}`), false)
       return ses
@@ -2155,7 +2187,7 @@ function createWindow(): void {
     keepAwakeFor: (url) => { const host = hostOf(url); return !!host && awakeHosts.some((h) => hostMatches(host, h)) },
     maxAwake: () => config.tabs.max_awake,
     memoryPressure: () => { const m = process.getSystemMemoryInfo(); return underPressure(m.free, m.total) },
-    onChange: pushTabs,
+    onChange: followTab,
     onFind: (f) => { find = { ...find, ...f }; send('find', find) },
     onVisit: (url, title) => { if (noHistoryHosts.some((h) => hostMatches(hostOf(url), h))) return; const v = data.history.add(url, title, Date.now()); if (v) data.appendVisit(v) },
     onTitle: (url, title) => { if (noHistoryHosts.some((h) => hostMatches(hostOf(url), h))) return; data.history.setTitle(url, title); const v = data.history.get(url); if (v) data.appendVisit(v) },
@@ -2179,6 +2211,7 @@ function createWindow(): void {
     pushProfiles()
     applyShellCss()
     send('sync', sync.status())
+    if (screen !== 'browse') send('screen', { screen }) // a restored settings tab was chosen before the shell could listen
     // Opened with nothing to show: the address bar is only marked (like after Tab); the first keystroke opens the big search.
     const cur = tabs.current()
     if (screen === 'browse' && (!cur || cur.url === 'about:blank')) { ui.webContents.focus(); send('arm-bar') }
@@ -2300,7 +2333,7 @@ function createSecondWindow(): void {
   // Session wiederherstellen (gleiche Tabs wie im ersten Fenster)
   try {
     const st = JSON.parse(data.read('session.json') ?? '{}')
-    const saved = config.tabs.restore_session ? st.tabs ?? [] : []
+    const saved = config.tabs.restore_session ? (st.tabs ?? []).filter((t: { url: string }) => t.url !== SETTINGS_URL) : [] // the settings live in the first window only
     if (saved.length) {
       const ids = saved.map((t: { url: string; title: string; spaceId?: string; pinId?: string; lastActive?: number; customTitle?: string; groupId?: string }) => {
         const space = ws.spaces.some((s) => s.id === t.spaceId) ? t.spaceId! : ws.spaces[0]!.id

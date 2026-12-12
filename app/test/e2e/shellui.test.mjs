@@ -36,6 +36,21 @@ test('settings show one page at a time', async () => {
   assert.equal(await h.ui.locator('[data-page-go="api"]').getAttribute('aria-current'), 'page')
 })
 
+test('settings are a tab: switching away keeps it, coming back shows it, the gear closes it', async () => {
+  const own = async () => (await h.tabs()).find((t) => t.title === 'Einstellungen')
+  assert.equal((await own())?.selected, true)
+  await h.ui.locator('.tab', { hasText: 'Seite A' }).click()
+  await until(async () => (await h.screen()) === 'browse', 'page')
+  assert.ok(await own(), 'settings tab stays in the list')
+  await h.ui.locator('.tab', { hasText: 'Einstellungen' }).click()
+  await until(async () => (await h.screen()) === 'settings', 'settings again')
+  await h.ui.click('#btn-settings')
+  await until(async () => (await h.screen()) === 'browse', 'closed')
+  assert.equal(await own(), undefined)
+  await h.ui.click('#btn-settings')
+  await until(async () => (await h.screen()) === 'settings', 'reopened')
+})
+
 test('about page: version, update state and the real default-browser status', async () => {
   await h.ui.click('[data-page-go="ueber"]')
   assert.deepEqual(await h.ui.evaluate(() => [...document.querySelectorAll('#s-main > section')].filter((s) => s.offsetParent).map((s) => s.id)), ['s-ueber'])
@@ -79,27 +94,29 @@ test('search engine is a pick list; "Eigene" reveals the address field', async (
 })
 
 test('start page: background, clock and custom links', async () => {
-  await h.press('Ctrl+T') // no tab selected: the start page is what is behind the settings
+  await h.press('Ctrl+T') // leaves the settings tab: no tab is selected, the start page shows
   await until(async () => (await h.screen()) === 'command', 'address bar')
   await h.ui.keyboard.press('Escape')
+  await until(async () => (await h.screen()) === 'browse', 'start page')
+  await h.ui.click('#btn-settings')
   await until(async () => (await h.screen()) === 'settings', 'back in settings')
   await h.ui.click('[data-page-go="start"]')
   await h.ui.locator('#start-bg button', { hasText: 'Ozean' }).click()
-  await until(() => h.ui.evaluate(() => document.getElementById('start').dataset.bg === 'ocean'), 'ocean background')
   await set('start', 'clock', true)
-  await until(() => h.ui.evaluate(() => /^\d\d:\d\d$/.test(document.getElementById('start-clock').textContent)), 'clock shows HH:MM')
-  await h.ui.locator('[data-set="start.links"] [data-v="custom"]').click()
+  await h.ui.locator('[data-set="start.links"] [data-v="custom"]:visible').click()
   await h.ui.fill('#start-link-name', 'Beispiel')
   await h.ui.fill('#start-link-url', 'example.org')
   await h.ui.click('#start-link-add')
-  await until(() => h.ui.evaluate(() => [...document.querySelectorAll('#start-chips .chip')].some((c) => c.lastElementChild.textContent === 'Beispiel')), 'custom link chip')
   await h.ui.fill('#start-link-url', 'javascript:alert(1)')
   await h.ui.click('#start-link-add')
   assert.match(await h.ui.locator('#start-link-msg').textContent(), /keine gültige/)
+  await h.ui.click('#btn-settings')
+  await until(async () => (await h.screen()) === 'browse', 'browse') // the start page is drawn when it is in front
+  await until(() => h.ui.evaluate(() => document.getElementById('start').dataset.bg === 'ocean'), 'ocean background')
+  await until(() => h.ui.evaluate(() => /^\d\d:\d\d$/.test(document.getElementById('start-clock').textContent)), 'clock shows HH:MM')
+  await until(() => h.ui.evaluate(() => [...document.querySelectorAll('#start-chips .chip')].some((c) => c.lastElementChild.textContent === 'Beispiel')), 'custom link chip')
   await set('start', 'clock', false)
   await set('start', 'background', 'none')
-  await h.ui.click('#btn-settings')
-  await until(async () => (await h.screen()) === 'browse', 'browse')
   await h.go(`${h.origin}/a`)
 })
 
