@@ -41,7 +41,7 @@ test('tab radius takes any pixel value, the slider writes a number', async () =>
 test('window glass styles switch their rendered material', async () => {
   for (const style of ['aero', 'mica', 'acrylic']) {
     assert.equal((await set('appearance', 'style', style)).ok, true)
-    await until(() => root((v) => document.documentElement.dataset.style === v, style), style)
+    await until(() => root(([v]) => document.documentElement.dataset.style === v, style), style)
   }
   assert.equal((await set('appearance', 'style', 'glass')).ok, true)
   await until(() => root(() => document.documentElement.dataset.style === 'acrylic'), 'legacy glass alias')

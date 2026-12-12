@@ -175,7 +175,7 @@ test('Escape and an outside click cancel quick move', async () => {
 
 test('glass style sets the attribute; the menu button exists', async () => {
   await set('appearance', 'style', 'glass')
-  await until(() => h.ui.evaluate(() => document.documentElement.dataset.style === 'glass'), 'glass')
+  await until(() => h.ui.evaluate(() => document.documentElement.dataset.style === 'acrylic'), 'glass alias')
   await set('appearance', 'style', 'solid')
   await until(() => h.ui.evaluate(() => document.documentElement.dataset.style === 'solid'), 'solid')
   assert.equal(await h.ui.locator('#btn-menu').isVisible(), true)
