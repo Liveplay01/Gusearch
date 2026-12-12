@@ -3,6 +3,7 @@
 import { addPin, addSpace, type Workspace } from './spaces.ts'
 export type ArcSpace = { name: string; pinned: ArcPage[]; open: ArcPage[] }
 export type ArcPage = { url: string; title: string }
+export type ArcImportSummary = { spaces: number; pins: number; openTabs: number }
 
 type Item = { id?: string; parentID?: string | null; title?: string | null; data?: { tab?: { savedURL?: string; savedTitle?: string } } }
 type Raw = { id?: string; title?: string; containerIDs?: unknown[] }
@@ -58,7 +59,15 @@ export function parseArcSidebar(text: string): ArcSpace[] {
   return out
 }
 
-/** Pins go into a space of the same name (created when missing); open tabs come back as a list for main to keep. Existing pins stay. */
+export function summarizeArcImport(arc: ArcSpace[]): ArcImportSummary {
+  return arc.reduce((sum, space) => ({
+    spaces: sum.spaces + 1,
+    pins: sum.pins + space.pinned.length,
+    openTabs: sum.openTabs + space.open.length,
+  }), { spaces: 0, pins: 0, openTabs: 0 })
+}
+
+/** Pins go into a space of the same name (created when missing); open tabs are returned for bookmark import, not reopened. Existing pins stay. */
 export function applyArc(w: Workspace, arc: ArcSpace[]): { w: Workspace; spaces: number; pins: number; open: ArcPage[] } {
   let cur = w
   let spaces = 0

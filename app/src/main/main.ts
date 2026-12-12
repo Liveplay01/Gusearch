@@ -30,7 +30,7 @@ import { classifyScheme, schemeName } from '../core/protocols.ts'
 import { archiveUrl, incrementUrl, parentUrl, rootUrl, wrapUrl } from '../core/urltools.ts'
 import { closedItems, laterItems } from '../core/shelf.ts'
 import { planTidy, tidyText, tidyTotal } from '../core/tidy.ts'
-import { collected, collectedMarkdown, type CollectedRow } from '../core/collected.ts'
+import { collected, collectedMarkdown, searchCollected, type CollectedRow } from '../core/collected.ts'
 import { cleanUrl } from '../core/cleanlink.ts'
 import { addSnooze, dueAt, dueLabel, parseSnoozed, SNOOZE_LABELS, takeDue, type Snoozed, type SnoozeWhen } from '../core/snooze.ts'
 import { addTime, dayKey, formatSpan, parseUsage, todayLine, topHosts, totalOf, type Usage } from '../core/usage.ts'
@@ -60,12 +60,12 @@ import { PARTS, allowedIn, partById } from '../core/layout.ts'
 import { addHidden, cssFor, resetHidden, validSelector, type HiddenRules } from '../core/hide.ts'
 import { ASKABLE, decide, forget, forgetOrigin, originOf, remember, type Remembered } from '../core/permissions.ts'
 import { parseBookmarks, mergeBookmarks } from '../core/importer.ts'
-import { parseArcSidebar, applyArc } from '../core/arcimport.ts'
+import { parseArcSidebar, applyArc, summarizeArcImport } from '../core/arcimport.ts'
 import { findArcSidebar } from './arcfile.ts'
 import { bump, parseStats, roll, type Stats } from '../core/stats.ts'
 import * as browserImport from './browserimport.ts'
 import { hostMatches, rulesFor } from '../core/sites.ts'
-import { addSplitPin, addPin, addSpace, emptyWorkspace, MAX_ESSENTIALS, neighbourSpace, parseWorkspace, removePin, removeSpace, renameSpace, setEssential, setPinUrl, setSpaceColor, toggleSpaceIsolation, type Workspace } from '../core/spaces.ts'
+import { addSplitPin, addPin, addSpace, emptyWorkspace, MAX_ESSENTIALS, neighbourSpace, parseWorkspace, removePin, removeSpace, renameSpace, setEssential, setPinUrl, setSpaceColor, setSpaceSleepAfter, toggleSpaceIsolation, type Workspace } from '../core/spaces.ts'
 import { newerRelease, releaseApi } from '../core/update.ts'
 import { defaultState, isGusearchDefault, parseUserChoice, PROGID } from '../core/defaultbrowser.ts'
 import { underPressure } from '../core/tabs.ts'
@@ -454,6 +454,7 @@ function buildSiteInfo(): SiteInfoState | null {
     local: host === 'localhost' || host === '127.0.0.1' || url.startsWith('file:'),
     blocked: wc ? blocker.blocked(wc.id) : 0,
     blockedHosts: wc ? blocker.top(wc.id) : [],
+    hiddenElements: host ? hidden[host]?.length ?? 0 : 0,
     zoom: Math.round((wc?.getZoomFactor() ?? 1) * 100),
     dusk: r.dark || (!!host && duskOn(dusk, host)),
     blockerOff: !config.privacy.blocker,
@@ -1042,6 +1043,18 @@ async function runCommand(id: string): Promise<void> {
         if (text.length > 50_000_000) throw new Error('Datei zu groß')
         const arc = parseArcSidebar(text)
         if (!arc.length) throw new Error('Keine Spaces oder Tabs in der Datei gefunden')
+        const preview = summarizeArcImport(arc)
+        const choice = await dialog.showMessageBox(win as never, {
+          type: 'info',
+          title: 'Arc-Import prüfen',
+          message: `${preview.spaces} Spaces, ${preview.pins} Pins und ${preview.openTabs} offene Tabs gefunden.`,
+          detail: 'Spaces und Pins werden übernommen. Offene Tabs werden als Lesezeichen gespeichert, aber nicht geöffnet. Vorhandene Lesezeichen bleiben erhalten.',
+          buttons: ['Übernehmen', 'Abbrechen'],
+          defaultId: 0,
+          cancelId: 1,
+          noLink: true,
+        })
+        if (choice.response !== 0) return
         const r = applyArc(ws, arc)
         ws = r.w
         saveWorkspace()
@@ -1351,9 +1364,11 @@ function mainMenu(): Menu {
     item('Privater Tab', 'private_tab'),
     item('Geschlossenen Tab wiederherstellen', 'reopen_tab'),
     { type: 'separator' },
-    { label: 'Lesezeichen', submenu: [
+    { label: 'Ablage', submenu: [
       item(cur && data.bookmarks.has(cur.url) ? 'Lesezeichen entfernen' : 'Diese Seite als Lesezeichen', 'bookmark', web),
       { label: 'Alle Lesezeichen anzeigen', click: () => { setScreen('settings'); send('library', 'bookmark') } },
+      { label: 'Gesammelt', click: () => { setScreen('settings'); send('library', 'collected') } },
+      { label: 'Sitzungen', click: () => { setScreen('settings'); send('library', 'snapshot') } },
       { type: 'separator' },
       cmd('Lesezeichen importieren …', 'import_bookmarks', true),
       cmd('Lesezeichen exportieren …', 'export_bookmarks', true),
@@ -1367,7 +1382,7 @@ function mainMenu(): Menu {
     { label: 'Zoom', submenu: [item('Vergrößern', 'zoom_in', web), item('Verkleinern', 'zoom_out', web), item('Zurücksetzen', 'zoom_reset', web), { type: 'separator' }, item('Vollbild', 'fullscreen')] },
     item('Auf der Seite suchen …', 'find', web),
     item('Drucken …', 'print', web),
-    { label: 'Weitere Werkzeuge', submenu: [
+    { label: 'Mehr', submenu: [
       item('Seite speichern unter …', 'save_page', web),
       cmd('Bildschirmfoto', 'screenshot'),
       cmd('Als PDF speichern', 'save_pdf'),
@@ -1616,6 +1631,12 @@ function registerIpc(): void {
   on('space:rename', (id, name) => { ws = renameSpace(ws, str(id, 20), str(name, 100)); saveWorkspace() })
   on('space:remove', (id) => { const r = removeSpace(ws, str(id, 20)); if (r) { ws = r.w; tabs.moveSpace(id as string, r.moveTo); saveWorkspace() } })
   on('space:color', (id, color) => { ws = setSpaceColor(ws, str(id, 20), str(color, 9)); saveWorkspace() })
+  on('space:sleep-after', (id, minutes) => {
+    const value = minutes === null ? null : num(minutes)
+    ws = setSpaceSleepAfter(ws, str(id, 20), value)
+    saveWorkspace()
+    tabs.sleepIdle()
+  })
   on('space:isolate', (id) => { const sid = str(id, 20); ws = toggleSpaceIsolation(ws, sid); saveWorkspace(); tabs.recreateSpaceViews(sid) })
   on('tab:rename', (id, name) => tabs.renameTab(num(id), str(name, 100)))
   on('tab:split-with', (id) => { if (!tabs.splitWith(num(id))) toast({ id: 'spl' + Date.now(), text: 'Teilen nur mit einem anderen Tab im selben Space möglich', done: true, ok: false }) })
@@ -1807,6 +1828,10 @@ function registerIpc(): void {
         ? downloads.map((d) => ({ url: d.path, title: d.name, ts: d.ts }))
         : data.history.recent(500).map((v) => ({ url: v.u, title: v.t, ts: v.ts }))
     return rows.filter((r) => `${r.title} ${r.url}`.toLowerCase().includes(q)).slice(0, 100)
+  })
+  on('collected:list', (query) => {
+    const q = str(query, 200).trim().split(/\s+/).filter(Boolean)
+    return q.length ? searchCollected(collectedRows(), q, 100) : collectedRows().slice(0, 100)
   })
   on('lib:remove', (kind, url) => {
     const u = str(url, 4096)
@@ -2200,7 +2225,7 @@ function createWindow(): void {
     runGesture: (id) => { if (id in ACTIONS) run(id as ActionName); else void runCommand(id) },
     runAction: (a) => { if (a in ACTIONS) run(a as ActionName) },
     runCommand: (id) => void runCommand(id),
-    sleepAfterMinutes: () => config.tabs.sleep_after_minutes,
+    sleepAfterMinutes: (spaceId) => ws.spaces.find((s) => s.id === spaceId)?.sleepAfterMinutes ?? config.tabs.sleep_after_minutes,
     keepAwakeFor: (url) => { const host = hostOf(url); return !!host && awakeHosts.some((h) => hostMatches(host, h)) },
     maxAwake: () => config.tabs.max_awake,
     memoryPressure: () => { const m = process.getSystemMemoryInfo(); return underPressure(m.free, m.total) },

@@ -71,6 +71,9 @@ test('qr code modal, site info inspector, and notes drawer work', async () => {
   await h.ui.click('#btn-site-info')
   await until(() => h.ui.evaluate(() => !document.getElementById('site-info-overlay').hidden), 'site info open')
   assert.ok(await h.ui.evaluate(() => /127\.0\.0\.1/.test(document.getElementById('si-host')?.textContent ?? '')))
+  assert.match(await h.ui.locator('#site-info').innerText(), /einzelne Filterregel/)
+  assert.ok(await h.ui.locator('#si-hide').isVisible())
+  assert.equal(await h.ui.locator('#si-blocker').getAttribute('aria-label'), 'Tracker und Werbung überall blockieren')
   await h.ui.selectOption('#si-zoom', '125')
   await until(() => {
     try { return /127\.0\.0\.1/.test(readFileSync(join(h.profile, 'sitezoom.json'), 'utf8')) } catch { return false }
@@ -111,5 +114,10 @@ test('split view shows draggable handle and session snapshot saves tabs', async 
 
   const snaps = await h.ui.evaluate(() => window.gus.invoke('snap:save', 'Test-Sitzung'))
   assert.ok(Array.isArray(snaps) && snaps[0]?.name === 'Test-Sitzung' && snaps[0]?.tabs.length >= 2)
+  await h.ui.evaluate(() => window.gus.invoke('screen:set', 'settings'))
+  await h.ui.click('[data-page-go="daten"]')
+  await h.ui.click('#lib-kind [data-v="snapshot"]')
+  await until(() => h.ui.evaluate(() => !document.getElementById('snap-hint').hidden && document.querySelector('#lib-list .lib-open b')?.textContent === 'Test-Sitzung'), 'session preview is available in the archive')
+  assert.match(await h.ui.locator('#lib-list').innerText(), /Tabs/)
   assert.deepEqual(h.errors, [])
 })

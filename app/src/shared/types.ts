@@ -5,6 +5,7 @@ import type { StartLink } from '../core/start.ts'
 import type { TabGroup } from '../core/groups.ts'
 import type { VpnState } from '../core/vpn.ts'
 import type { Profile } from '../core/profiles.ts'
+import type { CollectedRow } from '../core/collected.ts'
 
 export type TabInfo = {
   id: number
@@ -84,6 +85,7 @@ export type PermissionPrompt = { id: number; origin: string; text: string }
 export type FindState = { open: boolean; active: number; total: number }
 
 export type Toast = { id: string; text: string; progress?: number; pausable?: boolean; paused?: boolean; open?: string; done?: boolean; ok?: boolean; undo?: boolean; saved?: boolean }
+export type { CollectedRow }
 
 export type Screen = 'browse' | 'command' | 'settings' | 'layout'
 export type ScreenEvent = { screen: Screen; prefill?: string }
@@ -95,6 +97,7 @@ export type SiteInfoState = {
   local: boolean
   blocked: number
   blockedHosts: { host: string; count: number }[]
+  hiddenElements: number
   zoom: number
   dusk: boolean
   blockerOff: boolean
@@ -115,7 +118,7 @@ export type NotesPayload = {
 // Everything the UI may ask main to do. Anything else is rejected in the preload and in main.
 export const INVOKE_CHANNELS = [
   'tab:new', 'tab:new-private', 'tab:hint', 'tab:activate', 'tab:close', 'tab:reopen', 'tab:mute', 'tab:rename', 'tab:split-with', 'win:min', 'win:max', 'win:close', 'win:new',
-  'space:set', 'space:add', 'space:rename', 'space:remove', 'space:isolate', 'space:color', 'pin:toggle', 'pin:open', 'pin:remove',
+  'space:set', 'space:add', 'space:rename', 'space:remove', 'space:isolate', 'space:color', 'space:sleep-after', 'pin:toggle', 'pin:open', 'pin:remove',
   'nav:go', 'nav:back', 'nav:forward', 'nav:reload', 'nav:stop',
   'screen:set', 'page:rect', 'suggest', 'split:ratio', 'peek:keep', 'peek:close', 'clipboard:copy', 'ui:top',
   'find:start', 'find:next', 'find:stop',
@@ -127,7 +130,7 @@ export const INVOKE_CHANNELS = [
   'menu:tab', 'menu:pin', 'menu:address', 'keys:capture', 'custom:open', 'profile:open',
   'ext:list', 'ext:install', 'ext:remove',
   'menu:main', 'menu:shell', 'start:get', 'start:shelf', 'tab:card', 'stats:get', 'import:detect', 'import:run', 'welcome:state', 'welcome:done', 'start:links-set', 'start:pick-image', 'start:clear-image', 'api:info', 'api:rotate', 'peek:open',
-  'qr:get', 'notes:get', 'notes:save', 'notes:highlight-rm', 'notes:scroll',
+  'qr:get', 'notes:get', 'notes:save', 'notes:highlight-rm', 'notes:scroll', 'collected:list',
   'site:info', 'site:toggle-blocker', 'site:toggle-dusk', 'site:toggle-js', 'site:set-zoom', 'site:toggle-awake', 'site:toggle-history', 'site:clear-permissions', 'site:clear',
   'profile:state', 'profile:menu', 'profile:create', 'profile:rename', 'profile:color', 'profile:switch', 'profile:remove',
   'update:state', 'update:check', 'update:install', 'default:status', 'default:open',

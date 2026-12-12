@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { emptyWorkspace, addSpace, renameSpace, removeSpace, addPin, removePin, neighbourSpace, parseWorkspace } from '../../src/core/spaces.ts'
+import { emptyWorkspace, addSpace, renameSpace, removeSpace, addPin, removePin, neighbourSpace, parseWorkspace, setSpaceSleepAfter } from '../../src/core/spaces.ts'
 
 test('add and rename spaces, names are trimmed and limited, empty names are refused', () => {
   const w0 = emptyWorkspace()
@@ -45,6 +45,18 @@ test('parseWorkspace survives garbage and drops pins of unknown spaces', () => {
   const w = parseWorkspace({ spaces: [{ id: 'a', name: 'A' }, { id: 5 }], pins: [{ id: 'p1', spaceId: 'a', url: 'https://x/', title: 't' }, { id: 'p2', spaceId: 'zz', url: 'https://y/' }, { id: 'p3', spaceId: 'a', url: 'javascript:1' }] })
   assert.equal(w.spaces.length, 1)
   assert.deepEqual(w.pins.map((p) => p.id), ['p1'])
+})
+
+test('space sleep rules inherit, persist valid overrides, and reject invalid values', () => {
+  const w = addSpace(emptyWorkspace(), 'Arbeit')!.w
+  const timed = setSpaceSleepAfter(w, 's2', 15)
+  assert.equal(timed.spaces[1]!.sleepAfterMinutes, 15)
+  assert.equal(parseWorkspace(JSON.parse(JSON.stringify(timed))).spaces[1]!.sleepAfterMinutes, 15)
+  assert.equal(setSpaceSleepAfter(timed, 's2', null).spaces[1]!.sleepAfterMinutes, undefined)
+  assert.equal(setSpaceSleepAfter(w, 's2', 1441), w)
+  assert.equal(setSpaceSleepAfter(w, 's2', 2.5), w)
+  assert.equal(setSpaceSleepAfter(w, 'missing', 5), w)
+  assert.equal(parseWorkspace({ spaces: [{ id: 's1', name: 'Arbeit', sleepAfterMinutes: -1 }] }).spaces[0]!.sleepAfterMinutes, undefined)
 })
 
 import { addSplitPin, setPinUrl } from '../../src/core/spaces.ts'

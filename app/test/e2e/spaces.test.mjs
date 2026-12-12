@@ -63,6 +63,16 @@ test('private tabs are marked, leave no history, and are not saved in the sessio
   assert.doesNotMatch(hist, /secret/)
 })
 
+test('a Space sleep rule is editable and persists', async () => {
+  await until(async () => (await spaceButtons()).length === 2, 'second space')
+  await h.ui.evaluate(() => window.gus.invoke('screen:set', 'settings'))
+  await h.ui.click('[data-page-go="tabs"]')
+  await h.ui.locator('#space-list select[aria-label="Schlafregel für Code"]').selectOption('15')
+  await until(() => readFileSync(join(h.profile, 'workspace.json'), 'utf8').includes('"sleepAfterMinutes": 15'), 'sleep rule saved')
+  await h.ui.locator('#space-list select[aria-label="Schlafregel für Code"]').selectOption('')
+  await until(() => !readFileSync(join(h.profile, 'workspace.json'), 'utf8').includes('"sleepAfterMinutes": 15'), 'global default restored')
+})
+
 test('removing a space moves its tabs to the first space', async () => {
   const id = await h.ui.evaluate(() => window.gus.invoke('space:remove', 's2').then(() => 'ok'))
   assert.equal(id, 'ok')

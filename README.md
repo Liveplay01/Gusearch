@@ -1,10 +1,22 @@
-# Gusearch (Arbeitstitel)
+# Gusearch
 
-Ein eigener, minimaler Browser: leicht wie [Search](https://searchbrowser.app/), aber nicht nur für macOS, vollständig anpassbar, privat, Open Source. Geräte-Sync läuft über einen eigenen Server des Besitzers.
+Ein schlanker, anpassbarer Desktop-Browser auf Electron-Basis. Die Browser-Shell und ihre Einstellungen liegen in `app/`; Gusearch verwendet `WebContentsView` für Webseiten und unterstützt Chrome-Erweiterungen teilweise.
 
-Stand: 2026-12-10. Status: **Recherche und Plan, noch kein Produktcode.**
+Stand: Dezember 2026. **Produktcode ist vorhanden und wird aktiv weiterentwickelt.** Der aktuelle Quellstand ist maßgeblich; die folgenden Recherche-Notizen beschreiben die ursprüngliche Architekturentscheidung.
 
-## Kurzfassung der Recherche
+## Aktueller Produktstand
+
+- Tabs, Tab-Gruppen, Spaces, Pins, Space-spezifische Schlafzeiten und gespeicherte Sitzungen. Sitzungen sind wiederöffnbare Listen von Webseiten; beim Start kann zusätzlich die zuletzt offene Tabsitzung wiederhergestellt werden.
+- Lesezeichen, Verlauf, Downloads, Seitennotizen, Markierungen und Leseliste. „Gesammelt“ bündelt Notizen, Markierungen und Leseliste in einer durchsuchbaren Ablage.
+- Import von Lesezeichen und Arc-Sidebar-Daten. Arc-Spaces und Pins werden übernommen; offene Arc-Tabs werden als Lesezeichen gespeichert, nicht geöffnet.
+- Lokaler Werbe- und Trackerblocker mit Zählern und häufig blockierten Anfrage-Hosts. Die angezeigten Hosts enthalten keine genaue Filterregel; Ausnahmen pro Website sind nicht verfügbar und der Blocker-Schalter gilt browserweit.
+- Website-Regeln für Zoom und CSS sowie das hostbezogene Ausblenden von Seitenelementen. Das Ausblenden lässt sich zurücksetzen. Beliebige JavaScript-Mods und eine Mod-Sandbox gibt es nicht.
+- Anpassbare Oberfläche, Tastenkürzel, Profile, Erweiterungen und optionale Sync-Client-Funktionen. Sync benötigt einen eigenen Server; ein Server oder Docker-Setup ist nicht Teil dieses Repositorys.
+- Gesten, eigene CSS-/TOML-Anpassungen und KI-Zusammenfassungen sind Zusatzfunktionen, keine Voraussetzung für normales Browsen. KI-Zusammenfassungen sind standardmäßig aus und werden nur ausdrücklich gestartet.
+
+Windows ist die primär unterstützte Plattform. Andere Systeme sind nicht gleichwertig validiert. Erweiterungs-APIs sind teilweise; insbesondere sind nicht alle Chrome-Funktionen verfügbar.
+
+## Ursprüngliche Recherche und Architekturentscheidung
 
 1. **Search ist nicht portierbar.** Es ist ~42.000 Zeilen Swift/SwiftUI auf `WKWebView`. Das Search-Roadmap-Dokument sagt selbst zu Windows/Linux: "nothing to carry over". Wir können Search als Vorbild für Verhalten und Design nehmen, nicht als Codebasis.
 2. **Einen Engine-Fork (Firefox/Chromium) zu pflegen ist das Gegenteil von "wenig Aufwand".** Zen, die Referenz, braucht ein Kernteam von ~13 Leuten, 30 GB Build-Platz und folgt Firefox im ~4-Wochen-Takt. Ein Fork widerspricht dem Ziel "leicht" (Firefox-Prozessmodell) und dem Ziel "ich pflege das allein".
@@ -13,10 +25,10 @@ Stand: 2026-12-10. Status: **Recherche und Plan, noch kein Produktcode.**
 5. **Kosten und Risiken von Electron:** mehr Speicher und größerer Installer als Tauri/Search; wir müssen Electron regelmäßig aktualisieren (Sicherheit); Electrons Erweiterungs-Support ist teilweise (`chrome.tabs` eingeschränkt, `storage.sync` fehlt); `electron-chrome-extensions` ist in der aktuellen Version 4.10.0 **MIT-lizenziert** (LICENSE.md im installierten Paket geprüft; ältere Quellen, die GPL-3.0 nannten, sind überholt). Lizenz des Projekts bleibt damit frei wählbar.
 6. **Phase 0 ist durch (Details in [docs/07](docs/07-phase0-ergebnisse.md)):** Electron-Shell, Command-Bar-Overlay, schlafende Tabs, Blocker und Bitwarden (bis zum Login) laufen. Tauri/WebView2 spart 80–430 MB, hat aber keine Erweiterungs-UI. **Speicher: leichter als Chrome im Leerlauf, mit 10 geladenen Tabs gleich schlecht; der Gewinn kommt nur von schlafenden Tabs.** Search-Niveau (42 MB) ist mit Electron nicht erreichbar. Mockups liegen in `spikes/s5-mockups/`.
 
-## Wichtige Abgrenzung (Regel aus deiner CLAUDE.md)
+## Projektgrenzen
 
-- **Sync-Server / Docker auf deinem Server: ich baue und entwerfe das nicht.** Das ist Backend/Infrastruktur und liegt außerhalb meiner Frontend-Rolle. Im Plan steht nur die Client-Seite (was synchronisiert wird, wie die UI sich verhält) und eine offene Schnittstelle. Server-Teil übernimmst du oder ein anderes Tool.
-- **Shell-Code (Electron-Main-Prozess, TypeScript) darfst du mir laut deiner Antwort geben.** Gilt nur für die Shell, nicht für Server/Sync-Backend.
+- Dieses Repository enthält die Browser-Anwendung und den optionalen Sync-Client, aber keinen Sync-Server oder Docker-Betrieb.
+- Die ursprüngliche Engine- und Plattformabwägung folgt weiter unten als Recherche-Hintergrund; sie ist keine Aussage, dass die App noch im Planungsstadium ist.
 
 ## Inhalt
 
