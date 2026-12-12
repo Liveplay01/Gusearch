@@ -1,6 +1,7 @@
 // Library window: every part and block, with icon, switch and drag handle. Runs in its own window; talks to main only through window.gus.
 import { partById } from '../core/layout.ts'
 import { applyAccent } from './accent.ts'
+import { setLanguage } from './i18n.ts'
 import type { BlockInfo, ConfigState } from '../shared/types.ts'
 
 type Gus = { invoke: <T = unknown>(ch: string, ...a: unknown[]) => Promise<T>; on: (ch: string, cb: (p: never) => void) => () => void }
@@ -110,6 +111,7 @@ $('lib-view').addEventListener('click', (e) => {
 })
 
 function apply(c: ConfigState): void {
+  setLanguage(c.config.appearance.language, root)
   root.dataset.theme = c.dark ? 'dark' : 'light'
   applyAccent(root, c.config.appearance.accent, c.dark)
   root.toggleAttribute('data-fast', c.config.appearance.fast_mode)

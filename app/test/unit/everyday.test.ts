@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { urlsFromArgv } from '../../src/core/launch.ts'
 import { classifyScheme, schemeName } from '../../src/core/protocols.ts'
-import { archiveUrl, incrementUrl, isThirdParty, parentUrl, rootUrl, siteOf, textFragmentUrl, wrapUrl } from '../../src/core/urltools.ts'
+import { archiveUrl, incrementUrl, isThirdParty, parentUrl, rootUrl, shouldTranslatePage, siteOf, textFragmentUrl, translatedPageUrl, wrapUrl } from '../../src/core/urltools.ts'
 import { addRead, parseReadLater, removeRead } from '../../src/core/readlater.ts'
 import { History, Bookmarks } from '../../src/core/history.ts'
 import { suggest } from '../../src/core/suggest.ts'
@@ -43,6 +43,10 @@ test('urltools: parent, root, increment, fragment, wrappers', () => {
   assert.equal(textFragmentUrl('https://a.org/x#old', 'hello  world-x'), 'https://a.org/x#:~:text=hello%20world%2Dx')
   assert.match(textFragmentUrl('https://a.org/', Array.from({ length: 20 }, (_, i) => 'w' + i).join(' '))!, /text=w0%20w1%20w2%20w3,w16%20w17%20w18%20w19$/)
   assert.equal(wrapUrl('https://t.example/?u=%s', 'https://a.org/?x=1'), 'https://t.example/?u=https%3A%2F%2Fa.org%2F%3Fx%3D1')
+  assert.equal(translatedPageUrl('https://translate.google.com/translate?sl=auto&tl=de&u=%s', 'https://a.org/', 'en'), 'https://translate.google.com/translate?sl=auto&tl=en&u=https%3A%2F%2Fa.org%2F')
+  assert.equal(shouldTranslatePage('de-DE', 'en'), true)
+  assert.equal(shouldTranslatePage('en-US', 'en'), false)
+  assert.equal(shouldTranslatePage('', 'de'), true)
   assert.equal(archiveUrl('https://a.org/'), 'https://web.archive.org/web/https://a.org/')
   assert.equal(archiveUrl('about:blank'), null)
 })
@@ -94,12 +98,22 @@ test('command bar: "+" lists the reading list, "%" lists tabs by memory', () => 
 
 test('config: new keys have safe defaults and reject bad values', () => {
   const d = loadConfig('').config
+  assert.deepEqual([d.appearance.language, d.search.auto_translate], ['de', false])
   assert.deepEqual([d.privacy.send_gpc, d.privacy.block_third_party_cookies, d.privacy.clear_on_exit, d.web.spellcheck, d.downloads.dir, d.downloads.ask, d.tabs.home], [true, false, false, '', '', false, ''])
   const r = loadConfig('[web]\nspellcheck = "de, en-US"\n[downloads]\ndir = "D:\\\\Dl"\n[tabs]\nhome = "https://a.org"\n[search]\ntranslate = "https://t.example/?u=%s"')
   assert.equal(r.issues.length, 0)
   assert.equal(r.config.web.spellcheck, 'de, en-US')
   const bad = loadConfig('[web]\nspellcheck = "1234"\n[tabs]\nhome = "javascript:1"\n[search]\ntranslate = "https://t.example/"')
   assert.equal(bad.issues.length, 3)
+})
+
+test('config: language and automatic translation settings accept only supported values', () => {
+  const valid = loadConfig('[appearance]\nlanguage = "en"\n[search]\nauto_translate = true')
+  assert.equal(valid.config.appearance.language, 'en')
+  assert.equal(valid.config.search.auto_translate, true)
+  assert.deepEqual(valid.issues, [])
+  assert.equal(loadConfig('[appearance]\nlanguage = "fr"').issues.length, 1)
+  assert.equal(loadConfig('[search]\nauto_translate = "yes"').issues.length, 1)
 })
 
 test('every action is a palette command (the old 12-row limit hid the later ones) and aliases point at real actions', () => {

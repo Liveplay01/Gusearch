@@ -1,7 +1,7 @@
 // Tab manager: one WebContentsView per awake tab. Blank and sleeping tabs own no renderer at all.
 import { Menu, WebContentsView, clipboard, dialog, shell, type BaseWindow, type Session, type WebContents } from 'electron'
 import { classifyScheme, schemeName } from '../core/protocols.ts'
-import { siteOf, textFragmentUrl } from '../core/urltools.ts'
+import { shouldTranslatePage, siteOf, textFragmentUrl } from '../core/urltools.ts'
 import { planMenu, selectionKind, selectionResult, type Section } from '../core/contextmenu.ts'
 import type { TidyTab } from '../core/tidy.ts'
 import { maxAwakeFor, needsTrim, nextActiveAfterClose, overflowToSleep, shouldSleep, sleepMinutesFor } from '../core/tabs.ts'
@@ -14,6 +14,7 @@ import type { Keyword } from '../core/keywords.ts'
 import { isAccent } from '../core/color.ts'
 import { cleanGroupName, groupAfterDrop, moveRun, nextGroupColor, nextGroupId, parseGroups, placeInGroup, type TabGroup } from '../core/groups.ts'
 import { friendlyError } from '../core/errors.ts'
+import { translate } from '../ui/i18n.ts'
 import { AUTO_PIP_ENTER, AUTO_PIP_EXIT, EXTRACT_TEXT, PIP, linkStatusScript } from './pagescripts.ts'
 import type { TabInfo, TabsState, FindState } from '../shared/types.ts'
 
@@ -57,6 +58,9 @@ export type TabHost = {
   rewrites?: () => Rewrite[] // [[rewrites]]: a website that always opens as another one
   blockPopups?: () => boolean // pages may open a window only right after a click or key press
   mailTemplate?: () => string // webmail address for mailto: links, empty = the system's mail app
+  autoTranslate?: () => boolean
+  translateTarget?: () => 'de' | 'en'
+  translationUrl?: (url: string, target: 'de' | 'en') => string
   closeAfterHours?: () => number // 0 = tabs are never closed for being idle
   autoPip?: () => boolean
   mouseGestures?: () => boolean
@@ -112,6 +116,7 @@ export class TabManager {
   private splitRatio = 0.5
   private suppressMenuUntil = 0
   private beforeSettings: number | null = null // the tab the settings were opened from
+  private translating = new WeakSet<WebContents>()
 
   private h: TabHost
 
@@ -349,7 +354,7 @@ export class TabManager {
     wc.on('did-change-theme-color', (_e, color) => { t.themeColor = typeof color === 'string' && color.length < 40 ? color : undefined; sync() })
     wc.on('page-favicon-updated', (_e, urls) => this.h.onFavicon?.(wc, urls, t.priv))
     wc.on('focus', () => { if (this.pair?.includes(t.id) && this.active !== t.id) { this.active = t.id; this.lastBySpace.set(t.spaceId, t.id); this.h.onChange() } })
-    wc.on('dom-ready', () => this.h.onPageReady?.(wc))
+    wc.on('dom-ready', () => { this.h.onPageReady?.(wc); this.maybeAutoTranslate(wc) })
     wc.on('did-start-loading', () => { t.loading = true; sync() })
     wc.on('did-stop-loading', () => {
       t.loading = false
@@ -388,6 +393,23 @@ export class TabManager {
     this.h.win.contentView.addChildView(view)
     view.setVisible(false)
     if (!t.priv) this.h.onViewCreated?.(wc) // extensions stay out of private tabs
+  }
+
+  applyAutoTranslation(): void {
+    for (const t of this.tabs.values()) if (t.view) this.maybeAutoTranslate(t.view.webContents)
+  }
+
+  private maybeAutoTranslate(wc: WebContents): void {
+    const target = this.h.translateTarget?.()
+    const url = wc.getURL()
+    if (!target || !this.h.autoTranslate?.() || !/^https?:/i.test(url) || this.translating.has(wc)) return
+    try { if (new URL(url).hostname === 'translate.google.com') return } catch { return }
+    this.translating.add(wc)
+    void wc.executeJavaScript('document.documentElement?.lang || ""', true).then(async (lang) => {
+      if (wc.isDestroyed() || wc.getURL() !== url || !shouldTranslatePage(String(lang), target)) return
+      const translated = this.h.translationUrl?.(url, target)
+      if (translated && translated !== url) await wc.loadURL(translated)
+    }).catch((error) => console.warn('auto translate:', error)).finally(() => this.translating.delete(wc))
   }
 
   private contextMenu(wc: WebContents, p: Electron.ContextMenuParams): void {
@@ -510,7 +532,13 @@ export class TabManager {
       if (s === 'page-more') { push([{ label: 'Mehr', submenu: sections[s]() }]); continue }
       push(sections[s]())
     }
-    Menu.buildFromTemplate(items).popup()
+    const language = this.h.translateTarget?.() ?? 'de'
+    const localize = (nodes: Electron.MenuItemConstructorOptions[]): Electron.MenuItemConstructorOptions[] => nodes.map((node) => ({
+      ...node,
+      ...(typeof node.label === 'string' ? { label: translate(language, node.label) } : {}),
+      ...(node.submenu ? { submenu: localize(node.submenu as Electron.MenuItemConstructorOptions[]) } : {}),
+    }))
+    Menu.buildFromTemplate(localize(items)).popup()
   }
 
   create(input: string = BLANK, focus = true, title = '', o: { priv?: boolean; spaceId?: string; pinId?: string; afterTabId?: number; customTitle?: string } = {}): number {

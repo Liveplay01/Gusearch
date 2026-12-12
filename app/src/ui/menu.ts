@@ -1,6 +1,7 @@
 // Menus and dropdowns drawn by the shell: right-click menus and the three-dot menu (the entries come from main, see main/menus.ts)
 // and every `select.pick` (the list replaces the Windows popup). One small component, one look.
 import type { MenuNode } from '../shared/types.ts'
+import { translateCurrent } from './i18n.ts'
 
 type Gus = { invoke: <T = unknown>(ch: string, ...a: unknown[]) => Promise<T>; on: (ch: string, cb: (p: never) => void) => () => void }
 type Anchor = { left: number; top: number; bottom: number; width: number }
@@ -94,7 +95,7 @@ export function mountMenus(gus: Gus): void {
       if (n.type === 'checkbox' && n.checked) mark.append(icon('check', 'ctx-check'))
       const label = document.createElement('span')
       label.className = 'ctx-label'
-      label.textContent = n.label
+      label.textContent = translateCurrent(n.label)
       b.append(mark, label)
       if (n.accel) { const a = document.createElement('span'); a.className = 'ctx-accel'; a.textContent = n.accel; b.append(a) }
       if (n.submenu) {

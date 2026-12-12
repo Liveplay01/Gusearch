@@ -31,6 +31,8 @@ Die Farbwerte stehen in `app/src/ui/tokens.css`, ihre Bedeutung steht hier.
 
 ## Sprache
 
+Die Oberfläche kann in Deutsch oder Englisch angezeigt werden. Die Auswahl steht in den Einstellungen unter **Sprache** und wird im Profil gespeichert; neue UI-Texte kommen in `app/src/ui/i18n.ts` dazu. Webseiten bleiben unverändert, solange „Seiten automatisch übersetzen“ nicht eingeschaltet ist. Wenn es an ist, werden Seiten mit anderer oder fehlender `lang`-Angabe an Google Translate geschickt. Die Option ist standardmäßig aus; die Seitenadresse wird dabei an Google übermittelt. „Seite übersetzen“ bleibt zusätzlich als manueller Befehl verfügbar.
+
 | Fall | Wort | Beispiel |
 |---|---|---|
 | Etwas läuft | **Lädt** … Für Seiten, Downloads, Updates und VPN gleich. Kein „herunterladen“, kein „holen“, kein „Download läuft“ | „Lädt: datei.zip“, „Lädt … 42 %“, „Tor wird einmalig geladen … 42 %“ |

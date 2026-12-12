@@ -10,6 +10,7 @@ import { PARTS, allowedIn, partById, type Zone } from '../core/layout.ts'
 import type { TabGroup } from '../core/groups.ts'
 import { mountExtras } from './extras.ts'
 import { mountMenus } from './menu.ts'
+import { setLanguage } from './i18n.ts'
 import type { BlockInfo, CollectedRow, SyncStatus, ConfigState, FindState, NotesPayload, ProfileState, Screen, ScreenEvent, SiteInfoState, Suggestion, TabInfo, TabsState, Toast } from '../shared/types.ts'
 
 type Gus = { invoke: <T = unknown>(ch: string, ...a: unknown[]) => Promise<T>; on: (ch: string, cb: (p: never) => void) => () => void }
@@ -111,6 +112,7 @@ function syncSegs(): void {
 
 let tabsState: TabsState = { split: null, splitRatio: 0.5, peekUrl: null, spaces: [], pins: [], groups: [], space: '', active: null, tabs: [], canBack: false, canForward: false, bookmarked: false, zoom: 100, blocked: 0 }
 let cfg: ConfigState | null = null
+const dateLocale = () => cfg?.config.appearance.language === 'en' ? 'en-US' : 'de-DE'
 let profileInfo: ProfileState | null = null
 let screen: Screen = 'browse'
 let findState: FindState = { open: false, active: 0, total: 0 }
@@ -846,6 +848,7 @@ function renderSettings(): void {
     const v = getPath(el.dataset.set!)
     if (el.hasAttribute('data-bool')) el.setAttribute('aria-checked', String(v))
     else if (el instanceof HTMLInputElement) { if (document.activeElement !== el) el.value = String(v) }
+    else if (el instanceof HTMLSelectElement) { if (document.activeElement !== el) el.value = String(v) }
     else el.querySelectorAll<HTMLElement>('[data-v]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === String(v))))
   })
   const rad = cfg.config.appearance.tab_radius
@@ -892,6 +895,10 @@ function renderSettings(): void {
 // VPN: status line under the switch, exit-country list. The switch itself is a plain data-set bool.
 const vpnCountry = $<HTMLSelectElement>('vpn-country')
 vpnCountry.replaceChildren(new Option('Automatisch', ''), ...Object.entries(VPN_COUNTRIES).map(([code, name]) => new Option(name, code)))
+$<HTMLSelectElement>('app-language').addEventListener('change', (e) => {
+  const language = (e.currentTarget as HTMLSelectElement).value
+  void gus.invoke('config:set', 'appearance', 'language', language)
+})
 $('btn-vpn').addEventListener('click', () => void gus.invoke('config:set', 'privacy', 'vpn', !cfg?.config.privacy.vpn))
 vpnCountry.addEventListener('change', () => void gus.invoke('config:set', 'privacy', 'vpn_country', vpnCountry.value))
 // Same kind of switch for the ad blocker, right next to it. It applies to the whole browser and to requests from now on.
@@ -1343,7 +1350,7 @@ async function renderLibrary(fresh = false): Promise<void> {
       const sample = s.tabs.slice(0, 3).map((t) => t.title || displayUrl(t.url)).join(' · ')
       open.append(
         Object.assign(document.createElement('b'), { textContent: s.name }),
-        Object.assign(document.createElement('small'), { textContent: `${s.tabs.length} Tabs · ${new Date(s.ts).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}` }),
+        Object.assign(document.createElement('small'), { textContent: `${s.tabs.length} Tabs · ${new Date(s.ts).toLocaleString(dateLocale(), { dateStyle: 'short', timeStyle: 'short' })}` }),
       )
       if (sample) open.append(Object.assign(document.createElement('small'), { textContent: sample, title: sample }))
       open.addEventListener('click', () => void gus.invoke('snap:open', s.id))
@@ -1366,7 +1373,7 @@ async function renderLibrary(fresh = false): Promise<void> {
       const open = document.createElement('button')
       open.className = 'lib-open'
       const kind = r.kind === 'read' ? 'Leseliste' : r.kind === 'note' ? 'Seitennotiz' : 'Markierung'
-      const date = new Date(r.ts).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })
+      const date = new Date(r.ts).toLocaleString(dateLocale(), { dateStyle: 'short', timeStyle: 'short' })
       const description = r.text || displayUrl(r.url)
       open.append(
         Object.assign(document.createElement('b'), { textContent: r.title || displayUrl(r.url) }),
@@ -1416,7 +1423,7 @@ function renderSync(s: SyncStatus): void {
   $('sync-on').hidden = !s.enabled
   if (!s.enabled) return
   $('sync-server').textContent = s.url.replace(/^https?:\/\//, '')
-  $('sync-last').textContent = s.busy ? 'Gleicht ab …' : s.lastSync ? `Zuletzt abgeglichen: ${new Date(s.lastSync).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}` : 'Noch nicht abgeglichen'
+  $('sync-last').textContent = s.busy ? 'Gleicht ab …' : s.lastSync ? `Zuletzt abgeglichen: ${new Date(s.lastSync).toLocaleString(dateLocale(), { dateStyle: 'short', timeStyle: 'short' })}` : 'Noch nicht abgeglichen'
   $('sync-error-row').hidden = !s.lastError
   $('sync-error').textContent = s.lastError ?? ''
   $('sync-blocked-row').hidden = s.blocked.length === 0
@@ -1858,7 +1865,7 @@ $('profile-switch').addEventListener('click', () => void gus.invoke('profile:men
 void gus.invoke<ProfileState>('profile:state').then((s) => { profileInfo = s; renderProfile() })
 gus.on('settings-page', (p: string) => extras.showPage(p))
 gus.on('screen', applyScreen)
-gus.on('config', (c: ConfigState) => { cfg = c; applyAppearance(); extras.onConfig(); renderSettings(); renderBlocks(); renderTabs(); renderTopbar() })
+gus.on('config', (c: ConfigState) => { cfg = c; setLanguage(c.config.appearance.language); applyAppearance(); extras.onConfig(); renderSettings(); renderBlocks(); renderTabs(); renderTopbar() })
 gus.on('find', renderFind)
 gus.on('toast', showToast)
 gus.on('favicon', (host: string) => { favCache.delete(host); renderTabs(); renderPins() })
