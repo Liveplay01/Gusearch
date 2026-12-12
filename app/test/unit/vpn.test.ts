@@ -4,8 +4,8 @@ import { DEAD_PROXY, effectiveProxy, parseTorLine, torBundle, torrc, validCountr
 import { loadConfig, defaults } from '../../src/core/config.ts'
 import { proxyConfig } from '../../src/core/proxy.ts'
 
-test('VPN is on by default', () => {
-  assert.equal(defaults().privacy.vpn, true)
+test('VPN is off by default', () => {
+  assert.equal(defaults().privacy.vpn, false)
   assert.equal(defaults().privacy.vpn_country, '')
 })
 

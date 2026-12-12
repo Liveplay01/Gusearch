@@ -1,4 +1,4 @@
-// The built-in VPN: on by default, the switch starts Tor and shows its progress, and switching off stops it again.
+// The built-in VPN: switched on in the config, the switch starts Tor and shows its progress, and switching off stops it again.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
@@ -13,7 +13,7 @@ after(() => h?.close())
 const cfg = () => h.ui.evaluate(() => window.gus.invoke('config:state'))
 const set = (k, v) => h.ui.evaluate(([k, v]) => window.gus.invoke('config:set', 'privacy', k, v), [k, v])
 
-test('VPN is on at start', async () => {
+test('VPN switched on in the config is on at start', async () => {
   const c = await cfg()
   assert.equal(c.config.privacy.vpn, true)
   assert.notEqual(c.vpn.phase, 'off')

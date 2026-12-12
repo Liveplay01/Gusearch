@@ -48,18 +48,16 @@ function toSecondScreen(pid) {
 
 export async function launch({ port, env = {}, pages = {}, args = [], config = '', vpn = false }) {
   const profile = mkdtempSync(join(tmpdir(), 'gus-e2e-'))
-  // The shipped default config says `vpn = true`, so the first-run copy would beat GUS_NO_VPN. Tests without VPN get the shipped
-  // defaults (comments included, some tests check them) with the VPN line switched off, or their own config with that line added.
-  const noVpn = (t) => /^\s*vpn\s*=/m.test(t) ? t.replace(/^(\s*)vpn\s*=\s*true/m, '$1vpn = false') : /^\[privacy\]/m.test(t) ? t.replace(/^\[privacy\]\s*$/m, '[privacy]\nvpn = false') : `${t}\n[privacy]\nvpn = false\n`
+  // The VPN is off by default; `vpn: true` switches it on in the test profile.
   const base = config || readFileSync(join(appDir, 'defaults', 'config.toml'), 'utf8')
-  writeFileSync(join(profile, 'config.toml'), vpn ? base : noVpn(base))
+  writeFileSync(join(profile, 'config.toml'), vpn ? base.replace(/^vpn\s*=\s*false/m, 'vpn = true') : base)
   const server = createServer((req, res) => {
     const html = pages[req.url?.split('?')[0] ?? ''] ?? '<title>404</title>'
     res.writeHead(200, { 'content-type': 'text/html' }).end(html)
   })
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
   const origin = `127.0.0.1:${server.address().port}`
-  const proc = spawn(electron, ['.', ...args], { cwd: appDir, env: { ...process.env, ...(vpn ? {} : { GUS_NO_VPN: '1' }), GUS_USER_DATA: profile, GUS_TEST_PORT: String(port), ...env }, stdio: 'ignore' })
+  const proc = spawn(electron, ['.', ...args], { cwd: appDir, env: { ...process.env, GUS_USER_DATA: profile, GUS_TEST_PORT: String(port), ...env }, stdio: 'ignore' })
   let browser
   let ui
   try {
@@ -80,7 +78,7 @@ export async function launch({ port, env = {}, pages = {}, args = [], config = '
   await ui.evaluate(() => window.gus.invoke('test:blank-tab'))
   await until(() => ui.evaluate(() => document.querySelectorAll('.tab:not([data-closing])').length === 1), 'first tab')
 
-  // The VPN (default on) would send the fixture pages through Tor. The harness switches it off; a test only gets it on with vpn: true. Checked, not assumed.
+  // A VPN left on would send the fixture pages through Tor; a test only gets it with vpn: true. Checked, not assumed.
   if (!vpn && await ui.evaluate(() => document.getElementById('btn-vpn')?.dataset.state) !== 'off') {
     proc.kill(); server.close()
     throw new Error('VPN is not off at test start (btn-vpn data-state); tests must run without VPN')

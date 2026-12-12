@@ -15,7 +15,7 @@ import { isAccent } from '../core/color.ts'
 import { cleanGroupName, groupAfterDrop, moveRun, nextGroupColor, nextGroupId, parseGroups, placeInGroup, type TabGroup } from '../core/groups.ts'
 import { friendlyError } from '../core/errors.ts'
 import { translate } from '../ui/i18n.ts'
-import { AUTO_PIP_ENTER, AUTO_PIP_EXIT, EXTRACT_TEXT, PIP, linkStatusScript } from './pagescripts.ts'
+import { AUTO_PIP_ENTER, AUTO_PIP_EXIT, INDEX_TEXT, PIP, linkStatusScript } from './pagescripts.ts'
 import type { TabInfo, TabsState, FindState } from '../shared/types.ts'
 
 type Tab = {
@@ -91,6 +91,7 @@ export type TabHost = {
   onActivated?: (wc: WebContents) => void
   onLeave?: (id: number, wc: WebContents) => void // the tab in front is about to be left: a moment to take its picture
   onExternal?: (url: string) => void // a link wants another app (zoommtg:, steam: …): the shell asks first
+  onLinkHover?: (url: string, session: Electron.Session) => void // connect before the click
   spellcheck?: () => boolean // opt-in: the dictionaries come from a download
   readLater?: (url: string, title: string) => void
   runAction?: (action: string) => void // a shortcut action of the shell (bookmark, save_page …), for the context menu
@@ -359,7 +360,7 @@ export class TabManager {
     wc.on('did-stop-loading', () => {
       t.loading = false
       if (t.url !== BLANK && !t.error) {
-        void wc.executeJavaScript(EXTRACT_TEXT, true).then((txt) => {
+        void wc.executeJavaScript(INDEX_TEXT, true).then((txt) => {
           if (typeof txt === 'string' && txt) t.content = txt
         }).catch(() => {})
       }
@@ -370,7 +371,7 @@ export class TabManager {
     wc.on('did-navigate-in-page', (_e, url) => { t.url = url; sync() })
     wc.on('audio-state-changed', () => { t.audible = wc.isCurrentlyAudible(); sync() })
     wc.on('zoom-changed', (_e, dir) => this.zoomOf(wc, dir === 'in' ? 1 : -1)) // Ctrl + mouse wheel; the engine leaves the zooming to us
-    wc.on('update-target-url', (_e, url) => { void wc.executeJavaScript(linkStatusScript(url)).catch(() => {}) }) // the address under the mouse, like in every browser
+    wc.on('update-target-url', (_e, url) => { if (url && !t.priv) this.h.onLinkHover?.(this.clean(url), wc.session); void wc.executeJavaScript(linkStatusScript(url)).catch(() => {}) }) // the address under the mouse, like in every browser
     wc.on('render-process-gone', (_e, d) => {
       if (d.reason === 'clean-exit') return
       t.error = { title: 'Dieser Tab ist abgestürzt', hint: d.reason === 'oom' ? 'Ihm ging der Speicher aus. Lade ihn neu oder schließe andere Tabs.' : 'Sein Prozess wurde beendet. Neu laden holt die Seite zurück.' }

@@ -175,7 +175,6 @@ function applyConfigText(text: string): void {
   issues = r.issues
   if (!r.syntaxError) {
     config = r.config
-    if (process.env.GUS_NO_VPN && !/^\s*vpn\s*=/m.test(text)) config.privacy.vpn = false // test hook: the default-on VPN would send the fixture pages through Tor; an explicit setting still wins
     config.keywords = withBuiltinKeywords(config.keywords, config.search.builtin_keywords)
     accels = (Object.keys(ACTIONS) as ActionName[]).flatMap((a) => { const p = parseAccel(config.keys[a]); return p ? [[a, p] as [ActionName, Accel]] : [] })
     applyTheme()
@@ -849,17 +848,17 @@ function warmUp(query: string, rows: Suggestion[]): Suggestion[] {
   } catch { /* a speed-up only: never let it break the suggestions */ }
   return rows
 }
-// Also used when the pointer rests on a sleeping tab. https only, once a minute per origin, with the session the tab will use.
-function preconnectOrigin(url: string, spaceId?: string): void {
+// Also used when the pointer rests on a sleeping tab or on a link. https only, once a minute per origin, with the session the tab will use.
+function preconnectOrigin(url: string, spaceId?: string, own?: Electron.Session): void {
   try {
     if (!config.privacy.preconnect || config.privacy.vpn) return
     const origin = preconnectTarget([{ kind: 'history', title: '', url }], 'xxx', Date.now(), preconnected)
-    if (origin) connectTo(origin, spaceId)
+    if (origin) connectTo(origin, spaceId, own)
   } catch { /* a speed-up only */ }
 }
-function connectTo(origin: string, spaceId?: string): void {
+function connectTo(origin: string, spaceId?: string, own?: Electron.Session): void {
   const sp = ws.spaces.find((s) => s.id === spaceId)
-  const ses = sp?.isolated ? session.fromPartition(`persist:space-${sp.id}`) : ui.webContents.session
+  const ses = own ?? (sp?.isolated ? session.fromPartition(`persist:space-${sp.id}`) : ui.webContents.session)
   ses.preconnect({ url: origin, numSockets: 1 })
 }
 function wakeSnoozed(): void {
@@ -2330,6 +2329,7 @@ function createWindow(): void {
     translationUrl: (url, target) => translatedPageUrl(config.search.translate, url, target),
     closeAfterHours: () => config.tabs.close_after_hours,
     autoPip: () => config.tabs.auto_pip,
+    onLinkHover: (url, ses) => preconnectOrigin(url, undefined, ses),
     mouseGestures: () => config.tabs.mouse_gestures,
     onOpenCommand: () => setScreen('command', ''),
     onContextHighlight: (wc, text) => {
@@ -2471,6 +2471,7 @@ function createSecondWindow(): void {
     translationUrl: (url, target) => translatedPageUrl(config.search.translate, url, target),
     closeAfterHours: () => config.tabs.close_after_hours,
     autoPip: () => config.tabs.auto_pip,
+    onLinkHover: (url, ses) => preconnectOrigin(url, undefined, ses),
     mouseGestures: () => config.tabs.mouse_gestures,
     onOpenCommand: () => setScreen('command', ''),
     sleepAfterMinutes: () => config.tabs.sleep_after_minutes,

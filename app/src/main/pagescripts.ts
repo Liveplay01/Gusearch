@@ -171,6 +171,15 @@ export const AUTO_PIP_EXIT = `(async () => {
 
 export const EXTRACT_TEXT = `(() => document.body ? document.body.innerText.replace(/\\s+/g, ' ').trim().slice(0, 12000) : '')()`
 
+// The tab-search index, taken after every load: stops at 12000 characters, where innerText lays out and reads the whole document first (250 ms on very large pages).
+export const INDEX_TEXT = `(() => {
+  if (!document.body) return ''
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, (n) => n.parentElement?.checkVisibility() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT)
+  let out = ''
+  for (let n; out.length < 12000 && (n = walk.nextNode());) { const t = n.data.replace(/\\s+/g, ' ').trim(); if (t) out += t + ' ' }
+  return out.slice(0, 12000).trim()
+})()`
+
 export const applyHighlightsScript = (texts: string[]) => `(() => {
   const list = ${JSON.stringify(texts)}
   if (!list.length || !document.body) return 0
