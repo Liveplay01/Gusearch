@@ -1,5 +1,6 @@
-name: nightly
-# Build a prerelease for each push to main. Stable releases remain tag-triggered in release.yml.
+name: auto-release
+# Each push to main ships a normal release: installed apps update to it. A tag (release.yml) is only needed for a version jump;
+# raise the version in app/package.json with it, or the next push would count lower than the tag.
 on:
   push:
     branches: [main]
@@ -21,15 +22,15 @@ jobs:
           cache: npm
           cache-dependency-path: app/package-lock.json
       - run: npm ci
-      - name: Set unique nightly version
+      - name: Set the release version
         shell: pwsh
         run: |
-          $stableVersion = node -p "require('./package.json').version"
-          if ($stableVersion -notmatch '^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)$') { throw "Expected a stable x.y.z package version, got $stableVersion" }
-          $nightlyVersion = "$($Matches.major).$($Matches.minor).$([int]$Matches.patch + 1)-nightly.$env:GITHUB_RUN_NUMBER.$env:GITHUB_RUN_ATTEMPT"
-          npm version $nightlyVersion --no-git-tag-version
+          $base = node -p "require('./package.json').version"
+          if ($base -notmatch '^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)$') { throw "Expected an x.y.z package version, got $base" }
+          $version = "$($Matches.major).$($Matches.minor).$([int]$Matches.patch + [int]$env:GITHUB_RUN_NUMBER)" # plain x.y.z: a suffix would make it a prerelease to the updater
+          npm version $version --no-git-tag-version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          "NIGHTLY_VERSION=$nightlyVersion" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "RELEASE_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - run: npm run check
       - run: npm run lists # the filter lists are not in git: without this the installer ships no blocker
       - name: Installer (unsigned)
@@ -50,6 +51,9 @@ jobs:
           EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
           EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
         run: npm run installer:azure
+      - name: Fixed-name copy for the permanent download link
+        shell: bash
+        run: cp release/Gusearch\ Setup\ *.exe release/Gusearch-Setup.exe # same bytes; latest.yml keeps pointing at the versioned file
       - name: Add installer under the updater manifest name
         shell: pwsh
         run: |
@@ -70,11 +74,10 @@ jobs:
           }
       - uses: softprops/action-gh-release@v3
         with:
-          tag_name: v${{ env.NIGHTLY_VERSION }}
+          tag_name: v${{ env.RELEASE_VERSION }}
           target_commitish: ${{ github.sha }}
-          name: Gusearch ${{ env.NIGHTLY_VERSION }}
-          prerelease: true
-          make_latest: false
+          name: Gusearch ${{ env.RELEASE_VERSION }}
+          make_latest: legacy # the highest version wins, also when an older run finishes last
           files: |
             app/release/*.exe
             app/release/latest.yml
