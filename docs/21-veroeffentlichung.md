@@ -101,6 +101,14 @@ Alternativ den Installer und `latest.yml` manuell an ein GitHub-Release hängen.
 - Der Dateiname in `latest.yml` muss exakt zum hochgeladenen Installer passen. GitHub-Assets lädt electron-builder ohne Leerzeichen hoch (`Gusearch-Setup-0.1.1.exe`), lokal heißt die Datei weiter `Gusearch Setup 0.1.1.exe`. Beim manuellen Hochladen deshalb auf den Namen aus `latest.yml` umbenennen.
 - Bei einem neuen Release die alte `latest.yml` nicht zusätzlich hochladen.
 
+### Fester Download-Link
+
+Der Release-Workflow (`.github/workflows/release.yml`, Tag `v*`) hängt zusätzlich `Gusearch-Setup.exe` ohne Versionsnummer an. Dieser Link zeigt immer auf die neueste Version:
+
+`https://github.com/Liveplay01/Gusearch/releases/latest/download/Gusearch-Setup.exe`
+
+Dieselbe Datei erledigt alles: Neuinstallation, Update über eine vorhandene Installation (der Willkommensschritt entfällt) und Deinstallation (Einstellungen → Apps oder Startmenü; das Profil bleibt nach Rückfrage erhalten).
+
 ## 6. Wie das Update läuft
 
 `src/main/updater.ts` kapselt `electron-updater`:

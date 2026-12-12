@@ -73,7 +73,7 @@ test('qr code modal, site info inspector, and notes drawer work', async () => {
   assert.ok(await h.ui.evaluate(() => /127\.0\.0\.1/.test(document.getElementById('si-host')?.textContent ?? '')))
   assert.match(await h.ui.locator('#site-info').innerText(), /einzelne Filterregel/)
   assert.ok(await h.ui.locator('#si-hide').isVisible())
-  assert.equal(await h.ui.locator('#si-blocker').getAttribute('aria-label'), 'Tracker und Werbung überall blockieren')
+  assert.equal(await h.ui.locator('#si-blocker').getAttribute('aria-label'), 'Tracker und Werbung auf dieser Website blockieren')
   await h.ui.selectOption('#si-zoom', '125')
   await until(() => {
     try { return /127\.0\.0\.1/.test(readFileSync(join(h.profile, 'sitezoom.json'), 'utf8')) } catch { return false }

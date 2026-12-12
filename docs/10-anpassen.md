@@ -109,7 +109,7 @@ Eingebautes Gratis-VPN: Einstellungen → Datenschutz → „VPN (Tor)“, mit `
 - Langsamer als eine normale Verbindung. Mit `vpn_country` (z. B. `"de"`) liegt der Ausgang fest in einem Land, das ist noch langsamer als „Automatisch“.
 - Solange das VPN an ist, ersetzt es `privacy.proxy`. Fällt Tor aus oder fehlt es, laden Seiten gar nicht, statt am Tunnel vorbeizugehen. WebRTC-UDP ist gesperrt, damit keine echte Adresse durchsickert (Videoanrufe im Browser gehen dann nicht).
 - Der Tor-Client gehört nicht ins Repository: `npm run tor` lädt das Tor Expert Bundle (Version und SHA-256 in `scripts/fetch-tor.mjs` festgelegt) nach `vendor/tor`, `npm run build` kopiert es nach `dist/tor`. Ohne diesen Schritt meldet der Schalter „Tor fehlt“.
-- Kein Ersatz für den Tor Browser: Fingerprinting-Schutz und Tor-übliche Gleichförmigkeit gibt es hier nicht. Wer Anonymität braucht, nimmt den Tor Browser.
+- Kein Ersatz für den Tor Browser: Tor-übliche Gleichförmigkeit gibt es hier nicht. Der Fingerabdruck-Schutz (`privacy.fingerprint_shield`, aus) verfälscht nur Canvas, Audio und GPU-Namen und meldet 4 Kerne und 8 GB; Schriften, Bildschirm und Zeitzone bleiben echt. Wer Anonymität braucht, nimmt den Tor Browser.
 
 ## 5. Nicht erreichbar (noch)
 
