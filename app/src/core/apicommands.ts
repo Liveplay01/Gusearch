@@ -3,7 +3,7 @@
 // a script (or an AI) with allow_control can drive the browser, but not wipe it or reconfigure the machine.
 export const API_DENIED = new Set([
   'clear_history', 'clear_data', 'clear_site', 'history_hour', 'history_today', 'history_site',
-  'import_bookmarks', 'export_bookmarks', 'export_history', 'export_collected', 'export_look', 'import_look',
+  'import_bookmarks', 'import_cookies', 'import_cookies_firefox', 'export_cookies', 'export_bookmarks', 'export_history', 'export_collected', 'export_look', 'import_look',
   'switch_profile', 'manage_profiles', 'default_browser', 'always_on_top', 'toggle_vpn',
   'open_config', 'open_profile', 'show_welcome', 'about', 'check_update', 'add_keyword', 'edit_layout', 'summarize', 'phone', // phone opens the browser to the home network
 ])
