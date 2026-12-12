@@ -600,7 +600,7 @@ form.block input { width: 140px; min-width: 0; height: 30px; border: 0; outline:
 .pill-wrap:has(.pill-info-btn:not([hidden])):hover { background: var(--soft-strong); }
 .pill-wrap:has(.pill-info-btn:not([hidden])) .pill { background: transparent; box-shadow: none; padding-left: var(--s1); }
 .pill-wrap:has(.pill-info-btn:not([hidden])) #pill-ico { display: none; }
-[data-style='glass'] .pill-wrap:has(.pill-info-btn:not([hidden])) { background: color-mix(in srgb, var(--surface) 38%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, #fff 20%, transparent); }
+[data-style='aero'] .pill-wrap:has(.pill-info-btn:not([hidden])), [data-style='mica'] .pill-wrap:has(.pill-info-btn:not([hidden])), [data-style='acrylic'] .pill-wrap:has(.pill-info-btn:not([hidden])) { background: color-mix(in srgb, var(--surface) 38%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, #fff 20%, transparent); }
 /* compact sidebar has no room for both: keep the old look there */
 [data-layout='compact'] #blocks-sidebar .pill-wrap:has(.pill-info-btn:not([hidden])) { gap: 4px; padding-left: 0; background: none; box-shadow: none; }
 [data-layout='compact'] #blocks-sidebar .pill-wrap:has(.pill-info-btn:not([hidden])) .pill { background: var(--soft); padding: 0; }
@@ -756,17 +756,45 @@ body[data-resizing] { cursor: col-resize; }
 [data-moving] [data-drop='after'][data-axis='y']::before { bottom: -3px; }
 [data-moving] [data-item] * { pointer-events: none; }
 
-/* ───── glass: the window itself is see-through (acrylic / vibrancy set by main), bars and cards keep a light veil ───── */
-[data-style='glass'] { --chrome: transparent; --soft: rgba(128, 128, 136, .16); }
-[data-style='glass'][data-theme='dark'] { --soft: rgba(255, 255, 255, .08); --soft-strong: rgba(255, 255, 255, .16); }
-[data-style='glass'] .tab[aria-selected='true'], [data-style='glass'] .new-tab[data-active], [data-style='glass'] .pin[aria-current='true'], [data-style='glass'] .spaces .mark { background: color-mix(in srgb, var(--surface) 62%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, #fff 28%, transparent); }
-[data-style='glass'] .pill { background: color-mix(in srgb, var(--surface) 38%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, #fff 20%, transparent); }
-[data-style='glass'] .stage::after { box-shadow: 0 0 0 1px color-mix(in srgb, #fff 24%, transparent); }
-[data-style='glass'] :is(.settings, .start, .fail) { background: color-mix(in srgb, var(--surface) 78%, transparent); -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); }
-[data-style='glass'] .start[data-bg]:not([data-bg='none']) { background-color: transparent; }
-[data-style='glass'] :is(.cmd-field, .cmd-list, .toast, .popover-card, .layout-bar, .notes-drawer) { background: color-mix(in srgb, var(--surface) 82%, transparent); -webkit-backdrop-filter: blur(28px) saturate(1.5); backdrop-filter: blur(28px) saturate(1.5); box-shadow: inset 0 0 0 1px color-mix(in srgb, #fff 22%, transparent), var(--shadow-float); }
-[data-style='glass'] .s-code { background: transparent; }
-[data-fast][data-style='glass'] :is(.settings, .start, .fail, .cmd-field, .cmd-list, .toast, .popover-card, .layout-bar, .notes-drawer) { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--surface); }
+/* ───── Windows glass materials: the native window and these translucent surfaces stay in the same visual system ───── */
+[data-style='aero'], [data-style='mica'], [data-style='acrylic'] { --chrome: transparent; }
+[data-style='aero'][data-theme='dark'], [data-style='mica'][data-theme='dark'], [data-style='acrylic'][data-theme='dark'] { --soft: rgba(255, 255, 255, .08); --soft-strong: rgba(255, 255, 255, .16); }
+[data-style='aero'] { --soft: rgba(128, 128, 136, .14); }
+[data-style='mica'] { --soft: rgba(128, 128, 136, .12); }
+[data-style='acrylic'] { --soft: rgba(128, 128, 136, .18); }
+
+[data-style='aero'] .tab[aria-selected='true'], [data-style='aero'] .new-tab[data-active], [data-style='aero'] .pin[aria-current='true'], [data-style='aero'] .spaces .mark,
+[data-style='mica'] .tab[aria-selected='true'], [data-style='mica'] .new-tab[data-active], [data-style='mica'] .pin[aria-current='true'], [data-style='mica'] .spaces .mark,
+[data-style='acrylic'] .tab[aria-selected='true'], [data-style='acrylic'] .new-tab[data-active], [data-style='acrylic'] .pin[aria-current='true'], [data-style='acrylic'] .spaces .mark {
+  background: color-mix(in srgb, var(--surface) 62%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #fff 28%, transparent);
+}
+[data-style='aero'] .tab[aria-selected='true'], [data-style='aero'] .new-tab[data-active], [data-style='aero'] .pin[aria-current='true'], [data-style='aero'] .spaces .mark { background: color-mix(in srgb, var(--surface) 72%, transparent); }
+[data-style='mica'] .tab[aria-selected='true'], [data-style='mica'] .new-tab[data-active], [data-style='mica'] .pin[aria-current='true'], [data-style='mica'] .spaces .mark { background: color-mix(in srgb, var(--surface) 82%, transparent); }
+[data-style='aero'] .stage::after { box-shadow: 0 0 0 1px color-mix(in srgb, #fff 34%, transparent), inset 0 1px 0 color-mix(in srgb, #fff 18%, transparent); }
+[data-style='mica'] .stage::after { box-shadow: 0 0 0 1px color-mix(in srgb, #fff 18%, transparent); }
+[data-style='acrylic'] .stage::after { box-shadow: 0 0 0 1px color-mix(in srgb, #fff 24%, transparent); }
+
+[data-style='aero'] :is(.settings, .start, .fail), [data-style='mica'] :is(.settings, .start, .fail), [data-style='acrylic'] :is(.settings, .start, .fail) {
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
+}
+[data-style='aero'] :is(.settings, .start, .fail) { background: color-mix(in srgb, var(--surface) 68%, transparent); -webkit-backdrop-filter: blur(28px) saturate(1.45); backdrop-filter: blur(28px) saturate(1.45); }
+[data-style='mica'] :is(.settings, .start, .fail) { background: color-mix(in srgb, var(--surface) 88%, transparent); -webkit-backdrop-filter: blur(12px) saturate(1.15); backdrop-filter: blur(12px) saturate(1.15); }
+[data-style='aero'] .start[data-bg]:not([data-bg='none']), [data-style='mica'] .start[data-bg]:not([data-bg='none']), [data-style='acrylic'] .start[data-bg]:not([data-bg='none']) { background-color: transparent; }
+[data-style='aero'] :is(.cmd-field, .cmd-list, .toast, .popover-card, .layout-bar, .notes-drawer),
+[data-style='mica'] :is(.cmd-field, .cmd-list, .toast, .popover-card, .layout-bar, .notes-drawer),
+[data-style='acrylic'] :is(.cmd-field, .cmd-list, .toast, .popover-card, .layout-bar, .notes-drawer) {
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  -webkit-backdrop-filter: blur(28px) saturate(1.5);
+  backdrop-filter: blur(28px) saturate(1.5);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #fff 22%, transparent), var(--shadow-float);
+}
+[data-style='aero'] :is(.cmd-field, .cmd-list, .toast, .popover-card, .layout-bar, .notes-drawer) { background: color-mix(in srgb, var(--surface) 72%, transparent); -webkit-backdrop-filter: blur(32px) saturate(1.55); backdrop-filter: blur(32px) saturate(1.55); }
+[data-style='mica'] :is(.cmd-field, .cmd-list, .toast, .popover-card, .layout-bar, .notes-drawer) { background: color-mix(in srgb, var(--surface) 92%, transparent); -webkit-backdrop-filter: blur(14px) saturate(1.15); backdrop-filter: blur(14px) saturate(1.15); }
+[data-style='aero'] .s-code, [data-style='mica'] .s-code, [data-style='acrylic'] .s-code { background: transparent; }
+[data-fast]:is([data-style='aero'], [data-style='mica'], [data-style='acrylic']) :is(.settings, .start, .fail, .cmd-field, .cmd-list, .toast, .popover-card, .layout-bar, .notes-drawer) { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--surface); }
 
 /* ───── clarity pass (docs/18-bedienkonzept.md): labels next to icons, grouped settings, search ───── */
 .ghost:has(> .ico) { display: inline-flex; align-items: center; gap: var(--s2); }
@@ -811,7 +839,7 @@ body[data-resizing] { cursor: col-resize; }
   /* New scheme: a circle grows out of the click (or the middle of the window). ui.ts runs the view transition. */
   html.vt-reveal::view-transition-old(root), html.vt-reveal::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
   html.vt-back::view-transition-old(root) { z-index: 1; }
-  html.vt-reveal:not([data-style='glass']) { background: var(--chrome); } /* the window paints its colour natively at once; the snapshots need their own, or the circle would reveal nothing behind the text */
+  html.vt-reveal[data-style='solid'] { background: var(--chrome); } /* the solid window paints its colour natively at once; glass snapshots need to reveal the native material */
 
   /* Things that arrive drop in, stretched, and settle with a wobble. */
   @keyframes drop-in { from { opacity: 0; scale: .8 .55; translate: 0 10px; } }

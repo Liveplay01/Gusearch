@@ -318,9 +318,31 @@ const hiddenParts = () => blockList.filter((b) => b.type === 'part' && !b.enable
 const unpinnedExts = () => blockList.filter((b) => b.type === 'extension' && !b.enabled).map((b) => b.id)
 const saveBlocks = (enabled: string[], hidden: string[], place: Placement = placement, unpinned: string[] = unpinnedExts()) => data.write('blocks.json', JSON.stringify({ enabled, hidden, unpinned, placement: place }))
 
-// The window is see-through only when the style asks for it and the system can do it (Windows 11 acrylic, macOS vibrancy).
-const glassOn = (): boolean => config.appearance.style === 'glass' && (process.platform === 'win32' || process.platform === 'darwin')
-const configState = (): ConfigState => ({ config, issues, text: configText, path: configPath(), dark: nativeTheme.shouldUseDarkColors, platform: process.platform, blocks: blockList.map(({ css: _css, ...b }) => b), glass: glassOn(), vpn: vpn?.state ?? VPN_OFF })
+type GlassStyle = 'solid' | 'aero' | 'mica' | 'acrylic'
+const effectiveGlassStyle = (): GlassStyle => {
+  const style = config?.appearance.style ?? 'solid'
+  return style === 'glass' ? 'acrylic' : style === 'solid' ? 'solid' : style
+}
+// Native materials are available on Windows and macOS. Aero uses the acrylic/DWM fallback
+// plus CSS highlights and blur, while Mica and Acrylic map to the matching system material.
+const glassOn = (): boolean => effectiveGlassStyle() !== 'solid' && (process.platform === 'win32' || process.platform === 'darwin')
+const configState = (): ConfigState => ({ config, issues, text: configText, path: configPath(), dark: nativeTheme.shouldUseDarkColors, platform: process.platform, blocks: blockList.map(({ css: _css, ...b }) => b), glass: glassOn(), glassStyle: effectiveGlassStyle(), vpn: vpn?.state ?? VPN_OFF })
+
+function applyNativeGlass(target: Electron.BaseWindow): void {
+  if (!target || target.isDestroyed()) return
+  const c = nativeTheme.shouldUseDarkColors ? CHROME.dark : CHROME.light
+  const style = effectiveGlassStyle()
+  const glass = style !== 'solid' && (process.platform === 'win32' || process.platform === 'darwin')
+  target.setBackgroundColor(glass ? '#00000000' : c.bg)
+  try {
+    if (process.platform === 'win32') {
+      const material = style === 'mica' ? 'mica' : style === 'aero' || style === 'acrylic' ? 'acrylic' : 'none'
+      target.setBackgroundMaterial(glass ? material : 'none')
+    } else if (process.platform === 'darwin') {
+      target.setVibrancy(glass ? (style === 'mica' ? 'sidebar' : 'under-window') : null)
+    }
+  } catch (e) { console.warn('native glass:', e) }
+}
 function sendConfig(): void {
   const state = configState()
   send('config', state)
@@ -332,14 +354,7 @@ const pushProfiles = (): void => { send('profile', profileState()) }
 
 function paintCaption(): void {
   if (!win || win.isDestroyed()) return
-  const c = nativeTheme.shouldUseDarkColors ? CHROME.dark : CHROME.light
-  // Glass: the window paints nothing itself, the system blurs the desktop behind it and the shell's translucent surfaces sit on that.
-  const glass = !!config && glassOn()
-  win.setBackgroundColor(glass ? '#00000000' : c.bg)
-  try {
-    if (process.platform === 'win32') win.setBackgroundMaterial(glass ? 'acrylic' : 'none')
-    else if (process.platform === 'darwin') win.setVibrancy(glass ? 'under-window' : null)
-  } catch (e) { console.warn('glass:', e) } // older Windows 10: the translucent look then sits on plain colour
+  applyNativeGlass(win)
   // No native caption overlay on Windows and Linux: the shell draws its own window buttons from the theme tokens. macOS keeps its traffic lights.
 }
 // Hover is not delivered over the shell's drag areas on Windows, so "the pointer is at the top edge" is read from the system cursor.
@@ -571,6 +586,7 @@ function openLib(): void {
       frame: false, resizable: true, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, show: false,
       backgroundColor: (nativeTheme.shouldUseDarkColors ? CHROME.dark : CHROME.light).bg, title: 'Bibliothek',
     })
+    applyNativeGlass(libWin)
     const view = new WebContentsView({ webPreferences: { session: ui.webContents.session, preload: join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false } })
     libView = view
     const lw = libWin
@@ -2080,6 +2096,7 @@ function createWindow(): void {
     titleBarStyle: 'hidden',
     ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 16, y: 16 } } : {}),
   })
+  applyNativeGlass(win)
   if (state.maximized) win.maximize()
 
   const ses = session.fromPartition('persist:main')
@@ -2262,6 +2279,7 @@ function createSecondWindow(): void {
     titleBarStyle: 'hidden',
     ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 16, y: 16 } } : {}),
   })
+  applyNativeGlass(w)
   const ses = session.fromPartition('persist:main')
   const u = new WebContentsView({
     webPreferences: { session: ses, preload: join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
@@ -2362,6 +2380,7 @@ function openPeek(url: string, title: string): void {
     frame: false,
     ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 14, y: 14 } } : {}),
   })
+  applyNativeGlass(p)
   const pv = new WebContentsView({
     webPreferences: { session: session.fromPartition('persist:main'), preload: join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
   })

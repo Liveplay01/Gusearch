@@ -10,7 +10,7 @@ dark_until = "07:00"    # Ende des dunklen Themes bei theme = "schedule"
 accent = "orange"       # orange | blue | green | violet | rose | eigene Farbe wie "#2F6FE4"
 accent_from_page = false  # true = Akzent folgt der Farbe der Webseite (theme-color), wenn sie eine angibt
 sidebar_tint = "off"    # off | soft | bold: Seitenleiste mit Verlauf aus der Akzentfarbe
-style = "solid"         # solid | glass (transparenter Liquid-Glass-Look, Windows 11 und macOS)
+style = "solid"         # solid | aero | mica | acrylic | glass (glass bleibt als Alias für acrylic kompatibel)
 icon = "accent"         # accent (folgt der Akzentfarbe) | white | black: Programm-Icon in Taskleiste und Fenster
 tab_radius = "round"     # pill | round | square | Zahl 0 bis 24 (Pixel)
 layout = "left"         # left | right | compact | top (Tabs als Leiste unter der Adressleiste)

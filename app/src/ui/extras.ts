@@ -643,7 +643,7 @@ export function mountExtras(ctx: Ctx) {
     onConfig(): void {
       const c = cfg()
       if (!c) return
-      document.documentElement.dataset.style = c.glass ? 'glass' : 'solid'
+      document.documentElement.dataset.style = c.glassStyle
       if (!dragging) setWidth(c.config.appearance.sidebar_width)
       renderEngines()
       if (ctx.getScreen() === 'settings') {

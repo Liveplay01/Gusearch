@@ -18,7 +18,7 @@ import { validRepo } from './update.ts'
 export { ACTIONS, type ActionName }
 
 export type Config = {
-  appearance: { theme: 'light' | 'dark' | 'system' | 'schedule'; dark_from: string; dark_until: string; style: 'solid' | 'glass'; accent: string; accent_from_page: boolean; sidebar_tint: 'off' | 'soft' | 'bold'; icon: 'accent' | 'white' | 'black'; tab_radius: string | number; layout: 'left' | 'right' | 'compact' | 'top'; density: 'compact' | 'normal' | 'roomy'; ui_scale: number; sidebar_width: number; shortcut_hints: boolean; theme_css: string; fast_mode: boolean; liquid: boolean; hide_controls: boolean }
+  appearance: { theme: 'light' | 'dark' | 'system' | 'schedule'; dark_from: string; dark_until: string; style: 'solid' | 'aero' | 'mica' | 'acrylic' | 'glass'; accent: string; accent_from_page: boolean; sidebar_tint: 'off' | 'soft' | 'bold'; icon: 'accent' | 'white' | 'black'; tab_radius: string | number; layout: 'left' | 'right' | 'compact' | 'top'; density: 'compact' | 'normal' | 'roomy'; ui_scale: number; sidebar_width: number; shortcut_hints: boolean; theme_css: string; fast_mode: boolean; liquid: boolean; hide_controls: boolean }
   start: { background: 'none' | 'dawn' | 'ocean' | 'forest' | 'dusk' | 'graphite' | 'image'; links: 'bookmarks' | 'custom' | 'off'; clock: boolean; shelf: boolean }
   api: { enabled: boolean; port: number; allow_control: boolean; remote_debugging: boolean; debug_port: number }
   search: { engine: string; mail: string; translate: string; builtin_keywords: boolean }
@@ -68,7 +68,7 @@ const SCHEMA: Record<string, Record<string, Rule>> = {
     accent: { t: 'accent', def: 'orange' },
     accent_from_page: { t: 'bool', def: false },
     sidebar_tint: { t: 'enum', values: ['off', 'soft', 'bold'], def: 'off' },
-    style: { t: 'enum', values: ['solid', 'glass'], def: 'solid' },
+    style: { t: 'enum', values: ['solid', 'aero', 'mica', 'acrylic', 'glass'], def: 'solid' },
     icon: { t: 'enum', values: ['accent', 'white', 'black'], def: 'accent' },
     tab_radius: { t: 'radius', def: 'round' },
     layout: { t: 'enum', values: ['left', 'right', 'compact', 'top'], def: 'left' },
