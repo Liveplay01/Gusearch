@@ -45,6 +45,24 @@ jobs:
           AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
           AZURE_CERT_PROFILE: ${{ secrets.AZURE_CERT_PROFILE }}
         run: npm run installer:azure
+      - name: Add installer under the updater manifest name
+        shell: pwsh
+        run: |
+          $manifest = Get-Content 'release/latest.yml' -Raw
+          $nameMatch = [regex]::Match($manifest, '(?m)^path:[ \t]*(?<name>[^ \t\r\n]+)[ \t]*$')
+          $sizeMatch = [regex]::Match($manifest, '(?m)^[ \t]*size:[ \t]*(?<size>\d+)[ \t]*$')
+          if (!$nameMatch.Success -or !$sizeMatch.Success) { throw 'Could not read the installer path and size from latest.yml' }
+          $name = $nameMatch.Groups['name'].Value
+          if ([System.IO.Path]::GetFileName($name) -ne $name) { throw "Unexpected installer path: $name" }
+          $target = Join-Path 'release' $name
+          $size = [int64]$sizeMatch.Groups['size'].Value
+          if (Test-Path -LiteralPath $target) {
+            if ((Get-Item -LiteralPath $target).Length -ne $size) { throw "Installer size does not match latest.yml: $name" }
+          } else {
+            $candidates = @(Get-ChildItem -LiteralPath 'release' -Filter '*.exe' | Where-Object { $_.Length -eq $size })
+            if ($candidates.Count -ne 1) { throw "Expected one installer of $size bytes, found $($candidates.Count)" }
+            Copy-Item -LiteralPath $candidates[0].FullName -Destination $target
+          }
       - uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ env.NIGHTLY_VERSION }}
