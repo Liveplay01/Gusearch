@@ -143,7 +143,7 @@ Nicht gemessen: Scroll-Flüssigkeit, Tab-Wechsel gegen Chrome, Akkulaufzeit.
 
 ### Verbindung vorab öffnen (`privacy.preconnect`, Standard an)
 
-Wenn die Adressleiste beim Tippen eine Seite als obersten Treffer zeigt (`go`, `history`, `bookmark`, nur https, mindestens 3 Zeichen, nicht bei `>`, `+`, `!`, `%`, `?`), öffnet der Browser die Verbindung (DNS, TCP, TLS) schon, bevor du Enter drückst. Dasselbe gilt für einen schlafenden Tab, auf dem der Zeiger 120 ms ruht. Pro Ursprung höchstens einmal je Minute. Nie in privaten Tabs, nie mit VPN.
+Wenn die Adressleiste beim Tippen eine Seite als obersten Treffer zeigt (`go`, `history`, `bookmark`, nur https, mindestens 3 Zeichen, nicht bei `>`, `+`, `!`, `%`, `?`), öffnet der Browser die Verbindung (DNS, TCP, TLS) schon, bevor du Enter drückst. Dasselbe gilt für einen schlafenden Tab, auf dem der Zeiger 120 ms ruht, und für einen Link, auf den du zeigst (mit der Sitzung des Tabs). Pro Ursprung höchstens einmal je Minute. Nie in privaten Tabs, nie mit VPN.
 
 Messung (nackte Electron-App, frische Sitzung je Lauf, Zeit bis zum ersten Byte der Seite, 6 Websites): ohne 196–573 ms, mit vorab geöffneter Verbindung 33–399 ms. Gewinn 80–400 ms, im Mittel rund 170 ms; am wenigsten bei electronjs.org (123 ms), am meisten bei Hacker News (407 ms). Die Gesamtladezeit sinkt um dieselbe Größenordnung. Preis: Die Website sieht einen Verbindungsaufbau, bevor du die Adresse bestätigst (Chrome macht dasselbe). Abschaltbar in `config.toml`. Code: `core/preconnect.ts` (Unit-Test `preconnect.test.ts`), `main.ts` (`warmUp`, `preconnectOrigin`), `ui.ts` (Zeiger auf schlafendem Tab, Kanal `tab:hint`).
 

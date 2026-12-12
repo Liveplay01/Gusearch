@@ -107,7 +107,7 @@ const SCHEMA: Record<string, Record<string, Rule>> = {
     clean_links: { t: 'bool', def: true },
     block_popups: { t: 'bool', def: true },
     proxy: { t: 'proxy', def: '' },
-    vpn: { t: 'bool', def: true },
+    vpn: { t: 'bool', def: false },
     vpn_country: { t: 'country', def: '' },
     send_gpc: { t: 'bool', def: true },
     fingerprint_shield: { t: 'bool', def: false },
