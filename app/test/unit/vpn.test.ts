@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { DEAD_PROXY, effectiveProxy, parseTorLine, torrc, validCountry, vpnProxy } from '../../src/core/vpn.ts'
+import { DEAD_PROXY, effectiveProxy, parseTorLine, torBundle, torrc, validCountry, vpnProxy } from '../../src/core/vpn.ts'
 import { loadConfig, defaults } from '../../src/core/config.ts'
 import { proxyConfig } from '../../src/core/proxy.ts'
 
@@ -55,4 +55,12 @@ test('Tor log lines', () => {
   assert.equal(parseTorLine('Dec 11 14:00:00.000 [notice] Tor 0.4.9.5 running on Windows'), null)
   const e = parseTorLine('Dec 11 14:00:00.000 [warn] Could not bind to 127.0.0.1:23456: Address already in use')
   assert.equal(e?.kind, 'error')
+})
+
+test('torBundle: pinned download per platform', () => {
+  const b = torBundle('win32', 'x64')!
+  assert.match(b.url, /^https:\/\/dist\.torproject\.org\/torbrowser\/.+\/tor-expert-bundle-windows-x86_64-.+\.tar\.gz$/)
+  assert.match(b.sha256, /^[0-9a-f]{64}$/)
+  assert.equal(torBundle('freebsd', 'x64'), null)
+  assert.equal(torBundle('win32', 'ia32'), null)
 })

@@ -49,3 +49,31 @@ export function parseGroups(raw: unknown, spaceIds: string[]): TabGroup[] {
     return [{ id: g.id, name, color: isAccent(g.color) ? g.color! : GROUP_COLORS[0]!, ...(g.collapsed ? { collapsed: true } : {}), spaceId: g.spaceId }]
   })
 }
+
+// A group's run of tabs jumps one step over its neighbour: a single tab, or the whole run of another group.
+// `eligible` skips tabs that are not part of this tab strip (pinned, other space). Nothing to jump over: the order stays.
+export function moveRun(order: number[], members: number[], dir: -1 | 1, groupOf: (id: number) => string | undefined, eligible: (id: number) => boolean): number[] {
+  const inRun = new Set(members)
+  const first = order.findIndex((x) => inRun.has(x))
+  if (first < 0) return order
+  const rest = order.filter((x) => !inRun.has(x))
+  const p = order.slice(0, first).filter((x) => !inRun.has(x)).length // where the run sat inside `rest`
+  let at = -1
+  if (dir < 0) {
+    let i = p - 1
+    while (i >= 0 && !eligible(rest[i]!)) i--
+    if (i < 0) return order
+    const g = groupOf(rest[i]!)
+    while (g && i > 0 && groupOf(rest[i - 1]!) === g) i--
+    at = i
+  } else {
+    let i = p
+    while (i < rest.length && !eligible(rest[i]!)) i++
+    if (i >= rest.length) return order
+    const g = groupOf(rest[i]!)
+    while (g && i + 1 < rest.length && groupOf(rest[i + 1]!) === g) i++
+    at = i + 1
+  }
+  rest.splice(at, 0, ...members.filter((x) => inRun.has(x)))
+  return rest
+}

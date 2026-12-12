@@ -31,6 +31,23 @@ function matchDownloads(list: { name: string; path: string; ts: number }[] | und
     .map((d) => ({ kind: 'command' as const, title: d.name, url: `dl:${d.path}`, snippet: 'Download · Enter zeigt die Datei im Ordner' }))
 }
 
+/** "@laut", "@schlaf", "@doppelt" narrow the tab search to one kind of tab; more words filter further. */
+type TabScope = 'loud' | 'asleep' | 'dupe'
+const SCOPES: Record<string, TabScope> = { laut: 'loud', schlaf: 'asleep', schlafend: 'asleep', doppelt: 'dupe', dupliziert: 'dupe' }
+const SCOPE_NOTE: Record<TabScope, string> = { loud: 'spielt Ton', asleep: 'schläft', dupe: 'doppelt geöffnet' }
+
+// Same page twice: the address without fragment and trailing slash, case-folded. Only real pages count.
+const dupeKey = (u: string): string => u.replace(/#.*$/, '').replace(/\/+$/, '').toLowerCase()
+export function duplicateTabIds(tabs: TabInfo[]): Set<number> {
+  const by = new Map<string, number[]>()
+  for (const t of tabs) {
+    if (!/^https?:/i.test(t.url)) continue
+    const k = dupeKey(t.url)
+    by.set(k, [...(by.get(k) ?? []), t.id])
+  }
+  return new Set([...by.values()].filter((ids) => ids.length > 1).flat())
+}
+
 export function suggest(
   query: string,
   src: { tabs: TabInfo[]; history: History; bookmarks: Bookmarks; engine: string; httpsUpgrade: boolean; keywords?: Keyword[]; tabText?: Record<number, string>; readLater?: ReadItem[]; snoozed?: Snoozed[]; collected?: CollectedRow[]; downloads?: { name: string; path: string; ts: number }[]; memory?: Record<number, number>; now: number },
@@ -75,21 +92,26 @@ export function suggest(
   // "? <query>" or "@ <query>": dedicated full-text open tab search across all spaces
   if (q.startsWith('?') || q.startsWith('@')) {
     const tq = q.slice(1).trim().toLowerCase()
-    const words = tq.split(/\s+/).filter(Boolean)
+    let words = tq.split(/\s+/).filter(Boolean)
+    const scope = words.length && Object.hasOwn(SCOPES, words[0]!) ? SCOPES[words[0]!] : undefined
+    if (scope) words = words.slice(1)
+    const dupes = scope === 'dupe' ? duplicateTabIds(src.tabs) : undefined
+    const inScope = (t: TabInfo) => !scope || (scope === 'loud' ? t.audible : scope === 'asleep' ? t.sleeping : dupes!.has(t.id))
     const tabRows: Suggestion[] = src.tabs
-      .filter((t) => t.url !== 'about:blank')
+      .filter((t) => t.url !== 'about:blank' && inScope(t))
       .flatMap((t) => {
         const meta = `${t.customTitle ?? ''} ${t.title} ${t.url}`
         const body = src.tabText?.[t.id] ?? ''
         const metaOk = foldAll(meta, words)
         const bodyOk = !metaOk && !!body && foldAll(body, words)
         if (!metaOk && !bodyOk) return []
-        const snippet = bodyOk ? extractSnippet(body, words) : undefined
+        const snippet = bodyOk ? extractSnippet(body, words) : scope ? SCOPE_NOTE[scope] : undefined
         return [{ kind: 'tab' as const, title: t.customTitle || t.title || t.url, url: t.url, tabId: t.id, ...(snippet ? { snippet } : {}) }]
       })
       .slice(0, 12)
     // what the user kept on purpose (highlights, notes, reading list) is searched along with the open tabs
     const kept: Suggestion[] = searchCollected(src.collected ?? [], words, 6).map((c) => ({ kind: 'note' as const, title: c.title, url: c.url, snippet: snippetOf(c) }))
+    if (scope) return tabRows
     return [...tabRows, ...kept, ...matchDownloads(src.downloads, words, 4)]
   }
 

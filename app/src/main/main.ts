@@ -68,7 +68,7 @@ import { findArcSidebar } from './arcfile.ts'
 import { bump, parseStats, roll, type Stats } from '../core/stats.ts'
 import * as browserImport from './browserimport.ts'
 import { hostMatches, rulesFor } from '../core/sites.ts'
-import { addSplitPin, addPin, addSpace, emptyWorkspace, MAX_ESSENTIALS, neighbourSpace, parseWorkspace, removePin, removeSpace, renameSpace, setEssential, setPinUrl, setSpaceColor, setSpaceSleepAfter, toggleSpaceIsolation, type Workspace } from '../core/spaces.ts'
+import { addSplitPin, addPin, addSpace, emptyWorkspace, MAX_ESSENTIALS, neighbourSpace, parseWorkspace, removePin, removeSpace, renameSpace, setEssential, setPinUrl, setSpaceColor, setSpaceSearchEngine, setSpaceSleepAfter, toggleSpaceIsolation, type Workspace } from '../core/spaces.ts'
 import { newerRelease, releaseApi } from '../core/update.ts'
 import { defaultState, isGusearchDefault, parseUserChoice, PROGID } from '../core/defaultbrowser.ts'
 import { underPressure } from '../core/tabs.ts'
@@ -999,6 +999,9 @@ async function runCommand(id: string): Promise<void> {
     case 'snooze_list': setScreen('command', '! '); return
     case 'screen_time': showScreenTime(); return
     case 'memory': setScreen('command', '% '); return
+    case 'tabs_loud': setScreen('command', '@laut '); return
+    case 'tabs_asleep': setScreen('command', '@schlaf '); return
+    case 'tabs_dupes': setScreen('command', '@doppelt '); return
     case 'history_hour': forgetHistory(data.history.removeSince(Date.now() - 3_600_000), 'der letzten Stunde'); return
     case 'history_today': forgetHistory(data.history.removeSince(new Date().setHours(0, 0, 0, 0)), 'von heute'); return
     case 'history_site': if (host) forgetHistory(data.history.removeHost(host), `von ${host}`); return
@@ -1661,6 +1664,7 @@ function registerIpc(): void {
   on('space:rename', (id, name) => { ws = renameSpace(ws, str(id, 20), str(name, 100)); saveWorkspace() })
   on('space:remove', (id) => { const r = removeSpace(ws, str(id, 20)); if (r) { ws = r.w; tabs.moveSpace(id as string, r.moveTo); saveWorkspace() } })
   on('space:color', (id, color) => { ws = setSpaceColor(ws, str(id, 20), str(color, 9)); saveWorkspace() })
+  on('space:search-engine', (id, engine) => { ws = setSpaceSearchEngine(ws, str(id, 20), str(engine, 512)); saveWorkspace() })
   on('space:sleep-after', (id, minutes) => {
     const value = minutes === null ? null : num(minutes)
     ws = setSpaceSleepAfter(ws, str(id, 20), value)
@@ -1673,7 +1677,16 @@ function registerIpc(): void {
   on('split:ratio', (r) => tabs.setSplitRatio(num(r)))
   on('peek:keep', () => tabs.keepPeek())
   on('peek:close', () => tabs.closePeek())
-  on('clipboard:copy', (text) => { clipboard.writeText(str(text, 20_000)); toast({ id: 'cp' + Date.now(), text: 'Kopiert', done: true, ok: false }) })
+  on('clipboard:copy', (text) => {
+    try {
+      clipboard.writeText(str(text, 20_000))
+      toast({ id: 'cp' + Date.now(), text: 'Kopiert', done: true, ok: false })
+      return true
+    } catch {
+      toast({ id: 'cp' + Date.now(), text: 'Kopieren fehlgeschlagen', done: true, ok: false })
+      return false
+    }
+  })
   on('ui:top', (top) => {
     if (top === true) { win.contentView.addChildView(ui); ui.webContents.focus() }
     else { tabs.syncVisibility(); if (screen === 'browse') tabs.focusPage() }
@@ -1796,8 +1809,11 @@ function registerIpc(): void {
     if (!g) return
     const members = tabs.membersOf(g.id)
     Menu.buildFromTemplate([
+      { label: 'Neuer Tab in Gruppe', click: () => { const last = members[members.length - 1]; tabs.create('about:blank', true, '', { afterTabId: last, spaceId: g.spaceId }); if (g.collapsed) tabs.toggleGroup(g.id) } },
       { label: 'Gruppe umbenennen', click: () => send('group-rename', { id: g.id, name: g.name }) },
       { label: 'Farbe', submenu: Object.keys(PRESETS).map((c) => ({ label: COLOR_NAMES[c] ?? c, type: 'radio' as const, checked: g.color === c, click: () => tabs.setGroupColor(g.id, c) })) },
+      { label: 'Gruppe nach oben', click: () => tabs.moveGroup(g.id, -1) },
+      { label: 'Gruppe nach unten', click: () => tabs.moveGroup(g.id, 1) },
       { label: g.collapsed ? 'Gruppe aufklappen' : 'Gruppe einklappen', click: () => tabs.toggleGroup(g.id) },
       { label: 'Gruppe als Sitzung speichern', click: () => {
         const list = tabs.list().filter((x) => members.includes(x.id) && /^https?:/i.test(x.url))
@@ -2229,7 +2245,11 @@ function createWindow(): void {
     onFavicon: (wc, urls, priv) => { if (!priv) { const h = hostOf(wc.getURL()); if (h) void favicons.fetchFor(h, urls, wc.session) } },
     onViewCreated: (wc) => { wc.setWebRTCIPHandlingPolicy(webRtcPolicy()); ext.api.addTab(wc, win as never) },
     onActivated: (wc) => { ext.api.selectTab(wc); denyPendingExcept(wc.id) },
-    engine: () => ({ template: config.search.engine, httpsUpgrade: config.privacy.https_upgrade, keywords: config.keywords }),
+    engine: (spaceId) => {
+      const sid = spaceId ?? tabs?.current?.()?.spaceId
+      const space = sid ? ws.spaces.find((s) => s.id === sid) : undefined
+      return { template: space?.searchEngine || config.search.engine, httpsUpgrade: config.privacy.https_upgrade, keywords: config.keywords }
+    },
     cleanLinks: () => config.privacy.clean_links,
     rewrites: () => config.rewrites,
     blockPopups: () => config.privacy.block_popups,
@@ -2362,7 +2382,11 @@ function createSecondWindow(): void {
     onFavicon: (wc, urls, priv) => { if (!priv) { const h = hostOf(wc.getURL()); if (h) void favicons.fetchFor(h, urls, wc.session) } },
     onViewCreated: (wc) => { wc.setWebRTCIPHandlingPolicy(webRtcPolicy()); ext?.api.addTab(wc, w as never) },
     onActivated: (wc) => { ext?.api.selectTab(wc); denyPendingExcept(wc.id) },
-    engine: () => ({ template: config.search.engine, httpsUpgrade: config.privacy.https_upgrade, keywords: config.keywords }),
+    engine: (spaceId) => {
+      const sid = spaceId ?? tabs?.current?.()?.spaceId
+      const space = sid ? ws.spaces.find((s) => s.id === sid) : undefined
+      return { template: space?.searchEngine || config.search.engine, httpsUpgrade: config.privacy.https_upgrade, keywords: config.keywords }
+    },
     cleanLinks: () => config.privacy.clean_links,
     rewrites: () => config.rewrites,
     blockPopups: () => config.privacy.block_popups,

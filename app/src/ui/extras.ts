@@ -3,6 +3,7 @@
 import { ACTIONS, type ActionName } from '../core/actions.ts'
 import { label } from '../core/keys.ts'
 import { displayUrl } from '../core/address.ts'
+import { copyToClipboard } from '../core/clipboard.ts'
 import { ENGINES, engineByUrl } from '../core/engines.ts'
 import { MAX_START_LINKS, normalizeLinkUrl } from '../core/start.ts'
 import { LOOKS } from '../core/looks.ts'
@@ -72,7 +73,7 @@ export function mountExtras(ctx: Ctx) {
     $('s-main').scrollTop = 0
   }
   sq.addEventListener('input', filterSettings)
-  sq.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sq.value) { e.preventDefault(); e.stopPropagation(); sq.value = ''; filterSettings() } })
+  sq.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (sq.value) { sq.value = ''; filterSettings() } else sq.blur() } }) // first Escape clears, second leaves the field, the next one closes the settings
 
   function showPage(p: string): void {
     if (sq.value) { sq.value = ''; clearFilter() }
@@ -213,7 +214,7 @@ export function mountExtras(ctx: Ctx) {
     }
     const bits = [
       st.today ? item('shield', st.today.toLocaleString('de-DE'), `Heute ${st.today.toLocaleString('de-DE')} Tracker gestoppt`) : null,
-      asleep ? item('sleep', String(asleep), `${asleep} ${asleep === 1 ? 'Tab schläft' : 'Tabs schlafen'}`) : null,
+      asleep ? item('sleep', String(asleep), `${asleep} ${asleep === 1 ? 'Tab schläft' : 'Tabs schlafen'}: ohne Arbeitsspeicher und CPU, bis du sie öffnest`) : null,
       st.time ? el('span', { className: 'proof-item', textContent: st.time }) : null,
     ].filter((b): b is HTMLElement => !!b)
     proof.hidden = !bits.length
@@ -414,9 +415,13 @@ export function mountExtras(ctx: Ctx) {
     lines.push('', `curl -H "Authorization: Bearer <Schlüssel>" ${apiInfo.url}/v1/tabs`)
     $('api-box').textContent = lines.join('\n')
   }
-  const flash = (btn: HTMLElement, text: string) => { btn.dataset.label ??= btn.textContent ?? ''; btn.textContent = text; setTimeout(() => { btn.textContent = btn.dataset.label ?? '' }, 1800) }
-  $('api-copy-mcp').addEventListener('click', () => { if (apiInfo) void navigator.clipboard.writeText(apiInfo.mcp).then(() => flash($('api-copy-mcp'), 'Kopiert')).catch(() => {}) })
-  $('api-copy-token').addEventListener('click', () => { if (apiInfo?.token) void navigator.clipboard.writeText(apiInfo.token).then(() => flash($('api-copy-token'), 'Kopiert')).catch(() => {}) })
+  const flash = (btn: HTMLElement, text: string) => { btn.dataset.label ??= btn.innerHTML; btn.textContent = text; setTimeout(() => { btn.innerHTML = btn.dataset.label ?? '' }, 1800) } // innerHTML: a button with an icon gets it back
+  const copyText = (text: string): Promise<boolean> => copyToClipboard(() => gus.invoke('clipboard:copy', text))
+  const copyWithFeedback = async (text: string, btn: HTMLElement): Promise<void> => {
+    flash(btn, await copyText(text) ? 'Kopiert' : 'Kopieren fehlgeschlagen')
+  }
+  $('api-copy-mcp').addEventListener('click', () => { if (apiInfo) void copyWithFeedback(apiInfo.mcp, $('api-copy-mcp')) })
+  $('api-copy-token').addEventListener('click', () => { if (apiInfo?.token) void copyWithFeedback(apiInfo.token, $('api-copy-token')) })
   $('api-rotate').addEventListener('click', async () => {
     const btn = $('api-rotate')
     btn.dataset.label ??= btn.textContent ?? ''
@@ -468,7 +473,7 @@ export function mountExtras(ctx: Ctx) {
   }
   $('profile-add').addEventListener('click', async () => {
     const i = $<HTMLInputElement>('profile-new')
-    if (!i.value.trim()) return
+    if (!i.value.trim()) { i.focus(); return }
     await gus.invoke('profile:create', i.value)
     i.value = ''
     profileInfo = await gus.invoke<ProfileState>('profile:state')
@@ -495,7 +500,7 @@ export function mountExtras(ctx: Ctx) {
     const chk = $<HTMLButtonElement>('update-check')
     const busy = u.phase === 'checking' || u.phase === 'available' || u.phase === 'downloading'
     chk.disabled = busy
-    chk.textContent = u.phase === 'checking' ? 'Suche …' : u.phase === 'downloading' ? `Lädt ${u.percent}%` : 'Nach Updates suchen'
+    chk.textContent = u.phase === 'checking' ? 'Suche …' : u.phase === 'downloading' ? `Lädt … ${u.percent} %` : 'Nach Updates suchen'
     if (!d) return
     $('default-msg').textContent = !d.packaged
       ? 'Nur die installierte Version kann Standardbrowser werden'
@@ -639,6 +644,8 @@ export function mountExtras(ctx: Ctx) {
     renderStart,
     leftStart: () => { wasBlank = false },
     hideTip,
+    flash,
+    copyText,
     /** Called after every config event. */
     onConfig(): void {
       const c = cfg()

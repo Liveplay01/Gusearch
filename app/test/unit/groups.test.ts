@@ -55,3 +55,17 @@ test('parseGroups keeps valid entries and drops the rest', () => {
   ])
   assert.deepEqual(parseGroups('kaputt', ['s1']), [])
 })
+
+test('moveRun: run jumps over a single tab or a whole other group', async () => {
+  const { moveRun } = await import('../../src/core/groups.ts')
+  const of = (id: number) => (id === 2 || id === 3 ? 'g1' : id === 5 || id === 6 ? 'g2' : undefined)
+  const all = () => true
+  assert.deepEqual(moveRun([1, 2, 3, 4, 5, 6], [2, 3], -1, of, all), [2, 3, 1, 4, 5, 6])
+  assert.deepEqual(moveRun([1, 2, 3, 4, 5, 6], [2, 3], 1, of, all), [1, 4, 2, 3, 5, 6])
+  assert.deepEqual(moveRun([1, 4, 2, 3, 5, 6], [2, 3], 1, of, all), [1, 4, 5, 6, 2, 3]) // over group g2 as a whole
+  assert.deepEqual(moveRun([1, 2, 3, 4, 5, 6], [5, 6], -1, of, all), [1, 2, 3, 5, 6, 4])
+  assert.deepEqual(moveRun([2, 3, 1], [2, 3], -1, of, all), [2, 3, 1], 'already first')
+  assert.deepEqual(moveRun([1, 2, 3], [2, 3], 1, of, all), [1, 2, 3], 'already last')
+  assert.deepEqual(moveRun([9, 1, 2, 3], [2, 3], -1, of, (x) => x !== 9), [9, 2, 3, 1], 'pinned tab 9 is not a neighbour')
+  assert.deepEqual(moveRun([1, 2, 3], [2, 3], -1, of, (x) => x !== 1), [1, 2, 3], 'only ineligible neighbours: stays')
+})

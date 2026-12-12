@@ -118,7 +118,7 @@ export type NotesPayload = {
 // Everything the UI may ask main to do. Anything else is rejected in the preload and in main.
 export const INVOKE_CHANNELS = [
   'tab:new', 'tab:new-private', 'tab:hint', 'tab:activate', 'tab:close', 'tab:reopen', 'tab:mute', 'tab:rename', 'tab:split-with', 'win:min', 'win:max', 'win:close', 'win:new',
-  'space:set', 'space:add', 'space:rename', 'space:remove', 'space:isolate', 'space:color', 'space:sleep-after', 'pin:toggle', 'pin:open', 'pin:remove',
+  'space:set', 'space:add', 'space:rename', 'space:remove', 'space:isolate', 'space:color', 'space:search-engine', 'space:sleep-after', 'pin:toggle', 'pin:open', 'pin:remove',
   'nav:go', 'nav:back', 'nav:forward', 'nav:reload', 'nav:stop',
   'screen:set', 'page:rect', 'suggest', 'split:ratio', 'peek:keep', 'peek:close', 'clipboard:copy', 'ui:top',
   'find:start', 'find:next', 'find:stop',

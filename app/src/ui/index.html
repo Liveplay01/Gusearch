@@ -109,7 +109,7 @@
     </div>
 
     <footer class="side-foot">
-      <div class="toast" id="toast" hidden>
+      <div class="toast" id="toast" hidden role="status">
         <span class="toast-text" id="toast-text"></span>
         <span class="toast-bar" id="toast-bar" hidden><span id="toast-fill"></span></span>
         <button class="ghost" id="toast-pause" hidden>Pausieren</button>
@@ -429,7 +429,7 @@
             <div class="row"><div class="lbl"><b>Gusearch</b><small id="about-version">Version wird geladen …</small></div>
               <button class="ghost" id="update-check">Nach Updates suchen</button></div>
             <div class="row"><div class="lbl"><b>Update</b><small id="update-msg">Noch nicht geprüft</small>
-                <div class="upd-bar" id="update-bar" role="progressbar" aria-label="Update wird geladen" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div></div>
+                <div class="prog-bar" id="update-bar" role="progressbar" aria-label="Update wird geladen" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div></div>
               <div class="inline"><button class="ghost solid" id="update-install" hidden>Neu starten und installieren</button></div></div>
             <div class="row stack" id="update-notes-row" hidden><div class="lbl"><b>Das ist neu</b><small class="upd-notes" id="update-notes"></small></div></div>
             <div class="row"><div class="lbl"><b>Im Hintergrund nach Updates suchen</b><small>Täglich eine kurze Anfrage an GitHub. Geladen wird nur eine neue Version, nie ungefragt neu gestartet</small></div>
@@ -519,7 +519,8 @@
               <button class="switch" role="switch" aria-checked="false" aria-label="Cookies beim Beenden löschen" data-set="privacy.clear_on_exit" data-bool></button></div>
             <div class="row stack"><label class="lbl" for="proxy-url"><b>Proxy</b><small id="proxy-msg">Leer = System-Proxy, sonst http/https/socks4/socks5://host:port</small></label>
               <input class="field" id="proxy-url" type="text" spellcheck="false" autocomplete="off" placeholder="socks5://127.0.0.1:9050" data-set="privacy.proxy" data-msg="proxy-msg"></div>
-            <div class="row"><div class="lbl"><b>VPN (Tor)</b><small id="vpn-msg">Gratis, ohne Konto. Leitet nur diesen Browser über das Tor-Netz, nicht den ganzen Rechner. Langsamer als normal</small></div>
+            <div class="row"><div class="lbl"><b>VPN (Tor)</b><small id="vpn-msg">Gratis, ohne Konto. Leitet nur diesen Browser über das Tor-Netz, nicht den ganzen Rechner. Langsamer als normal</small>
+              <div class="prog-bar" id="vpn-bar" role="progressbar" aria-label="VPN wird geladen" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div></div>
               <button class="switch" role="switch" aria-checked="false" aria-label="VPN" data-set="privacy.vpn" data-bool></button></div>
             <div class="row"><label class="lbl" for="vpn-country"><b>VPN-Ausgang</b><small>Land, in dem du auftauchst. „Automatisch“ ist schneller</small></label>
               <select class="field pick" id="vpn-country" aria-label="VPN-Ausgang"></select></div>
@@ -555,6 +556,7 @@
         <input id="cmd-input" type="text" role="combobox" aria-expanded="true" aria-controls="cmd-list" aria-autocomplete="list" placeholder="Suchen oder Adresse eingeben" autocomplete="off" spellcheck="false">
       </div>
       <div class="cmd-list" id="cmd-list" role="listbox" aria-label="Vorschläge"></div>
+      <div class="sr-only" id="cmd-status" role="status"></div>
       <div class="cmd-foot"><button type="button" data-prefix="&gt;"><kbd>&gt;</kbd>Befehle</button><button type="button" data-prefix="?"><kbd>?</kbd>Offene Tabs durchsuchen</button><button type="button" data-prefix="="><kbd>=</kbd>Rechnen</button><span><kbd>Alt</kbd><kbd>Enter</kbd>in neuem Tab</span></div>
     </div>
   </div>

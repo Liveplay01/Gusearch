@@ -159,14 +159,25 @@ function dropTarget(e: DragEvent): { before: number | null; el: HTMLElement | nu
   }
   return { before: null, el: els[els.length - 1] ?? null, after: true }
 }
+// A link dragged in from a page or another window opens in a new tab. Only the types are readable during the drag, the address when it is dropped.
+const outsideDrag = (e: DragEvent): boolean => dragId === null && dragItem === null && !!e.dataTransfer && ['text/uri-list', 'text/plain'].some((t) => e.dataTransfer!.types.includes(t))
+const droppedUrl = (dt: DataTransfer): string => {
+  const list = dt.getData('text/uri-list').split(/\r?\n/).find((l) => l && !l.startsWith('#'))?.trim() ?? ''
+  const text = dt.getData('text/plain').trim()
+  return /^https?:\/\//i.test(list) ? list : /^https?:\/\/\S+$/i.test(text) ? text : ''
+}
 tabList.addEventListener('dragover', (e) => {
+  if (outsideDrag(e)) { e.preventDefault(); e.dataTransfer!.dropEffect = 'copy'; tabList.setAttribute('data-over', ''); return }
   if (dragId === null) return
   e.preventDefault()
   clearDrop()
   const d = dropTarget(e)
   d.el?.setAttribute('data-drop', d.after ? 'after' : 'before')
 })
+tabList.addEventListener('dragleave', (e) => { if (!tabList.contains(e.relatedTarget as Node | null)) tabList.removeAttribute('data-over') })
 tabList.addEventListener('drop', (e) => {
+  tabList.removeAttribute('data-over')
+  if (outsideDrag(e)) { e.preventDefault(); const u = droppedUrl(e.dataTransfer!); if (u) void gus.invoke('nav:go', u, true); return }
   if (dragId === null) return
   e.preventDefault()
   const d = dropTarget(e)
@@ -285,6 +296,7 @@ function retire(el: HTMLElement, animate: boolean): void {
   window.setTimeout(() => el.remove(), EXIT_MS + 60)
 }
 let lastSpace: string | null = null
+let lastActive: number | null = null
 let enterNew = false
 
 function renderTabs(): void {
@@ -334,7 +346,9 @@ function renderTabs(): void {
   }
   tabList.append(newTabBtn)
   newTabBtn.toggleAttribute('data-active', tabsState.active === null) // no tab yet: only "New tab" is highlighted
-  if (hadFocus && document.activeElement === document.body) tabEls.get(tabsState.active ?? -1)?.focus()
+  if (refocusTab !== null && tabEls.has(refocusTab)) { tabEls.get(refocusTab)!.focus(); refocusTab = null }
+  else if (hadFocus && document.activeElement === document.body) tabEls.get(tabsState.active ?? -1)?.focus()
+  if (tabsState.active !== lastActive) { lastActive = tabsState.active; tabEls.get(lastActive ?? -1)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) } // Ctrl+Tab in a long list must not leave the new tab out of sight
 
   const sleeping = tabsState.tabs.filter((t) => t.sleeping).length
   const stat = $('stat')
@@ -448,12 +462,27 @@ function renderPins(): void {
   pinsEl.replaceChildren(...tiles)
 }
 
+// Double click on the empty part of the list opens a tab, as on the tab strip of any other browser.
+tabList.addEventListener('dblclick', (e) => { if (e.target === tabList && !arranging()) void gus.invoke('tab:new') })
+let refocusTab: number | null = null // a tab that was moved with the keyboard keeps the focus it had
 tabList.addEventListener('keydown', (e) => {
-  const els = [...tabList.querySelectorAll<HTMLElement>('.tab:not([data-closing])')]
+  const els = [...tabList.querySelectorAll<HTMLElement>('.tab:not([data-closing]):not([hidden])')] // a tab folded into a collapsed group cannot take focus
   const i = els.indexOf(document.activeElement as HTMLElement)
   if (i < 0) return
   const next = body.dataset.layout === 'top' ? 'ArrowRight' : 'ArrowDown'
   const prev = body.dataset.layout === 'top' ? 'ArrowLeft' : 'ArrowUp'
+  if (e.altKey && (e.key === next || e.key === prev)) { // moving a tab must not need a drag: Alt + arrow
+    e.preventDefault()
+    const to = i + (e.key === next ? 1 : -1)
+    if (to < 0 || to >= els.length) return
+    const id = Number(els[i]!.dataset.id)
+    const before = e.key === next ? (els[to + 1] ? Number(els[to + 1]!.dataset.id) : null) : Number(els[to]!.dataset.id)
+    refocusTab = id
+    window.setTimeout(() => { if (refocusTab === id) refocusTab = null }, 800)
+    void gus.invoke('tab:move', id, before)
+    return
+  }
+  if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); els[e.key === 'Home' ? 0 : els.length - 1]!.focus(); return }
   if (e.key === next || e.key === prev) { e.preventDefault(); els[(i + (e.key === next ? 1 : els.length - 1)) % els.length]!.focus() }
   else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); els[i]!.click() }
   else if (e.key === 'Delete') { e.preventDefault(); void gus.invoke('tab:close', Number(els[i]!.dataset.id)) }
@@ -486,6 +515,7 @@ function renderTopbar(): void {
   reload.setAttribute('aria-label', loading ? 'Laden abbrechen' : 'Neu laden')
   reload.firstElementChild!.firstElementChild!.setAttribute('href', loading ? '#i-x' : '#i-reload')
   setShown($('loadbar'), loading && screen === 'browse', 380) // finishes with a sweep before it goes
+  $('stage').setAttribute('aria-busy', String(loading)) // the bar is for the eyes only
   const fail = cur?.error
   $('fail').hidden = !fail
   body.toggleAttribute('data-error', !!fail)
@@ -521,7 +551,14 @@ $('btn-reload').addEventListener('click', () => {
 $('btn-star').addEventListener('click', () => void gus.invoke('bookmark:toggle'))
 $('btn-sidebar').addEventListener('click', toggleSidebar)
 $('btn-sidebar-open').addEventListener('click', toggleSidebar)
-$('fail-retry').addEventListener('click', () => void gus.invoke('nav:reload'))
+$('fail-retry').addEventListener('click', () => { // answers at once, and a second click while it works does nothing
+  const b = $('fail-retry')
+  if (b.dataset.busy) return
+  b.dataset.busy = ''
+  b.textContent = 'Lädt …'
+  window.setTimeout(() => { delete b.dataset.busy; b.textContent = 'Erneut versuchen' }, 1200)
+  void gus.invoke('nav:reload')
+})
 $('fail-archive').addEventListener('click', () => void gus.invoke('cmd:run', 'archive'))
 $('btn-settings').addEventListener('click', () => void gus.invoke('screen:set', screen === 'settings' ? 'browse' : 'settings'))
 $('zoom').addEventListener('click', () => void gus.invoke('cmd:run', 'zoom_reset'))
@@ -584,8 +621,9 @@ function showPermission(p: { id: number; origin: string; text: string }): void {
   permId = p.id
   $('perm-text').textContent = `${p.origin.replace(/^https?:\/\//, '')} möchte ${p.text}`
   renderTopRow()
-  $('perm-allow').focus()
+  $('perm-deny').focus() // the safe answer is the one under a stray Enter or Space; granting takes a deliberate move
 }
+$('perm').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); answer(false) } })
 function renderTopRow(): void {
   $('perm').hidden = permId === 0
   pill.parentElement!.hidden = permId !== 0 || findState.open
@@ -603,6 +641,7 @@ const cmdList = $('cmd-list')
 let rows: Suggestion[] = []
 let sel = 0
 let seq = 0
+let settled = 0 // the last request whose rows are on screen; while it lags behind seq the list belongs to an older keystroke
 // Ctrl+L puts the current address in the field, selected. While it is untouched the list shows what you came back to (open tabs, bookmarks, recent visits), not matches for the address.
 let pristine = ''
 
@@ -653,6 +692,7 @@ function renderRows(): void {
   if (!rows.length && cmdInput.value.startsWith('>')) frag.append(Object.assign(document.createElement('div'), { className: 'cmd-group', textContent: 'Kein Befehl gefunden. Tippe „>“, um alle Befehle zu sehen.' }))
   cmdList.replaceChildren(frag)
   cmdInput.setAttribute('aria-activedescendant', rows.length && sel >= 0 ? `cmd-row-${sel}` : '')
+  $('cmd-status').textContent = rows.length ? `${rows.length} ${rows.length === 1 ? 'Vorschlag' : 'Vorschläge'}` : ''
 }
 
 async function forgetVisit(url: string): Promise<void> {
@@ -680,6 +720,7 @@ async function refresh(): Promise<void> {
   const untouched = pristine !== '' && typed === pristine
   const r = (await gus.invoke<Suggestion[]>('suggest', untouched ? '' : typed)).filter((x) => !(untouched && x.kind === 'history' && x.url === pristine))
   if (n !== seq) return // a newer keystroke already asked
+  settled = n
   rows = r
   sel = untouched ? -1 : 0 // untouched: nothing is picked, Enter reloads the address in the field
   const fill = r[0]?.fill
@@ -711,7 +752,13 @@ cmdInput.addEventListener('input', (e) => {
 cmdInput.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowDown') { e.preventDefault(); select(sel + 1) }
   else if (e.key === 'ArrowUp') { e.preventDefault(); select(sel - 1) }
-  else if (e.key === 'Enter') { e.preventDefault(); commit(sel, e.altKey, e.ctrlKey || e.metaKey) }
+  else if (e.key === 'PageDown' || e.key === 'PageUp') { e.preventDefault(); if (rows.length) select(Math.max(0, Math.min(rows.length - 1, sel + (e.key === 'PageDown' ? 5 : -5)))) }
+  else if (e.key === 'Delete' && e.shiftKey) { // Shift+Delete forgets the picked visit, as in other browsers
+    const r = rows[sel]
+    const row = cmdList.querySelector<HTMLElement>(`#cmd-row-${sel}`)
+    if (r?.kind === 'history' && row) { e.preventDefault(); void dismiss(row, () => forgetVisit(r.url)) }
+  }
+  else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); commit(settled === seq ? sel : -1, e.altKey, e.ctrlKey || e.metaKey) } // rows from an older keystroke must not decide: what is typed goes
   else if (e.key === 'Escape') { e.preventDefault(); closeCommand() }
   else if (e.key === 'Tab') {
     e.preventDefault() // focus stays in the field: it is the only control
@@ -722,8 +769,14 @@ cmdInput.addEventListener('keydown', (e) => {
 overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) closeCommand() })
 overlay.querySelectorAll<HTMLElement>('.cmd-foot [data-prefix]').forEach((b) => b.addEventListener('click', () => { cmdInput.value = b.dataset.prefix!; cmdInput.focus(); void refresh() })) // the hints are buttons: no need to remember the sign
 
-// Back online: a tab that failed for lack of network tries again by itself.
-window.addEventListener('online', () => { if (tabsState.tabs.find((t) => t.id === tabsState.active)?.error) void gus.invoke('nav:reload') })
+// Network events are hints, not proof of internet access. Only retry a navigation explicitly failed for no connection.
+window.addEventListener('online', () => {
+  const error = tabsState.tabs.find((t) => t.id === tabsState.active)?.error
+  const retry = error?.title === 'Keine Internetverbindung'
+  showToast({ id: 'net', text: retry ? 'Netzwerk meldet Verbindung. Seite wird erneut versucht' : 'Netzwerk meldet wieder Verbindung', done: true, ok: false })
+  if (retry) void gus.invoke('nav:reload')
+})
+window.addEventListener('offline', () => showToast({ id: 'net', text: 'Netzwerk meldet offline. Einzelne Seiten können trotzdem erreichbar sein', done: true, ok: false }))
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && screen === 'settings' && !(document.activeElement instanceof HTMLInputElement)) { e.preventDefault(); void gus.invoke('screen:set', 'browse') }
 })
@@ -852,10 +905,14 @@ function renderVpn(): void {
   if (document.activeElement !== vpnCountry) vpnCountry.value = cfg.config.privacy.vpn_country
   const msg = $('vpn-msg')
   msg.classList.toggle('bad', v.phase === 'error')
+  const vbar = $('vpn-bar')
+  vbar.hidden = v.phase !== 'installing' && v.phase !== 'connecting'
+  vbar.setAttribute('aria-valuenow', String(v.percent))
+  vbar.querySelector('i')!.style.transform = `scaleX(${v.percent / 100})`
   const vb = $('btn-vpn')
   vb.dataset.state = v.phase
-  vb.setAttribute('aria-label', v.phase === 'on' ? 'VPN verbunden. Klick schaltet es aus' : v.phase === 'connecting' ? `VPN verbindet … ${v.percent} %. Klick bricht ab` : v.phase === 'error' ? `VPN-Fehler: ${v.message}` : 'VPN aus. Klick schaltet es an')
-  msg.textContent = v.phase === 'connecting' ? `Verbindet … ${v.percent} %` : v.phase === 'on' ? 'Verbunden. Dieser Browser läuft über das Tor-Netz' : v.phase === 'error' ? v.message : 'Gratis, ohne Konto. Leitet nur diesen Browser über das Tor-Netz, nicht den ganzen Rechner. Langsamer als normal'
+  vb.setAttribute('aria-label', v.phase === 'on' ? 'VPN verbunden. Klick schaltet es aus' : v.phase === 'installing' ? `VPN wird geladen … ${v.percent} %. Klick bricht ab` : v.phase === 'connecting' ? `VPN verbindet … ${v.percent} %. Klick bricht ab` : v.phase === 'error' ? `VPN-Fehler: ${v.message}` : 'VPN aus. Klick schaltet es an')
+  msg.textContent = v.phase === 'installing' ? `Tor wird einmalig geladen … ${v.percent} %` : v.phase === 'connecting' ? `Verbindet … ${v.percent} %` : v.phase === 'on' ? 'Verbunden. Dieser Browser läuft über das Tor-Netz' : v.phase === 'error' ? v.message : 'Gratis, ohne Konto. Leitet nur diesen Browser über das Tor-Netz, nicht den ganzen Rechner. Langsamer als normal'
 }
 
 $('settings').addEventListener('click', async (e) => {
@@ -883,6 +940,8 @@ document.querySelectorAll<HTMLInputElement>('#settings input.field[data-set]').f
     msg.dataset.was ??= msg.textContent ?? ''
     msg.textContent = r.ok ? 'Gespeichert' : r.error ?? 'Ungültig'
     msg.classList.toggle('bad', !r.ok)
+    clearTimeout(Number(msg.dataset.t))
+    if (r.ok) msg.dataset.t = String(window.setTimeout(() => { msg.textContent = msg.dataset.was ?? '' }, 2500)) // the confirmation steps back, the hint under the label returns
     if (!r.ok) input.value = String(getPath(input.dataset.set!))
   })
 })
@@ -959,13 +1018,26 @@ function renderSpaceSettings(): void {
     sleep.title = 'Der globale Speicherschutz kann bei hohem RAM-Verbrauch trotzdem Tabs schlafen legen.'
     sleep.addEventListener('change', () => void gus.invoke('space:sleep-after', s.id, sleep.value === '' ? null : Number(sleep.value)))
     sleepRow.append(sleepLabel, sleep)
-    entry.append(row, sleepRow)
+    const searchRow = document.createElement('div')
+    searchRow.className = 'row'
+    const searchLabel = Object.assign(document.createElement('span'), { className: 'si-lbl', textContent: 'Suchmaschine dieses Space' })
+    const search = Object.assign(document.createElement('input'), {
+      type: 'text',
+      className: 'field',
+      placeholder: 'Global (wie in Einstellungen)',
+      value: s.searchEngine ?? '',
+      title: 'Optional: URL-Vorlage mit %s. Leer = globale Suchmaschine.',
+    })
+    search.setAttribute('aria-label', `Suchmaschine von ${s.name}`)
+    search.addEventListener('change', () => void gus.invoke('space:search-engine', s.id, search.value.trim()))
+    searchRow.append(searchLabel, search)
+    entry.append(row, sleepRow, searchRow)
     return entry
   }))
 }
 $('space-add').addEventListener('click', async () => {
   const i = $<HTMLInputElement>('space-new')
-  if (!i.value.trim()) return
+  if (!i.value.trim()) { i.focus(); return } // nothing to add: the field is where the next step is
   await gus.invoke('space:add', i.value)
   i.value = ''
 })
@@ -1348,19 +1420,26 @@ function renderSync(s: SyncStatus): void {
   $('sync-blocked').textContent = `${s.blocked.map((k) => names[k]).join(', ')}: Nichts wurde auf dem Server gelöscht.`
   ;($('sync-now') as HTMLButtonElement).disabled = s.busy
 }
-let confirmTimer: number | undefined
+// A destructive button asks once ("Wirklich löschen?") before it acts. Losing focus or waiting 4 s takes the question back; the icon comes back with the label.
 function twoStep(btn: HTMLElement, ask: string, run: () => void): void {
+  let timer: number | undefined
+  const disarm = () => { clearTimeout(timer); if (btn.dataset.armed) { delete btn.dataset.armed; btn.innerHTML = btn.dataset.label! } }
   btn.addEventListener('click', () => {
-    if (btn.dataset.armed) { clearTimeout(confirmTimer); delete btn.dataset.armed; btn.textContent = btn.dataset.label!; run(); return }
-    btn.dataset.label = btn.textContent ?? ''
+    if (btn.dataset.armed) { disarm(); run(); return }
+    btn.dataset.label = btn.innerHTML
     btn.dataset.armed = '1'
     btn.textContent = ask
-    confirmTimer = window.setTimeout(() => { delete btn.dataset.armed; btn.textContent = btn.dataset.label! }, 4000)
+    timer = window.setTimeout(disarm, 4000)
   })
+  btn.addEventListener('blur', disarm)
 }
 $('sync-enable').addEventListener('click', async () => {
   const msg = $('sync-msg')
-  const r = await gus.invoke<{ ok: boolean; error?: string }>('sync:enable', $<HTMLInputElement>('sync-url').value, $<HTMLInputElement>('sync-key').value || undefined)
+  const btn = $('sync-enable')
+  if (btn.dataset.busy) return // connecting takes a moment: one try at a time, and the button says so
+  btn.dataset.busy = ''
+  btn.textContent = 'Verbindet …'
+  const r = await gus.invoke<{ ok: boolean; error?: string }>('sync:enable', $<HTMLInputElement>('sync-url').value, $<HTMLInputElement>('sync-key').value || undefined).finally(() => { delete btn.dataset.busy; btn.textContent = 'Verbinden' })
   msg.classList.toggle('bad', !r.ok)
   msg.textContent = r.ok ? 'Verbunden' : r.error ?? 'Fehlgeschlagen'
   if (r.ok) $<HTMLInputElement>('sync-key').value = ''
@@ -1374,7 +1453,10 @@ const tabsSyncBlocked = () => lastSync?.blocked ?? []
 $('sync-reveal').addEventListener('click', async () => {
   const k = await gus.invoke<string | null>('sync:key')
   $('sync-key-show').textContent = k ? `Schlüssel: ${k}` : 'Schlüssel nicht lesbar'
-  if (k) void navigator.clipboard.writeText(k).then(() => { $('sync-key-show').textContent = `Schlüssel (kopiert): ${k}` }).catch(() => {})
+  if (k) {
+    const copied = await extras.copyText(k)
+    $('sync-key-show').textContent = copied ? `Schlüssel (kopiert): ${k}` : `Schlüssel: ${k} (Kopieren fehlgeschlagen)`
+  }
 })
 $('sync-disable').addEventListener('click', () => void gus.invoke('sync:disable'))
 twoStep($('sync-wipe'), 'Wirklich löschen?', () => void gus.invoke('sync:wipe'))
@@ -1413,7 +1495,7 @@ $('ext-install').addEventListener('click', async () => {
   const msg = $('ext-msg')
   btn.disabled = true
   msg.classList.remove('bad')
-  msg.textContent = 'Lädt von Google herunter …'
+  msg.textContent = 'Lädt von Google …'
   const r = await gus.invoke<{ ok: boolean; error?: string }>('ext:install', $<HTMLInputElement>('ext-input').value)
   btn.disabled = false
   msg.textContent = r.ok ? 'Installiert' : r.error ?? 'Fehlgeschlagen'
@@ -1422,7 +1504,7 @@ $('ext-install').addEventListener('click', async () => {
 })
 $('cfg-open').addEventListener('click', () => void gus.invoke('config:open'))
 $('code-toggle').addEventListener('click', () => { const on = !$('settings').hasAttribute('data-code'); $('settings').toggleAttribute('data-code', on); $('code-toggle').setAttribute('aria-checked', String(on)) })
-$('hist-clear').addEventListener('click', async () => { await gus.invoke('history:clear'); $('hist-msg').textContent = 'Verlauf gelöscht' })
+twoStep($('hist-clear'), 'Wirklich löschen?', () => void gus.invoke('history:clear').then(() => { $('hist-msg').textContent = 'Verlauf gelöscht' }))
 
 // ───── appearance from config ─────
 const RADIUS: Record<string, string> = { pill: '999px', round: '10px', square: '4px' }
@@ -1517,7 +1599,8 @@ let toastDone = false
 function showToast(t: Toast): void {
   toastId = t.id
   setShown(toastEl, true)
-  $('toast-text').textContent = t.done ? (t.ok ? `${t.saved ? 'Gespeichert' : 'Geladen'}: ${t.text}` : t.text) : `Lädt: ${t.text}`
+  const msg = t.pausable && t.paused ? t.text : t.done ? (t.ok ? `${t.saved ? 'Gespeichert' : 'Geladen'}: ${t.text}` : t.text) : `Lädt: ${t.text}`
+  if ($('toast-text').textContent !== msg) $('toast-text').textContent = msg // the toast is a live region: a progress tick must not read the same words again
   const bar = $('toast-bar')
   bar.hidden = !!t.done || t.progress === undefined
   $('toast-fill').style.setProperty('--p', String(t.progress ?? 0)) // CSSOM, allowed under the CSP
@@ -1528,11 +1611,23 @@ function showToast(t: Toast): void {
   if (t.open) { $('toast-reveal').textContent = t.open; $('toast-reveal').hidden = false }
   $('toast-pause').hidden = !t.pausable || !!t.done
   $('toast-pause').textContent = t.paused ? 'Fortsetzen' : 'Pausieren'
-  $('toast-text').textContent = t.pausable && t.paused ? t.text : $('toast-text').textContent
   if (!!t.done !== toastDone) { toastDone = !!t.done; if (toastDone) { slideIn($('toast-text')); bump($('toast-reveal'), 1.12) } } // the result arrives with a little motion
   clearTimeout(toastTimer)
-  if (t.done) toastTimer = window.setTimeout(() => { setShown(toastEl, false); void gus.invoke('toast:dismiss', t.id) }, t.undo ? 6000 : t.open ? 30_000 : 10_000)
+  toastEnd = t.done ? { id: t.id, ms: t.undo ? 6000 : t.open ? 30_000 : 10_000 } : null
+  toastRun(toastEnd?.ms ?? 0)
 }
+// A message that is being read or aimed at does not vanish under the pointer or the keyboard focus; it leaves a moment after both are gone.
+let toastEnd: { id: string; ms: number } | null = null
+function toastRun(ms: number): void {
+  clearTimeout(toastTimer)
+  if (!toastEnd || toastEl.matches(':hover, :focus-within')) return
+  const { id } = toastEnd
+  toastTimer = window.setTimeout(() => { setShown(toastEl, false); void gus.invoke('toast:dismiss', id) }, ms)
+}
+toastEl.addEventListener('mouseenter', () => clearTimeout(toastTimer))
+toastEl.addEventListener('focusin', () => clearTimeout(toastTimer))
+for (const ev of ['mouseleave', 'focusout']) toastEl.addEventListener(ev, () => toastRun(Math.min(toastEnd?.ms ?? 0, 4000)))
+toastEl.addEventListener('keydown', (e) => { if (e.key === 'Escape' && toastEnd) { e.stopPropagation(); setShown(toastEl, false); void gus.invoke('toast:dismiss', toastEnd.id); toastEnd = null } })
 $('toast-pause').addEventListener('click', () => void gus.invoke('toast:pause', toastId))
 $('toast-reveal').addEventListener('click', () => {
   if (toastOpen) void gus.invoke('toast:open', toastId)
@@ -1668,7 +1763,7 @@ const runSiteCommand = (id: string) => {
 $('si-hide').addEventListener('click', () => runSiteCommand('hide_element'))
 $('si-reset-hidden').addEventListener('click', () => runSiteCommand('reset_hidden'))
 $('si-clear-perms').addEventListener('click', () => void gus.invoke<SiteInfoState | null>('site:clear-permissions').then(renderSiteInfo))
-$('si-clear').addEventListener('click', () => { closeSiteInfo(); void gus.invoke('site:clear') })
+twoStep($('si-clear'), 'Wirklich löschen?', () => { closeSiteInfo(); void gus.invoke('site:clear') })
 $('si-qr').addEventListener('click', () => { closeSiteInfo(); void gus.invoke<{ url: string; title: string; svg: string } | null>('qr:get').then((q) => { if (q) showQr(q) }) })
 
 // ───── QR code modal ─────
@@ -1689,7 +1784,10 @@ gus.on('qr', showQr)
 $('qr-close').addEventListener('click', closeQr)
 $('qr-stop').addEventListener('click', () => { void gus.invoke('phone:stop'); closeQr() })
 qrOverlay.addEventListener('mousedown', (e) => { if (e.target === qrOverlay) closeQr() })
-$('qr-copy').addEventListener('click', () => { if (qrUrl) void gus.invoke('clipboard:copy', qrUrl) })
+$('qr-copy').addEventListener('click', async () => {
+  if (!qrUrl) return
+  extras.flash($('qr-copy'), await extras.copyText(qrUrl) ? 'Kopiert' : 'Kopieren fehlgeschlagen') // the toast sits behind the dialog: the button itself confirms
+})
 
 // ───── marginalia & notes drawer ─────
 const notesDrawer = $('notes-drawer')
@@ -1733,6 +1831,7 @@ const saveNotesSoon = () => {
     void gus.invoke('notes:save', notesUrl, $<HTMLTextAreaElement>('notes-page').value, $<HTMLTextAreaElement>('notes-scratch').value)
   }, 300)
 }
+notesDrawer.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); toggleNotesDrawer(false); $('btn-notes').focus() } })
 $('notes-page').addEventListener('input', saveNotesSoon)
 $('notes-scratch').addEventListener('input', saveNotesSoon)
 window.addEventListener('keydown', (e) => {
@@ -1744,6 +1843,7 @@ gus.on('tabs', (s: TabsState) => {
   tabsState = s
   applyColors()
   renderSpaces(); renderPins(); renderTabs(); renderTopbar(); renderSpaceSettings(); updateLive()
+  if (!tabOverlay.hidden) renderTabOverlay() // the overview follows the tabs: a tab closed from it leaves the list
   if (!notesDrawer.hidden) void gus.invoke<NotesPayload>('notes:get').then(renderNotes)
 })
 gus.on('profile', (s: ProfileState) => { profileInfo = s; renderProfile() })
@@ -1802,6 +1902,8 @@ function renderTabOverlay(): void {
     !q || t.title.toLowerCase().includes(q) || t.url.toLowerCase().includes(q) || displayUrl(t.url).toLowerCase().includes(q)
   )
   tabOverlayCount.textContent = `${tabs.length} ${tabs.length === 1 ? 'Tab' : 'Tabs'}`
+  const at = overlayRows().indexOf(document.activeElement as HTMLElement) // a row that disappears (closed here, or by a page) hands its focus to a neighbour
+  if (!tabs.length) { tabOverlayList.replaceChildren(Object.assign(document.createElement('p'), { className: 'lib-empty', textContent: q ? 'Kein Tab gefunden. Versuch ein anderes Wort.' : 'Keine Tabs offen.' })); if (at >= 0) tabOverlayInput.focus(); return }
   tabOverlayList.replaceChildren(...tabs.map((t) => {
     const row = document.createElement('div')
     row.className = 'tab-grid-row'
@@ -1836,17 +1938,30 @@ function renderTabOverlay(): void {
     row.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); void gus.invoke('tab:activate', t.id); closeTabOverlay() }
       else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); e.stopPropagation(); void gus.invoke('tab:close', t.id) }
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+        e.preventDefault()
+        const all = overlayRows()
+        const to = e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : all.indexOf(row) + (e.key === 'ArrowDown' ? 1 : -1)
+        if (to < 0) tabOverlayInput.focus(); else all[Math.min(to, all.length - 1)]!.focus()
+      }
     })
     return row
   }))
+  if (at >= 0 && !tabOverlayList.contains(document.activeElement)) (overlayRows()[Math.min(at, tabs.length - 1)] ?? tabOverlayInput).focus()
 }
+const overlayRows = (): HTMLElement[] => [...tabOverlayList.querySelectorAll<HTMLElement>('.tab-grid-row')]
+tabOverlayInput.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown') { e.preventDefault(); overlayRows()[0]?.focus() }
+  else if (e.key === 'Enter') { e.preventDefault(); overlayRows()[0]?.click() } // type, Enter: the first hit
+})
 
 $('tab-overlay-close').addEventListener('click', closeTabOverlay)
 $('tab-overlay-done').addEventListener('click', closeTabOverlay)
 tabOverlayInput.addEventListener('input', renderTabOverlay)
 tabOverlay.addEventListener('mousedown', (e) => { if (e.target === tabOverlay) closeTabOverlay() })
 
-$('tab-overlay-close-all').addEventListener('click', () => {
+// Closing everything cannot be undone with one key, so the button asks once.
+twoStep($('tab-overlay-close-all'), 'Wirklich alle schließen?', () => {
   const toClose = [...tabsState.tabs].filter((t) => !t.sleeping)
   for (const t of toClose) void gus.invoke('tab:close', t.id)
   closeTabOverlay()
@@ -1865,3 +1980,42 @@ window.addEventListener('keydown', (e) => {
   if (e.ctrlKey && e.shiftKey && e.key === 'A') { e.preventDefault(); openTabOverlay() }
   else if (e.key === 'Escape' && !tabOverlay.hidden) { e.preventDefault(); closeTabOverlay() }
 })
+
+// ───── dialogs: focus moves in, stays in (Tab) and goes back to where it came from ─────
+const dialogs = ['welcome', 'tab-overlay', 'site-info-overlay', 'qr-overlay'].map((id) => $(id))
+const dialogOpen = new Map(dialogs.map((d) => [d, !d.hidden]))
+let lastOutside: HTMLElement | null = null // the last control outside every dialog that had focus: where a closing dialog hands it back
+const focusables = (d: HTMLElement): HTMLElement[] => [...d.querySelectorAll<HTMLElement>('button, input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter((x) => !(x as HTMLButtonElement).disabled && x.offsetParent !== null)
+document.addEventListener('focusin', (e) => { if (e.target instanceof HTMLElement && !dialogs.some((d) => d.contains(e.target as Node))) lastOutside = e.target })
+const dialogWatch = new MutationObserver((list) => {
+  for (const { target } of list) {
+    const d = target as HTMLElement
+    const open = !d.hidden
+    if (open === dialogOpen.get(d)) continue
+    dialogOpen.set(d, open)
+    if (open) { if (!d.contains(document.activeElement)) { const f = focusables(d); (f.find((x) => x.matches('.ghost.solid')) ?? f[0])?.focus() } } // on the main button, so Enter confirms and Escape leaves
+    else if (lastOutside?.isConnected && (!document.activeElement || document.activeElement === body || d.contains(document.activeElement))) lastOutside.focus({ preventScroll: true }) // the hidden button may still be the active element until the next frame
+  }
+})
+dialogs.forEach((d) => dialogWatch.observe(d, { attributes: true, attributeFilter: ['hidden'] }))
+window.addEventListener('keydown', (e) => {
+  if (e.key !== 'Tab') return
+  const d = dialogs.find((x) => !x.hidden && !x.hasAttribute('data-leaving'))
+  const f = d ? focusables(d) : []
+  if (!d || !f.length) return
+  const i = f.indexOf(document.activeElement as HTMLElement)
+  if (e.shiftKey ? i <= 0 : i < 0 || i === f.length - 1) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0]!.focus() } // aria-modal is a promise: Tab does not walk out behind the dialog
+})
+
+// ───── forms: Enter does what the button beside the field does; the text of a switch is part of the switch ─────
+for (const [field, button] of [['space-new', 'space-add'], ['profile-new', 'profile-add'], ['snap-name', 'snap-save'], ['start-link-url', 'start-link-add'], ['ext-input', 'ext-install'], ['sync-url', 'sync-enable'], ['sync-key', 'sync-enable']] as const) {
+  $(field).addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); $(button).click() } })
+}
+$('start-link-name').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); $('start-link-url').focus() } })
+for (const box of [$('settings'), $('site-info')]) {
+  box.addEventListener('click', (e) => {
+    const row = (e.target as HTMLElement).closest<HTMLElement>('.row > .lbl, .row > .si-lbl')?.parentElement
+    const sw = row?.querySelectorAll<HTMLElement>(':scope > .switch')
+    if (sw?.length === 1 && getSelection()?.isCollapsed !== false) sw[0]!.click() // a drag over the words selects them and does not flip anything
+  })
+}

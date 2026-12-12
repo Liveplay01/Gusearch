@@ -38,4 +38,5 @@ Search's calm minimalism (one field, tabs, page) plus a deliberately open custom
 
 - Design language follows gustaff.dev: tokens in docs/03-designsprache.md (warm neutral light/dark, orange `#E8651A` accent, pill shapes, spring easing, Inter).
 - Voice: short, direct, self-deprecating in empty states; serious and exact in errors and security warnings.
+- Colour and wording have fixed meanings: accent moving = loading (downloads too), accent steady = on/active, ink = selected, red = error. New UI follows docs/25-farb-und-sprachregeln.md.
 - Working title "Gusearch"; the name and icon "Search" belong to Office Commun and must not be reused.
