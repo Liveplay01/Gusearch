@@ -19,7 +19,7 @@ export { ACTIONS, type ActionName }
 
 export type Config = {
   appearance: { theme: 'light' | 'dark' | 'system' | 'schedule'; dark_from: string; dark_until: string; style: 'solid' | 'glass'; accent: string; accent_from_page: boolean; sidebar_tint: 'off' | 'soft' | 'bold'; icon: 'accent' | 'white' | 'black'; tab_radius: string | number; layout: 'left' | 'right' | 'compact' | 'top'; density: 'compact' | 'normal' | 'roomy'; ui_scale: number; sidebar_width: number; shortcut_hints: boolean; theme_css: string; fast_mode: boolean; liquid: boolean; hide_controls: boolean }
-  start: { background: 'none' | 'dawn' | 'ocean' | 'forest' | 'dusk' | 'graphite' | 'image'; search: boolean; links: 'bookmarks' | 'custom' | 'off'; clock: boolean; shelf: boolean }
+  start: { background: 'none' | 'dawn' | 'ocean' | 'forest' | 'dusk' | 'graphite' | 'image'; links: 'bookmarks' | 'custom' | 'off'; clock: boolean; shelf: boolean }
   api: { enabled: boolean; port: number; allow_control: boolean; remote_debugging: boolean; debug_port: number }
   search: { engine: string; mail: string; translate: string; builtin_keywords: boolean }
   tabs: { sleep_after_minutes: number; max_awake: number; restore_session: boolean; close_after_hours: number; auto_pip: boolean; mouse_gestures: boolean; home: string; tidy_after_hours: number; pin_links: 'tab' | 'peek'; share_site_process: boolean }
@@ -115,7 +115,6 @@ const SCHEMA: Record<string, Record<string, Rule>> = {
   },
   start: {
     background: { t: 'enum', values: ['none', 'dawn', 'ocean', 'forest', 'dusk', 'graphite', 'image'], def: 'none' },
-    search: { t: 'bool', def: true },
     links: { t: 'enum', values: ['bookmarks', 'custom', 'off'], def: 'bookmarks' },
     clock: { t: 'bool', def: false },
     shelf: { t: 'bool', def: true },

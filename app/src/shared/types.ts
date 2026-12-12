@@ -38,6 +38,8 @@ export type Suggestion = {
   tabId?: number
   snippet?: string
   swatch?: string
+  /** Inline completion: the text the address field fills in, the typed part kept as typed. */
+  fill?: string
 }
 
 export type BlockInfo = { id: string; name: string; description: string; slot: string; type: string; label: string; category: string; icon: string; url: string; command: string; order: number; builtin: boolean; enabled: boolean; error?: string }
@@ -112,7 +114,7 @@ export type NotesPayload = {
 
 // Everything the UI may ask main to do. Anything else is rejected in the preload and in main.
 export const INVOKE_CHANNELS = [
-  'tab:new', 'tab:new-private', 'tab:hint', 'tab:activate', 'tab:close', 'tab:reopen', 'tab:mute', 'tab:rename', 'tab:split-with', 'win:min', 'win:max', 'win:close',
+  'tab:new', 'tab:new-private', 'tab:hint', 'tab:activate', 'tab:close', 'tab:reopen', 'tab:mute', 'tab:rename', 'tab:split-with', 'win:min', 'win:max', 'win:close', 'win:new',
   'space:set', 'space:add', 'space:rename', 'space:remove', 'space:isolate', 'space:color', 'pin:toggle', 'pin:open', 'pin:remove',
   'nav:go', 'nav:back', 'nav:forward', 'nav:reload', 'nav:stop',
   'screen:set', 'page:rect', 'suggest', 'split:ratio', 'peek:keep', 'peek:close', 'clipboard:copy', 'ui:top',
@@ -124,7 +126,7 @@ export const INVOKE_CHANNELS = [
   'sync:status', 'sync:enable', 'sync:now', 'sync:force', 'sync:disable', 'sync:wipe', 'sync:key',
   'menu:tab', 'menu:pin', 'menu:address', 'keys:capture', 'custom:open', 'profile:open',
   'ext:list', 'ext:install', 'ext:remove',
-  'menu:main', 'menu:shell', 'start:get', 'start:shelf', 'tab:card', 'stats:get', 'import:detect', 'import:run', 'welcome:state', 'welcome:done', 'start:links-set', 'start:pick-image', 'start:clear-image', 'api:info', 'api:rotate',
+  'menu:main', 'menu:shell', 'start:get', 'start:shelf', 'tab:card', 'stats:get', 'import:detect', 'import:run', 'welcome:state', 'welcome:done', 'start:links-set', 'start:pick-image', 'start:clear-image', 'api:info', 'api:rotate', 'peek:open',
   'qr:get', 'notes:get', 'notes:save', 'notes:highlight-rm', 'notes:scroll',
   'site:info', 'site:toggle-blocker', 'site:toggle-dusk', 'site:toggle-js', 'site:set-zoom', 'site:toggle-awake', 'site:toggle-history', 'site:clear-permissions', 'site:clear',
   'profile:state', 'profile:menu', 'profile:create', 'profile:rename', 'profile:color', 'profile:switch', 'profile:remove',
@@ -137,5 +139,5 @@ export const INVOKE_CHANNELS = [
 ] as const
 export type InvokeChannel = (typeof INVOKE_CHANNELS)[number]
 
-export const EVENT_CHANNELS = ['tabs', 'screen', 'settings-page', 'config', 'find', 'toast', 'fullscreen', 'sidebar', 'focus', 'focus-set', 'sync', 'drag', 'permission', 'favicon', 'library', 'window', 'rename', 'group-rename', 'qr', 'notes', 'site-info', 'profile', 'update', 'welcome', 'near'] as const
+export const EVENT_CHANNELS = ['tabs', 'screen', 'settings-page', 'config', 'find', 'toast', 'fullscreen', 'sidebar', 'focus', 'focus-set', 'sync', 'drag', 'permission', 'favicon', 'library', 'window', 'rename', 'group-rename', 'qr', 'notes', 'site-info', 'profile', 'update', 'welcome', 'near', 'widevine'] as const
 export type EventChannel = (typeof EVENT_CHANNELS)[number]

@@ -1,5 +1,6 @@
 // Command-bar rows: calculator/conversions, what Enter would do, full-text tab search, bookmarks, history. Pure.
 import { displayUrl, resolveInput } from './address.ts'
+import { completeInline } from './autocomplete.ts'
 import { evaluateCommandBar } from './calc.ts'
 import { findCommands } from './commands.ts'
 import type { Bookmarks, History } from './history.ts'
@@ -128,6 +129,10 @@ export function suggest(
   const kw = exactKeyword(q, src.keywords ?? [])
   if (kw) { try { push({ kind: 'go', title: new URL(kw.url).origin, url: new URL(kw.url).origin, snippet: `Tab: hier suchen (${new URL(kw.url).hostname.replace(/^www\./, '')})` }) } catch { /* bad template: no row */ } }
 
+  // "appl" -> "apple.com": the field is filled in, so the first row is that address and Enter opens it
+  const fill = query === query.trimEnd() && !kw ? completeInline(query, src) : null
+  const fillTo = fill ? resolveInput(fill, src.engine, src.httpsUpgrade) : null
+  if (fill && fillTo?.kind === 'url') push({ kind: 'go', title: fill, url: fillTo.url, fill })
   const r = resolveInput(q, src.engine, src.httpsUpgrade, src.keywords)
   if (r) push({ kind: r.kind === 'url' ? 'go' : 'search', title: q, url: r.url })
   for (const m of tabMatches.slice(0, 4)) push({ kind: 'tab', title: m.tab.customTitle || m.tab.title || m.tab.url, url: m.tab.url, tabId: m.tab.id, ...(m.snippet ? { snippet: m.snippet } : {}) })

@@ -8,7 +8,11 @@ import { suggest } from '../../src/core/suggest.ts'
 import { History, Bookmarks } from '../../src/core/history.ts'
 import { addSpace, parseWorkspace, toggleSpaceIsolation } from '../../src/core/spaces.ts'
 import { rulesFor } from '../../src/core/sites.ts'
-import type { TabInfo } from '../../src/shared/types.ts'
+import { INVOKE_CHANNELS, type TabInfo } from '../../src/shared/types.ts'
+
+test('IPC invoke channel allowlist contains no duplicate handlers', () => {
+  assert.equal(new Set(INVOKE_CHANNELS).size, INVOKE_CHANNELS.length)
+})
 
 test('calc: math, percentage, hex/bin, colors, and units work offline', () => {
   assert.equal(evaluateCommandBar('24 * 15')?.value, '360')

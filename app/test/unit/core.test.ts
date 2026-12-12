@@ -81,7 +81,7 @@ test('suggest: first row is what Enter does, duplicates collapse, tabs carry the
   history.add('https://docs.example.org/', 'Example Docs', 1)
   bookmarks.toggle('https://docs.example.org/', 'Example Docs', 1)
   const src = { tabs: [tab(7, 'Example Docs', 'https://docs.example.org/')], history, bookmarks, engine: 'https://duckduckgo.com/?q=%s', httpsUpgrade: true, now: 2 }
-  const rows = suggest('docs', src)
+  const rows = suggest('example docs', src)
   assert.equal(rows[0]!.kind, 'search')
   assert.equal(rows.find((r) => r.kind === 'tab')!.tabId, 7)
   assert.equal(rows.filter((r) => r.url === 'https://docs.example.org/').length, 2) // tab + bookmark; the history row is a duplicate and dropped

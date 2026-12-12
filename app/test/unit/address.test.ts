@@ -52,3 +52,39 @@ test('isLocal: local http is not flagged, public http is', () => {
   assert.equal(isLocal('file:///C:/x.html'), true)
   assert.equal(isLocal('http://example.com/'), false)
 })
+
+import { completeInline } from '../../src/core/autocomplete.ts'
+import { suggest } from '../../src/core/suggest.ts'
+import { History, Bookmarks } from '../../src/core/history.ts'
+
+const NOW = Date.now()
+const mk = (urls: string[] = []) => {
+  const history = new History()
+  urls.forEach((u) => history.add(u, '', NOW))
+  return { history, bookmarks: new Bookmarks(), now: NOW }
+}
+
+test('inline completion: typed prefix grows to a known site', () => {
+  assert.equal(completeInline('appl', mk()), 'apple.com')
+  assert.equal(completeInline('wiki', mk()), 'wikipedia.org')
+  assert.equal(completeInline('www.goo', mk()), 'www.google.com')
+  assert.equal(completeInline('https://git', mk()), 'https://github.com')
+})
+test('inline completion: own history beats the built-in list', () => {
+  const src = mk(['https://appleseed.example/a', 'https://appleseed.example/b'])
+  assert.equal(completeInline('appl', src), 'appleseed.example')
+})
+test('inline completion: nothing for words, one letter, numbers or finished hosts', () => {
+  assert.equal(completeInline('a', mk()), null)
+  assert.equal(completeInline('apple pie', mk()), null)
+  assert.equal(completeInline('192.168', mk()), null)
+  assert.equal(completeInline('apple.com', mk()), null)
+  assert.equal(completeInline('zzzzqq', mk()), null)
+})
+test('suggest: the completed address is the first row, Enter opens it', () => {
+  const src = { tabs: [], ...mk(), engine: DEFAULT_ENGINE, httpsUpgrade: true }
+  const rows = suggest('appl', src)
+  assert.equal(rows[0]?.fill, 'apple.com')
+  assert.equal(rows[0]?.url, 'https://apple.com/')
+  assert.equal(suggest('appl ', src)[0]?.fill, undefined)
+})

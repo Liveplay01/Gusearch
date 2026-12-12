@@ -45,6 +45,7 @@ import { Blocker } from './blocker.ts'
 import { SyncService } from './sync.ts'
 import { Favicons } from './favicons.ts'
 import { packLook, unpackLook } from '../core/lookpack.ts'
+import { Updater } from './updater.ts'
 import { buildRequest, parseReply } from '../core/summarize.ts'
 import { isBlocked, parseHosts, remainingText } from '../core/focus.ts'
 import { hintLabels } from '../core/hints.ts'
@@ -66,7 +67,6 @@ import { hostMatches, rulesFor } from '../core/sites.ts'
 import { addSplitPin, addPin, addSpace, emptyWorkspace, neighbourSpace, parseWorkspace, removePin, removeSpace, renameSpace, setPinUrl, setSpaceColor, toggleSpaceIsolation, type Workspace } from '../core/spaces.ts'
 import { newerRelease, releaseApi } from '../core/update.ts'
 import { defaultState, isGusearchDefault, parseUserChoice, PROGID } from '../core/defaultbrowser.ts'
-import { Updater } from './updater.ts'
 import { underPressure } from '../core/tabs.ts'
 import { preconnectTarget } from '../core/preconnect.ts'
 import { activeProfile, addProfile, DEFAULT_PROFILE_ID, emptyProfiles, parseProfiles, profileFromArgs, removeProfile, renameProfile, setProfileColor, validProfileId, type Profiles } from '../core/profiles.ts'
@@ -120,6 +120,7 @@ let win: BaseWindow
 let ui: WebContentsView
 let libWin: BaseWindow | undefined // the library: its own window while the layout is being arranged
 let libView: WebContentsView | undefined
+let peekWin: BaseWindow | undefined // flüchtiges Vorschaufenster für Links (Peek)
 let tabs: TabManager
 let ext: Extensions
 let blocker: Blocker
@@ -616,6 +617,7 @@ function toggleBookmark(): void {
 function run(a: ActionName): void {
   const cur = tabs.current()
   switch (a) {
+    case 'new_window': createSecondWindow(); break
     case 'new_tab': tabs.deselect(); setScreen('command', ''); break // "Neuer Tab" lights up; the tab itself is made when an address is entered
     case 'close_tab': if (tabs.active !== null) tabs.close(tabs.active); break
     case 'focus_bar': setScreen('command', cur && cur.url !== 'about:blank' ? cur.url : ''); break
@@ -1595,6 +1597,7 @@ function registerIpc(): void {
   on('win:min', () => win.minimize())
   on('win:max', () => { if (win.isMaximized()) win.unmaximize(); else win.maximize() })
   on('win:close', () => win.close())
+  on('win:new', () => createSecondWindow())
   on('nav:go', (input, newTab) => {
     const text = str(input)
     if (newTab === true) tabs.create(text, true)
@@ -1725,6 +1728,7 @@ function registerIpc(): void {
       { label: 'Adresse ohne Tracking kopieren', enabled: web, click: () => clipboard.writeText(cleanUrl(cur!.url)) },
       { label: 'Als Markdown-Link kopieren', enabled: web, click: () => clipboard.writeText(`[${(cur!.customTitle || cur!.title || cur!.url).replace(/[[\]]/g, '')}](${cur!.url})`) },
       { label: 'QR-Code dieser Seite', enabled: web, click: () => void runCommand('qr_code') },
+      { label: 'In Vorschau öffnen', enabled: web, click: () => { void openPeek(str(cur!.url, 512), str(cur!.customTitle || cur!.title || '', 200)) } },
       { type: 'separator' },
       { label: 'Website-Info und Datenschutz', enabled: web, click: () => void runCommand('site_info') },
     ]).popup()
@@ -1952,9 +1956,10 @@ function registerIpc(): void {
   on('site:clear', () => runCommand('clear_site'))
   on('profile:state', () => profileState())
   on('profile:menu', () => profileMenu())
-  on('update:state', () => updater.get())
-  on('update:check', () => { checkForUpdate(true) })
-  on('update:install', () => updater.install())
+  on('update:state', () => updater?.get())
+  on('update:check', () => { void updater?.check(true) })
+  on('update:install', () => updater?.install())
+  on('peek:open', (url, title) => { void openPeek(str(url, 512), typeof title === 'string' ? str(title, 200) : '') })
   on('default:status', () => defaultBrowserStatus())
   on('default:open', () => openDefaultBrowserSettings())
   on('profile:create', (name) => {
@@ -2174,6 +2179,9 @@ function createWindow(): void {
     pushProfiles()
     applyShellCss()
     send('sync', sync.status())
+    // Opened with nothing to show: the address bar is only marked (like after Tab); the first keystroke opens the big search.
+    const cur = tabs.current()
+    if (screen === 'browse' && (!cur || cur.url === 'about:blank')) { ui.webContents.focus(); send('arm-bar') }
   })
 
   // Restore: only the active tab gets a renderer, every other tab starts asleep.
@@ -2196,6 +2204,7 @@ function createWindow(): void {
   tabs.currentWc()?.once('did-finish-load', () => T('page-loaded'))
 
   win.show()
+  if (!tabs.currentWc()) ui.webContents.focus() // nothing to show: the shell holds the keyboard, so the marked address bar gets the first key
   if (process.env.GUS_TEST_PORT) win.setAlwaysOnTop(true, 'screen-saver') // test runs: keeps other windows out of screen grabs
   // Test hook only exists when the debug port env is set: faster scan and a clock skew, so sleeping is testable without waiting 20 minutes.
   const test = !!process.env.GUS_TEST_PORT
@@ -2208,6 +2217,145 @@ function createWindow(): void {
   win.on('close', () => data.flush('session.json', saveSession))
 }
 
+// Zweites Fenster (Strg+N): eigenes Fenster, eigene WebView, eigener TabManager.
+// Teilt die globalen Ressourcen (Data, Blocker, Extensions, Sync, Favicons) mit dem ersten Fenster.
+function createSecondWindow(): void {
+  const dark = nativeTheme.shouldUseDarkColors
+  const w = new BaseWindow({
+    width: 900, height: 640, minWidth: 640, minHeight: 420, show: false,
+    backgroundColor: (dark ? CHROME.dark : CHROME.light).bg,
+    title: 'Gusearch',
+    icon: nativeImage.createFromPath(join(__dirname, 'icons', `gusearch-${iconVariant()}.png`)),
+    titleBarStyle: 'hidden',
+    ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 16, y: 16 } } : {}),
+  })
+  const ses = session.fromPartition('persist:main')
+  const u = new WebContentsView({
+    webPreferences: { session: ses, preload: join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
+  })
+  u.setBackgroundColor('#00000000')
+  w.contentView.addChildView(u)
+  const layoutUi = () => { const [wdt = 0, hgt = 0] = w.getContentSize(); u.setBounds({ x: 0, y: 0, width: wdt, height: hgt }); secondTabs?.layout() }
+  w.on('resize', layoutUi)
+  w.on('closed', () => u.webContents.close())
+  const uiWc = u.webContents
+  uiWc.setWindowOpenHandler(() => ({ action: 'deny' }))
+  uiWc.on('will-navigate', (e) => e.preventDefault())
+  uiWc.on('before-input-event', (e, input) => { if (input.type === 'keyDown' && onKey(input)) e.preventDefault() })
+  blocker?.addSession(ses)
+  const secondTabs = new TabManager({
+    win: w,
+    ui: u,
+    sessionFor: (priv, spaceId) => priv ? privSes : ses,
+    spaceId: () => ws.spaces[0]!.id,
+    onClosed: (title) => { undoBatch = 0; send('toast', { id: 'closed2' + Date.now(), text: title ? `Geschlossen: ${title}` : 'Tab geschlossen', done: true, ok: false, undo: true }) },
+    blockedCount: (id) => blocker.blocked(id),
+    onMainNavigation: (id) => blocker.reset(id),
+    onPageReady: applySiteRules,
+    onFavicon: (wc, urls, priv) => { if (!priv) { const h = hostOf(wc.getURL()); if (h) void favicons.fetchFor(h, urls, wc.session) } },
+    onViewCreated: (wc) => { wc.setWebRTCIPHandlingPolicy(webRtcPolicy()); ext?.api.addTab(wc, w as never) },
+    onActivated: (wc) => { ext?.api.selectTab(wc); denyPendingExcept(wc.id) },
+    engine: () => ({ template: config.search.engine, httpsUpgrade: config.privacy.https_upgrade, keywords: config.keywords }),
+    cleanLinks: () => config.privacy.clean_links,
+    rewrites: () => config.rewrites,
+    blockPopups: () => config.privacy.block_popups,
+    mailTemplate: () => config.search.mail,
+    closeAfterHours: () => config.tabs.close_after_hours,
+    autoPip: () => config.tabs.auto_pip,
+    mouseGestures: () => config.tabs.mouse_gestures,
+    onOpenCommand: () => setScreen('command', ''),
+    sleepAfterMinutes: () => config.tabs.sleep_after_minutes,
+    keepAwakeFor: (url) => { const h = hostOf(url); return !!h && awakeHosts.some((h2) => hostMatches(h, h2)) },
+    maxAwake: () => config.tabs.max_awake,
+    memoryPressure: () => { const m = process.getSystemMemoryInfo(); return underPressure(m.free, m.total) },
+    onChange: pushTabs,
+    onFind: (f) => { find = { ...find, ...f }; send('find', find) },
+    onVisit: (url, title) => { if (noHistoryHosts.some((h) => hostMatches(hostOf(url), h))) return; const v = data.history.add(url, title, Date.now()); if (v) data.appendVisit(v) },
+    onTitle: (url, title) => { if (noHistoryHosts.some((h) => hostMatches(hostOf(url), h))) return; data.history.setTitle(url, title); const v = data.history.get(url); if (v) data.appendVisit(v) },
+    onKey: (input) => onKey(input),
+    onFullscreen: (on) => { w.setFullScreen(on); u.setVisible(!on); secondTabs.setFullscreen(on) },
+    isBookmarked: (u2) => data.bookmarks.has(u2),
+    settingsOpen: () => screen === 'settings' || screen === 'layout',
+    runAction: (a) => { if (a in ACTIONS) run(a as ActionName) },
+    runCommand: (id) => void runCommand(id),
+    gesture: (strokes) => gestureTarget(strokes, config.gestures, (id) => id in ACTIONS || ALL_COMMANDS.some((c) => c.id === id)),
+    runGesture: (id) => { if (id in ACTIONS) run(id as ActionName); else void runCommand(id) },
+    pinLinksPeek: () => config.tabs.pin_links === 'peek',
+    focusBlock,
+    onLeave: takeThumb,
+    onExternal: (url) => askExternal(url),
+    readLater: (url, title) => addToReadLater(url, title),
+  })
+  layoutUi()
+  uiWc.loadFile(join(__dirname, 'ui', 'index.html'))
+  uiWc.once('did-finish-load', () => {
+    uiWc.setZoomFactor(config.appearance.ui_scale / 100)
+    sendConfig()
+    pushTabs()
+    const cur = secondTabs.current()
+    if (!cur || cur.url === 'about:blank') { u.webContents.focus(); send('arm-bar') }
+  })
+  w.show()
+  if (!secondTabs.currentWc()) u.webContents.focus()
+  // Session wiederherstellen (gleiche Tabs wie im ersten Fenster)
+  try {
+    const st = JSON.parse(data.read('session.json') ?? '{}')
+    const saved = config.tabs.restore_session ? st.tabs ?? [] : []
+    if (saved.length) {
+      const ids = saved.map((t: { url: string; title: string; spaceId?: string; pinId?: string; lastActive?: number; customTitle?: string; groupId?: string }) => {
+        const space = ws.spaces.some((s) => s.id === t.spaceId) ? t.spaceId! : ws.spaces[0]!.id
+        return secondTabs.createSleeping(t.url, t.title, space, ws.pins.some((p) => p.id === t.pinId) ? t.pinId : undefined, typeof t.lastActive === 'number' ? t.lastActive : undefined, t.customTitle, t.groupId)
+      })
+      secondTabs.reconcile(ws.spaces.map((s) => s.id), ws.pins.map((p) => p.id))
+      secondTabs.activate(ids[Math.min((st as { active?: number }).active ?? 0, ids.length - 1)]!)
+    } else if (config.tabs.home) {
+      secondTabs.create(config.tabs.home, true)
+    }
+  } catch { /* session unreadable: start fresh */ }
+  openFromArgv(process.argv.slice(app.isPackaged ? 1 : 2))
+}
+
+// Peek: flüchtiges Vorschaufenster für Links. Klein, immer im Vordergrund, kein Rahmen, schliesst sich selbst.
+function openPeek(url: string, title: string): void {
+  if (peekWin && !peekWin.isDestroyed()) { peekWin.focus(); return }
+  const p = new BaseWindow({
+    width: 560, height: 360, minWidth: 320, minHeight: 200, show: false,
+    backgroundColor: '#00000000',
+    title: `Vorschau – ${title || url}`,
+    icon: nativeImage.createFromPath(join(__dirname, 'icons', `gusearch-${iconVariant()}.png`)),
+    titleBarStyle: 'hidden',
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    frame: false,
+    ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 14, y: 14 } } : {}),
+  })
+  const pv = new WebContentsView({
+    webPreferences: { session: session.fromPartition('persist:main'), preload: join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
+  })
+  pv.setBackgroundColor('#00000000')
+  p.contentView.addChildView(pv)
+  const layoutPeek = () => { const [wdt = 0, hgt = 0] = p.getContentSize(); pv.setBounds({ x: 0, y: 0, width: wdt, height: hgt }) }
+  p.on('resize', layoutPeek)
+  p.on('closed', () => { pv.webContents.close(); peekWin = undefined })
+  const pwc = pv.webContents
+  pwc.setWindowOpenHandler(() => ({ action: 'deny' }))
+  pwc.on('will-navigate', (e) => e.preventDefault())
+  pwc.on('did-finish-load', () => {
+    pwc.setZoomFactor(config.appearance.ui_scale / 100)
+    // Overlay mit Schliessen- und "Als Tab behalten"-Button, oben über der Webseite eingeblendet
+    const css = '.peek-gs-overlay{position:fixed;top:0;left:0;right:0;height:44px;background:#1C1916;border-bottom:1px solid rgba(255,255,255,.065);color:#EDE8E0;font-family:system-ui,-apple-system,Segoe UI,Roboto;z-index:2147483647;display:flex;align-items:center;gap:8px;padding:0 12px;-webkit-app-region:drag}.peek-gs-overlay button{-webkit-app-region:no-drag;background:none;border:none;color:inherit;cursor:pointer;padding:6px 12px;font-size:13px;border-radius:6px;font-family:inherit}.peek-gs-overlay button:hover{background:rgba(255,255,255,.08)}.peek-gs-overlay .peek-gs-keep{background:#EDE8E0;color:#0F0D0B;font-weight:600}.peek-gs-overlay .peek-gs-keep:hover{opacity:.9}.peek-gs-url{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:#C9C1B6}'
+    const js = `(function(){const bar=document.createElement('div');bar.className='peek-gs-overlay';bar.innerHTML='<button class="peek-gs-close" title="Schliessen">✕</button><span class="peek-gs-url">${url.replace(/'/g, "\\'")}</span><button class="peek-gs-keep" title="Als Tab behalten">Als Tab behalten</button>';document.documentElement.insertBefore(bar, document.documentElement.firstChild);bar.querySelector('.peek-gs-close').onclick=()=>window.close();bar.querySelector('.peek-gs-keep').onclick=()=>{if(window.gus){window.gus.invoke('peek:keep',{url:${JSON.stringify(url)},title:${JSON.stringify(title)}})}window.close()}})()`
+    void pwc.insertCSS(css).catch(() => {})
+    void pwc.executeJavaScript(js, true).catch(() => {})
+  })
+  layoutPeek()
+  pwc.loadURL(url + (url.includes('?') ? '&' : '?') + `peek=1&t=${encodeURIComponent(title || '')}&ttl=10000`)
+  peekWin = p
+  p.show()
+  p.focus()
+}
+
+// IPC-Handler für Peek werden in registerIpc() verbunden (unten).
 app.on('second-instance', (_e, argv) => {
   if (win.isMinimized()) win.restore()
   win.focus()
@@ -2260,7 +2408,8 @@ app.on('before-quit', (e) => {
 type Components = { whenReady: () => Promise<void> }
 const widevine = (): Components | undefined => (electron as unknown as { components?: Components }).components
 app.whenReady().then(async () => {
-  try { await widevine()?.whenReady() } catch (e) { console.error('widevine: not available:', e instanceof Error ? e.message : e) }
+  const widevineReady = await widevine()?.whenReady().then(() => true).catch(() => false)
+  send('widevine', { available: !!widevineReady })
   T('ready')
   data = new Data(app.getPath('userData'))
   if (!data.has('config.toml')) data.write('config.toml', readFileSync(join(__dirname, 'defaults', 'config.toml'), 'utf8'))

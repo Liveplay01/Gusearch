@@ -519,6 +519,24 @@ pill.addEventListener('click', () => {
   const url = tabsState.tabs.find((t) => t.id === tabsState.active)?.url ?? ''
   void gus.invoke('screen:set', 'command', url === 'about:blank' ? '' : url)
 })
+// Marked, not open: the bar shows where the keys go. The first character opens the big search with it already typed.
+let openedByTyping = false
+function openByTyping(text: string): void {
+  openedByTyping = true
+  void gus.invoke('screen:set', 'command', text)
+}
+pill.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.key.length !== 1 || e.key === ' ') return
+  e.preventDefault()
+  openByTyping(e.key)
+})
+pill.addEventListener('paste', (e) => {
+  const text = e.clipboardData?.getData('text') ?? ''
+  if (!text.trim()) return
+  e.preventDefault()
+  openByTyping(text)
+})
+gus.on('arm-bar', () => { if (screen === 'browse') pill.focus() })
 function toggleSidebar(): void {
   if (body.dataset.sidebar === 'hidden') delete body.dataset.sidebar
   else body.dataset.sidebar = 'hidden'
@@ -622,7 +640,7 @@ function renderRows(): void {
     }
     frag.append(el)
   })
-  if (!rows.length && cmdInput.value.startsWith('>')) frag.append(Object.assign(document.createElement('div'), { className: 'cmd-group', textContent: 'Kein Befehl gefunden' }))
+  if (!rows.length && cmdInput.value.startsWith('>')) frag.append(Object.assign(document.createElement('div'), { className: 'cmd-group', textContent: 'Kein Befehl gefunden. Tippe „>“, um alle Befehle zu sehen.' }))
   cmdList.replaceChildren(frag)
   cmdInput.setAttribute('aria-activedescendant', rows.length && sel >= 0 ? `cmd-row-${sel}` : '')
 }
@@ -644,13 +662,21 @@ function select(i: number): void {
   cmdList.querySelector(`#cmd-row-${sel}`)?.scrollIntoView({ block: 'nearest' })
 }
 
+// Typing completes the address ("appl" shows "apple.com", the rest selected). Deleting never does, or Backspace could not shorten the text.
+let completing = false
 async function refresh(): Promise<void> {
   const n = ++seq
-  const untouched = pristine !== '' && cmdInput.value === pristine
-  const r = (await gus.invoke<Suggestion[]>('suggest', untouched ? '' : cmdInput.value)).filter((x) => !(untouched && x.kind === 'history' && x.url === pristine))
+  const typed = cmdInput.value
+  const untouched = pristine !== '' && typed === pristine
+  const r = (await gus.invoke<Suggestion[]>('suggest', untouched ? '' : typed)).filter((x) => !(untouched && x.kind === 'history' && x.url === pristine))
   if (n !== seq) return // a newer keystroke already asked
   rows = r
   sel = untouched ? -1 : 0 // untouched: nothing is picked, Enter reloads the address in the field
+  const fill = r[0]?.fill
+  if (completing && fill && !untouched && cmdInput.value === typed && cmdInput.selectionStart === typed.length && cmdInput.selectionEnd === typed.length) {
+    cmdInput.value = fill
+    cmdInput.setSelectionRange(typed.length, fill.length)
+  }
   renderRows()
 }
 
@@ -667,7 +693,11 @@ function commit(i: number, newTab: boolean, ctrl = false): void {
 
 function closeCommand(): void { void gus.invoke('screen:set', returnTo) }
 
-cmdInput.addEventListener('input', () => void refresh())
+cmdInput.addEventListener('input', (e) => {
+  const t = (e as InputEvent).inputType ?? ''
+  completing = !(e as InputEvent).isComposing && (t === 'insertText' || t === 'insertFromPaste') && cmdInput.selectionStart === cmdInput.value.length
+  void refresh()
+})
 cmdInput.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowDown') { e.preventDefault(); select(sel + 1) }
   else if (e.key === 'ArrowUp') { e.preventDefault(); select(sel - 1) }
@@ -728,9 +758,12 @@ function applyScreen(ev: ScreenEvent): void {
     cmdBox.setAttribute('data-fresh', '') // the first list runs in row by row, later ones (every keystroke) do not
     window.setTimeout(() => cmdBox.removeAttribute('data-fresh'), 520)
     cmdInput.value = ev.prefill ?? ''
-    pristine = /^(https?|file):/i.test(cmdInput.value) ? cmdInput.value : ''
+    completing = false
+    pristine = !openedByTyping && /^(https?|file):/i.test(cmdInput.value) ? cmdInput.value : '' // typed or pasted text is a query, not the address you came back to
     cmdInput.focus()
-    cmdInput.select()
+    if (openedByTyping) { cmdInput.setSelectionRange(cmdInput.value.length, cmdInput.value.length); completing = true } // typed into the marked bar: go on after the character
+    else cmdInput.select()
+    openedByTyping = false
     void refresh()
   }
   reportRect()
@@ -1209,7 +1242,7 @@ async function renderLibrary(fresh = false): Promise<void> {
     return
   }
   const rows = await gus.invoke<{ url: string; title: string }[]>('lib:list', libKind, q)
-  if (!rows.length) { list.replaceChildren(Object.assign(document.createElement('p'), { className: 'lib-empty', textContent: q ? 'Nichts gefunden.' : libKind === 'bookmark' ? 'Noch keine Lesezeichen. Der Stern oben rechts merkt sich die Seite, auf der du gerade bist.' : libKind === 'download' ? 'Noch nichts heruntergeladen. Was du lädst, liegt hier und lässt sich pausieren.' : 'Der Verlauf ist leer. Was du besuchst, bleibt nur auf diesem Rechner.' })); return }
+  if (!rows.length) { list.replaceChildren(Object.assign(document.createElement('p'), { className: 'lib-empty', textContent: q ? 'Nichts gefunden. Versuch ein anderes Wort.' : libKind === 'bookmark' ? 'Noch keine Lesezeichen. Der Stern oben rechts merkt sich die Seite, auf der du gerade bist.' : libKind === 'download' ? 'Noch nichts heruntergeladen. Was du lädst, liegt hier und lässt sich pausieren.' : 'Der Verlauf ist leer. Was du besuchst, bleibt nur auf diesem Rechner.' })); return }
   list.replaceChildren(...rows.map((r) => {
     const row = document.createElement('div')
     row.className = 'lib-row'
@@ -1669,3 +1702,93 @@ gus.on('window', (s: { maximized: boolean; fullscreen: boolean }) => {
 gus.on('library', (kind: 'bookmark' | 'history' | 'download' | 'snapshot') => { extras.showPage('daten'); libKind = kind; $('lib-kind').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.v === kind))); void renderLibrary(true) })
 gus.on('sync', (s: SyncStatus) => { lastSync = s; renderSync(s) })
 void gus.invoke<SyncStatus>('sync:status').then((s) => { lastSync = s; renderSync(s) })
+
+// ───── tab overlay: visual grid of all open tabs (Strg+Umschalt+A) ─────
+const tabOverlay = $('tab-overlay')
+const tabOverlayInput = $<HTMLInputElement>('tab-overlay-input')
+const tabOverlayList = $('tab-overlay-list')
+const tabOverlayCount = $('tab-overlay-count')
+
+function openTabOverlay(): void {
+  if (screen !== 'browse') return
+  setShown(tabOverlay, true)
+  tabOverlayInput.focus()
+  tabOverlayInput.select()
+  renderTabOverlay()
+  void gus.invoke('ui:top', true)
+}
+
+function closeTabOverlay(): void {
+  setShown(tabOverlay, false)
+  void gus.invoke('ui:top', false)
+}
+
+function renderTabOverlay(): void {
+  const q = tabOverlayInput.value.toLowerCase()
+  const tabs = tabsState.tabs.filter((t) =>
+    !q || t.title.toLowerCase().includes(q) || t.url.toLowerCase().includes(q) || displayUrl(t.url).toLowerCase().includes(q)
+  )
+  tabOverlayCount.textContent = `${tabs.length} ${tabs.length === 1 ? 'Tab' : 'Tabs'}`
+  tabOverlayList.replaceChildren(...tabs.map((t) => {
+    const row = document.createElement('div')
+    row.className = 'tab-grid-row'
+    row.setAttribute('role', 'option')
+    row.setAttribute('aria-selected', String(t.id === tabsState.active))
+    row.tabIndex = 0
+    const fav = document.createElement('span')
+    fav.className = 'fav'
+    paintFav(fav, t.url, initial(t))
+    const title = document.createElement('span')
+    title.className = 't'
+    title.textContent = t.customTitle || t.title || displayUrl(t.url) || 'Neuer Tab'
+    const url = document.createElement('span')
+    url.className = 'u'
+    url.textContent = displayUrl(t.url)
+    const state = document.createElement('span')
+    state.className = 'state'
+    const st = t.priv ? 'private' : t.audible || t.muted ? 'audio' : t.sleeping ? 'sleeping' : ''
+    state.title = st === 'private' ? 'Privater Tab: Verlauf und Cookies werden nicht gespeichert'
+      : st === 'audio' ? (t.muted ? 'Tab ist stumm. Klick schaltet den Ton wieder an' : 'Tab spielt Ton. Klick schaltet ihn stumm')
+      : st === 'sleeping' ? 'Tab schläft und braucht keinen Speicher. Klick weckt ihn' : ''
+    if (st === 'private') state.append(svg('i-private'))
+    else if (st === 'audio') state.append(svg(t.muted ? 'i-mute' : 'i-sound'))
+    else if (st === 'sleeping') state.append(svg('i-sleep'))
+    const close = document.createElement('button')
+    close.className = 'close'
+    close.setAttribute('aria-label', `Tab schließen: ${title.textContent}`)
+    close.append(svg('i-x'))
+    close.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); void gus.invoke('tab:close', t.id) })
+    row.append(fav, title, url, state, close)
+    row.addEventListener('click', () => { void gus.invoke('tab:activate', t.id); closeTabOverlay() })
+    row.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); void gus.invoke('tab:activate', t.id); closeTabOverlay() }
+      else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); e.stopPropagation(); void gus.invoke('tab:close', t.id) }
+    })
+    return row
+  }))
+}
+
+$('tab-overlay-close').addEventListener('click', closeTabOverlay)
+$('tab-overlay-done').addEventListener('click', closeTabOverlay)
+tabOverlayInput.addEventListener('input', renderTabOverlay)
+tabOverlay.addEventListener('mousedown', (e) => { if (e.target === tabOverlay) closeTabOverlay() })
+
+$('tab-overlay-close-all').addEventListener('click', () => {
+  const toClose = [...tabsState.tabs].filter((t) => !t.sleeping)
+  for (const t of toClose) void gus.invoke('tab:close', t.id)
+  closeTabOverlay()
+  if (toClose.length) showToast({ id: 'closeall' + Date.now(), text: `${toClose.length} ${toClose.length === 1 ? 'Tab' : 'Tabs'} geschlossen`, done: true, ok: false })
+})
+
+$('tab-overlay-focus').addEventListener('click', () => {
+  body.toggleAttribute('data-focus')
+  const on = body.hasAttribute('data-focus')
+  showToast({ id: 'focus', text: on ? 'Fokus an. Zurück mit Strg+Umschalt+F' : 'Fokus aus', done: true, ok: false })
+  closeTabOverlay()
+})
+
+// Keyboard: Strg+Umschalt+A öffnet die Tab-Übersicht, Escape schließt sie
+window.addEventListener('keydown', (e) => {
+  if (e.ctrlKey && e.shiftKey && e.key === 'A') { e.preventDefault(); openTabOverlay() }
+  else if (e.key === 'Escape' && !tabOverlay.hidden) { e.preventDefault(); closeTabOverlay() }
+})

@@ -64,7 +64,6 @@ vpn_country = ""           # leer = Tor wählt den Ausgang selbst (schneller), s
 
 [start]
 background = "none"        # none | dawn | ocean | forest | dusk | graphite | image (eigenes Bild, in den Einstellungen wählen)
-search = true              # Suchfeld auf der Startseite
 links = "bookmarks"        # bookmarks (die ersten Lesezeichen) | custom (eigene Schnellzugriffe, in den Einstellungen) | off
 clock = false              # große Uhr auf der Startseite
 shelf = true               # Regal unter den Schnellzugriffen: „Für später“ (Leseliste, älteste zuerst) und „Zuletzt geschlossen“

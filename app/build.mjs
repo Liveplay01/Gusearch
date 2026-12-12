@@ -20,6 +20,7 @@ if (!sprite) throw new Error('sprite not found in index.html')
 writeFileSync('dist/ui/lib.html', readFileSync('src/ui/lib.html', 'utf8').replace('<!--SPRITE-->', sprite))
 cpSync('src/ui/tokens.css', 'dist/ui/tokens.css')
 cpSync('src/ui/shell.css', 'dist/ui/shell.css')
+// peek.html/css/js werden nicht mehr separat gebaut; das Peek-Overlay wird in openPeek() injiziert
 cpSync('src/ui/fonts', 'dist/ui/fonts', { recursive: true })
 cpSync('build/icons', 'dist/icons', { recursive: true, filter: (p) => !p.endsWith('.ico') }) // window icon at runtime; .ico files are for the exe and shortcuts
 cpSync('defaults', 'dist/defaults', { recursive: true })

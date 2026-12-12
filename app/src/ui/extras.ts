@@ -153,7 +153,6 @@ export function mountExtras(ctx: Ctx) {
     else start.style.removeProperty('background-image')
     $('start-clock').hidden = !s.clock
     tickClock()
-    $('start-search').hidden = !s.search
     let rows: StartLink[] = []
     if (s.links === 'custom') rows = d?.links ?? []
     else if (s.links === 'bookmarks') rows = (await gus.invoke<{ url: string; title: string }[]>('lib:list', 'bookmark', '')).slice(0, 8).map((r) => ({ title: r.title || displayUrl(r.url), url: r.url }))
@@ -194,7 +193,9 @@ export function mountExtras(ctx: Ctx) {
     $('start-greet').textContent = h < 5 ? 'Noch wach? Gute Nacht.' : h < 11 ? 'Guten Morgen.' : h < 17 ? 'Guten Tag.' : 'Guten Abend.'
     const hint = $('start-hint')
     hint.hidden = rows.length > 0 || s.links === 'off'
-    hint.textContent = 'Noch leer hier. Tipp etwas ein, danach füllt sich das von selbst. Strg+L öffnet die Suche überall.'
+    hint.textContent = rows.length === 0 && s.links === 'bookmarks'
+      ? 'Noch leer hier. Deine ersten Lesezeichen landest du mit dem Stern oben rechts. Strg+L öffnet die Suche überall.'
+      : 'Noch leer hier. Tipp etwas ein, danach füllt sich das von selbst. Strg+L öffnet die Suche überall.'
     const proof = $('start-proof')
     const st = await gus.invoke<{ today: number; total: number; since: string; time?: string }>('stats:get')
     const asleep = document.querySelectorAll('.tab[data-state="sleeping"]').length
@@ -241,16 +242,8 @@ export function mountExtras(ctx: Ctx) {
         return wrap
       }))
     }
-    if (blank && !wasBlank && ctx.getScreen() === 'browse' && s.search) $<HTMLInputElement>('start-input').focus({ preventScroll: true })
     wasBlank = blank
   }
-  $('start-search').addEventListener('submit', (e) => {
-    e.preventDefault()
-    const i = $<HTMLInputElement>('start-input')
-    if (!i.value.trim()) return
-    void gus.invoke('nav:go', i.value, false)
-    i.value = ''
-  })
 
   // start page settings: background chips, picture, custom links
   async function renderStartSettings(): Promise<void> {

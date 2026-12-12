@@ -1,6 +1,7 @@
 // Shortcut actions with default accelerators and German labels. Pure data.
 export const ACTIONS = {
   new_tab: 'Ctrl+T',
+  new_window: 'Ctrl+N',
   close_tab: 'Ctrl+W',
   focus_bar: 'Ctrl+L',
   next_tab: 'Ctrl+Tab',
@@ -48,7 +49,7 @@ export const ALIASES: [string, ActionName][] = [
 ]
 
 export const ACTION_LABELS: Record<ActionName, string> = {
-  new_tab: 'Neuer Tab', close_tab: 'Tab schließen', focus_bar: 'Adressleiste', next_tab: 'Nächster Tab',
+  new_tab: 'Neuer Tab', new_window: 'Neues Fenster', close_tab: 'Tab schließen', focus_bar: 'Adressleiste', next_tab: 'Nächster Tab',
   prev_tab: 'Vorheriger Tab', reload: 'Neu laden', back: 'Zurück', forward: 'Vor', find: 'Auf der Seite suchen',
   zoom_in: 'Vergrößern', zoom_out: 'Verkleinern', zoom_reset: 'Zoom zurücksetzen', bookmark: 'Lesezeichen setzen',
   settings: 'Einstellungen', toggle_sidebar: 'Seitenleiste ein/aus', reopen_tab: 'Geschlossenen Tab wiederherstellen',
