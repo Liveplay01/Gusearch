@@ -6,6 +6,7 @@
   "author": "Gustaff",
   "main": "dist/main.js",
   "scripts": {
+    "postinstall": "node node_modules/electron/install.js",
     "build": "node build.mjs",
     "start": "npm run build && electron .",
     "lists": "node scripts/fetch-lists.mjs",
@@ -30,7 +31,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
-    "electron": "^45.7.0",
+    "electron": "https://github.com/castlabs/electron-releases#v45.5.0+wvcus",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
     "playwright-core": "^1.65.2",
@@ -39,6 +40,7 @@
   "build": {
     "appId": "dev.gustaff.gusearch",
     "productName": "Gusearch",
+    "electronDist": "node_modules/electron/dist",
     "copyright": "Gusearch",
     "directories": {
       "output": "release",
@@ -56,6 +58,7 @@
     },
     "compression": "maximum",
     "afterPack": "build/afterpack.cjs",
+    "afterSign": "build/aftersign.cjs",
     "electronLanguages": [
       "de",
       "en-US"

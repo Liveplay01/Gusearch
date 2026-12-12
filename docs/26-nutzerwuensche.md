@@ -18,7 +18,7 @@ Nativer Blocker, keine Telemetrie, kein Account, KI aus, isolierte Spaces, verti
 
 ## Bewusst nicht gemacht
 
-- **Widevine nicht eingeschaltet.** Der castlabs-Build liegt bei 45.5.0, stock Electron bei 45.7.0: zwei Patch-Versionen ohne Sicherheitsfixes. Netflix braucht außerdem eine VMP-Signatur der installierten App (kostenloses castlabs-EVS-Konto, nur du kannst es anlegen). Ob `electron-updater` und `electron-builder` mit dem castlabs-Build laufen, ist ungetestet. Das ist deine Entscheidung; `widevine.mjs on` setzt sie um.
+- **Widevine seit 2026-12-12 eingeschaltet** (castlabs-Build, Netflix braucht noch die EVS-Signatur: `pip install castlabs-evs`, `python -m castlabs_evs.account signup`, `python -m castlabs_evs.vmp sign-pkg node_modules/electron/dist` für `npm start`; Installer signiert `build/aftersign.cjs` selbst, CI noch nicht). Vorherige Abwägung: Der castlabs-Build liegt bei 45.5.0, stock Electron bei 45.7.0: zwei Patch-Versionen ohne Sicherheitsfixes. Netflix braucht außerdem eine VMP-Signatur der installierten App (kostenloses castlabs-EVS-Konto, nur du kannst es anlegen). Ob `electron-updater` und `electron-builder` mit dem castlabs-Build laufen, ist ungetestet. Das ist deine Entscheidung; `widevine.mjs on` setzt sie um.
 - **Signatur:** braucht die Azure-Secrets, siehe `docs/21-veroeffentlichung.md`. SmartScreen warnt bis dahin.
 - **Patch-Takt:** nichts nachzubauen, Dependabot und CI waren da.
 

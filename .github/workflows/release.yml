@@ -28,6 +28,9 @@ jobs:
       - run: npm run lists # the filter lists are not in git: without this the installer ships no blocker
       - name: Installer (unsigned)
         if: ${{ env.AZURE_CLIENT_ID == '' }}
+        env:
+          EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
+          EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
         run: npm run installer
       - name: Installer (signed with Azure Trusted Signing)
         if: ${{ env.AZURE_CLIENT_ID != '' }}
@@ -38,6 +41,8 @@ jobs:
           AZURE_ENDPOINT: ${{ secrets.AZURE_ENDPOINT }}
           AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
           AZURE_CERT_PROFILE: ${{ secrets.AZURE_CERT_PROFILE }}
+          EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
+          EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
         run: npm run installer:azure
       - name: Fixed-name copy for the permanent download link
         shell: bash
