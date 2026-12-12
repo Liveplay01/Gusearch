@@ -243,6 +243,14 @@
               <input class="field" id="mail-tpl" type="text" spellcheck="false" autocomplete="off" placeholder="https://mail.example.org/?to=%s" data-set="search.mail" data-msg="mail-msg"></div>
           </section>
 
+          <section id="s-language" data-page="allgemein">
+            <h3>Sprache</h3>
+            <div class="row"><label class="lbl" for="app-language"><b>Gusearch-Sprache</b><small>Sprache der Browseroberfläche und Übersetzungsziel</small></label>
+              <select class="field pick" id="app-language" data-set="appearance.language"><option value="de">Deutsch</option><option value="en">English</option></select></div>
+            <div class="row"><div class="lbl"><b>Seiten automatisch übersetzen</b><small>Übersetzt Seiten mit Google Translate. Die Seitenadresse wird an Google gesendet.</small></div>
+              <button class="switch" role="switch" aria-checked="false" aria-label="Seiten automatisch übersetzen" data-set="search.auto_translate" data-bool></button></div>
+          </section>
+
           <section id="s-start" data-page="start">
             <h3>Startseite</h3>
             <div class="row stack"><div class="lbl"><b>Hintergrund</b><small id="start-msg"></small></div>

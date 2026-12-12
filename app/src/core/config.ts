@@ -18,10 +18,10 @@ import { validRepo } from './update.ts'
 export { ACTIONS, type ActionName }
 
 export type Config = {
-  appearance: { theme: 'light' | 'dark' | 'system' | 'schedule'; dark_from: string; dark_until: string; style: 'solid' | 'aero' | 'mica' | 'acrylic' | 'glass'; accent: string; accent_from_page: boolean; sidebar_tint: 'off' | 'soft' | 'bold'; icon: 'accent' | 'white' | 'black'; tab_radius: string | number; layout: 'left' | 'right' | 'compact' | 'top'; density: 'compact' | 'normal' | 'roomy'; ui_scale: number; sidebar_width: number; shortcut_hints: boolean; theme_css: string; fast_mode: boolean; liquid: boolean; hide_controls: boolean }
+  appearance: { language: 'de' | 'en'; theme: 'light' | 'dark' | 'system' | 'schedule'; dark_from: string; dark_until: string; style: 'solid' | 'aero' | 'mica' | 'acrylic' | 'glass'; accent: string; accent_from_page: boolean; sidebar_tint: 'off' | 'soft' | 'bold'; icon: 'accent' | 'white' | 'black'; tab_radius: string | number; layout: 'left' | 'right' | 'compact' | 'top'; density: 'compact' | 'normal' | 'roomy'; ui_scale: number; sidebar_width: number; shortcut_hints: boolean; theme_css: string; fast_mode: boolean; liquid: boolean; hide_controls: boolean }
   start: { background: 'none' | 'dawn' | 'ocean' | 'forest' | 'dusk' | 'graphite' | 'image'; links: 'bookmarks' | 'custom' | 'off'; clock: boolean; shelf: boolean; recent: boolean }
   api: { enabled: boolean; port: number; allow_control: boolean; remote_debugging: boolean; debug_port: number }
-  search: { engine: string; mail: string; translate: string; builtin_keywords: boolean }
+  search: { engine: string; mail: string; translate: string; auto_translate: boolean; builtin_keywords: boolean }
   tabs: { sleep_after_minutes: number; max_awake: number; restore_session: boolean; close_after_hours: number; auto_pip: boolean; mouse_gestures: boolean; home: string; tidy_after_hours: number; pin_links: 'tab' | 'peek'; share_site_process: boolean }
   privacy: { https_upgrade: boolean; blocker: boolean; clean_links: boolean; block_popups: boolean; proxy: string; vpn: boolean; vpn_country: string; send_gpc: boolean; fingerprint_shield: boolean; block_third_party_cookies: boolean; clear_on_exit: boolean; screen_time: boolean; preconnect: boolean }
   web: { spellcheck: string }
@@ -62,6 +62,7 @@ type Rule =
 
 const SCHEMA: Record<string, Record<string, Rule>> = {
   appearance: {
+    language: { t: 'enum', values: ['de', 'en'], def: 'de' },
     theme: { t: 'enum', values: ['light', 'dark', 'system', 'schedule'], def: 'system' },
     dark_from: { t: 'time', def: '20:00' },
     dark_until: { t: 'time', def: '07:00' },
@@ -85,6 +86,7 @@ const SCHEMA: Record<string, Record<string, Rule>> = {
     engine: { t: 'engine', def: 'https://duckduckgo.com/?q=%s' },
     mail: { t: 'mail', def: '' },
     translate: { t: 'wrap', def: 'https://translate.google.com/translate?sl=auto&tl=de&u=%s' },
+    auto_translate: { t: 'bool', def: false },
     builtin_keywords: { t: 'bool', def: true },
   },
   tabs: {

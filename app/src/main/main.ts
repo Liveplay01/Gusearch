@@ -30,7 +30,7 @@ import { suggest } from '../core/suggest.ts'
 import { ALIASES } from '../core/actions.ts'
 import { jumpTasks, launchOptions, urlsFromArgv } from '../core/launch.ts'
 import { classifyScheme, schemeName } from '../core/protocols.ts'
-import { archiveUrl, incrementUrl, parentUrl, rootUrl, wrapUrl } from '../core/urltools.ts'
+import { archiveUrl, incrementUrl, parentUrl, rootUrl, translatedPageUrl, wrapUrl } from '../core/urltools.ts'
 import { closedItems, laterItems } from '../core/shelf.ts'
 import { planTidy, tidyText, tidyTotal } from '../core/tidy.ts'
 import { collected, collectedMarkdown, searchCollected, type CollectedRow } from '../core/collected.ts'
@@ -188,6 +188,7 @@ function applyConfigText(text: string): void {
     applySpellcheck()
     applyApi()
     if (ui && !ui.webContents.isDestroyed()) ui.webContents.setZoomFactor(config.appearance.ui_scale / 100) // scales the whole shell; the UI reports the page rect back in real pixels
+    tabs?.applyAutoTranslation()
   }
   paintCaption()
   sendConfig()
@@ -1021,7 +1022,7 @@ async function runCommand(id: string): Promise<void> {
     }
     case 'translate': {
       const t = tabs.current()
-      if (t && /^https?:/i.test(t.url)) tabs.create(wrapUrl(config.search.translate, t.url), true, '', { afterTabId: t.id })
+      if (t && /^https?:/i.test(t.url)) tabs.create(translatedPageUrl(config.search.translate, t.url, config.appearance.language), true, '', { afterTabId: t.id })
       return
     }
     case 'archive': { const t = tabs.current(); const u = t && archiveUrl(t.url); if (u) tabs.create(u, true, '', { afterTabId: t!.id }); return }
@@ -2323,6 +2324,9 @@ function createWindow(): void {
     rewrites: () => config.rewrites,
     blockPopups: () => config.privacy.block_popups,
     mailTemplate: () => config.search.mail,
+    autoTranslate: () => config.search.auto_translate,
+    translateTarget: () => config.appearance.language,
+    translationUrl: (url, target) => translatedPageUrl(config.search.translate, url, target),
     closeAfterHours: () => config.tabs.close_after_hours,
     autoPip: () => config.tabs.auto_pip,
     mouseGestures: () => config.tabs.mouse_gestures,
@@ -2461,6 +2465,9 @@ function createSecondWindow(): void {
     rewrites: () => config.rewrites,
     blockPopups: () => config.privacy.block_popups,
     mailTemplate: () => config.search.mail,
+    autoTranslate: () => config.search.auto_translate,
+    translateTarget: () => config.appearance.language,
+    translationUrl: (url, target) => translatedPageUrl(config.search.translate, url, target),
     closeAfterHours: () => config.tabs.close_after_hours,
     autoPip: () => config.tabs.auto_pip,
     mouseGestures: () => config.tabs.mouse_gestures,

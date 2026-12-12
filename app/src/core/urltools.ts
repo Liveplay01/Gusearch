@@ -60,6 +60,22 @@ export function wrapUrl(template: string, url: string): string {
   return template.replace('%s', encodeURIComponent(url))
 }
 
+export function translatedPageUrl(template: string, url: string, language: 'de' | 'en'): string {
+  const wrapped = wrapUrl(template, url)
+  try {
+    const translated = new URL(wrapped)
+    if (translated.searchParams.has('tl')) translated.searchParams.set('tl', language)
+    return translated.href
+  } catch {
+    return wrapped
+  }
+}
+
+export function shouldTranslatePage(pageLanguage: string, targetLanguage: 'de' | 'en'): boolean {
+  const source = pageLanguage.trim().toLowerCase().split(/[-_]/, 1)[0]
+  return !source || source !== targetLanguage
+}
+
 export function archiveUrl(url: string): string | null {
   return parse(url) ? `https://web.archive.org/web/${url}` : null
 }

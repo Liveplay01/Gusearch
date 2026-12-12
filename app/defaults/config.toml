@@ -4,6 +4,7 @@
 # funktionierende Konfiguration aktiv und zeigt die Zeile an.
 
 [appearance]
+language = "de"              # de | en: Sprache der Gusearch-Oberfläche
 theme = "system"        # light | dark | system | schedule (dunkel zwischen dark_from und dark_until)
 dark_from = "20:00"     # Beginn des dunklen Themes bei theme = "schedule"
 dark_until = "07:00"    # Ende des dunklen Themes bei theme = "schedule"
@@ -28,6 +29,7 @@ engine = "https://duckduckgo.com/?q=%s"   # %s wird durch die Eingabe ersetzt
 mail = ""                 # Webmail für mailto:-Links, z. B. "https://mail.example.org/?to=%s" (%s = Empfänger, %subject, %body). Leer = Mailprogramm des Systems
 
 translate = "https://translate.google.com/translate?sl=auto&tl=de&u=%s"   # Befehl „Seite übersetzen“: %s = Adresse der Seite. Schickt die Adresse an diesen Dienst, aber nur wenn du den Befehl ausführst
+auto_translate = false      # true = fremdsprachige Seiten an Google Translate senden; Standard ist aus
 
 builtin_keywords = true   # true = fertige Kürzel: yt (YouTube), wp und wpen (Wikipedia), gh (GitHub), osm (Karte), mdn, npm, dict (Wörterbuch). Eigene Kürzel unten gehen vor
 

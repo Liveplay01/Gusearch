@@ -38,6 +38,7 @@ const BG_NAMES: [string, string][] = [['none', 'Schlicht'], ['dawn', 'Morgenrot'
 export function mountExtras(ctx: Ctx) {
   const { gus } = ctx
   const cfg = () => ctx.getCfg()
+  const dateLocale = () => cfg()?.config.appearance.language === 'en' ? 'en-US' : 'de-DE'
   const accentHex = (): string => { const a = cfg()?.config.appearance.accent; return a && isHex(a) ? a : PRESETS[a ?? ''] ?? PRESETS.orange! }
 
   // ───── settings: one page at a time ─────
@@ -235,13 +236,13 @@ export function mountExtras(ctx: Ctx) {
       return it
     }
     const bits = [
-      st.today ? item('shield', st.today.toLocaleString('de-DE'), `Heute ${st.today.toLocaleString('de-DE')} Tracker gestoppt`) : null,
+      st.today ? item('shield', st.today.toLocaleString(dateLocale()), `Heute ${st.today.toLocaleString(dateLocale())} Tracker gestoppt`) : null,
       asleep ? item('sleep', String(asleep), `${asleep} ${asleep === 1 ? 'Tab schläft' : 'Tabs schlafen'}: ohne Arbeitsspeicher und CPU, bis du sie öffnest`) : null,
       st.time ? el('span', { className: 'proof-item', textContent: st.time }) : null,
     ].filter((b): b is HTMLElement => !!b)
     proof.hidden = !bits.length
     proof.replaceChildren(...bits)
-    proof.title = `Seit ${st.since}: ${st.total.toLocaleString('de-DE')} Anfragen gestoppt. Alles bleibt auf diesem Rechner.`
+    proof.title = `Seit ${st.since}: ${st.total.toLocaleString(dateLocale())} Anfragen gestoppt. Alles bleibt auf diesem Rechner.`
     const chips = $('start-chips')
     chips.title = fromHistory ? 'Zuletzt besucht' : ''
     const key = rows.map((r) => `${r.title}\n${r.url}`).join('\n')
