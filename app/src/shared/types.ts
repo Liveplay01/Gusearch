@@ -49,6 +49,8 @@ export type ConfigState = { config: Config; issues: Issue[]; text: string; path:
 
 export type { StartLink }
 export type StartData = { links: StartLink[]; bg: string | null } // bg: data URL of the chosen background picture
+/** One row of a menu the shell draws (see main/menus.ts and ui/menu.ts). `id` is 0 for separators. */
+export type MenuNode = { id: number; type: 'normal' | 'checkbox' | 'radio' | 'separator' | 'submenu'; label: string; enabled: boolean; checked: boolean; accel?: string; submenu?: MenuNode[] }
 export type ShelfItem = { title: string; url: string; note: string }
 export type Shelf = { later: ShelfItem[]; closed: ShelfItem[] }
 export type ApiInfo = { enabled: boolean; url: string; token: string; mcp: string; debugUrl: string }
@@ -100,7 +102,8 @@ export type SiteInfoState = {
   hiddenElements: number
   zoom: number
   dusk: boolean
-  blockerOff: boolean
+  blockerOff: boolean // switched off for the whole browser
+  blockerSiteOff: boolean // switched off for this website only
   jsOff: boolean
   keepAwake: boolean
   noHistory: boolean
@@ -129,7 +132,7 @@ export const INVOKE_CHANNELS = [
   'sync:status', 'sync:enable', 'sync:now', 'sync:force', 'sync:disable', 'sync:wipe', 'sync:key',
   'menu:tab', 'menu:pin', 'menu:address', 'keys:capture', 'custom:open', 'profile:open',
   'ext:list', 'ext:install', 'ext:remove',
-  'menu:main', 'menu:shell', 'start:get', 'start:shelf', 'tab:card', 'stats:get', 'import:detect', 'import:run', 'welcome:state', 'welcome:done', 'start:links-set', 'start:pick-image', 'start:clear-image', 'api:info', 'api:rotate', 'peek:open',
+  'menu:main', 'menu:shell', 'menu:pick', 'start:get', 'start:shelf', 'tab:card', 'stats:get', 'import:detect', 'import:run', 'welcome:state', 'welcome:done', 'start:links-set', 'start:pick-image', 'start:clear-image', 'api:info', 'api:rotate', 'peek:open',
   'qr:get', 'phone:stop', 'notes:get', 'notes:save', 'notes:highlight-rm', 'notes:scroll', 'collected:list',
   'site:info', 'site:toggle-blocker', 'site:toggle-dusk', 'site:toggle-js', 'site:set-zoom', 'site:toggle-awake', 'site:toggle-history', 'site:clear-permissions', 'site:clear',
   'profile:state', 'profile:menu', 'profile:create', 'profile:rename', 'profile:color', 'profile:switch', 'profile:remove',
@@ -143,5 +146,5 @@ export const INVOKE_CHANNELS = [
 ] as const
 export type InvokeChannel = (typeof INVOKE_CHANNELS)[number]
 
-export const EVENT_CHANNELS = ['tabs', 'screen', 'settings-page', 'config', 'find', 'toast', 'fullscreen', 'sidebar', 'focus', 'focus-set', 'sync', 'drag', 'permission', 'favicon', 'library', 'window', 'rename', 'group-rename', 'qr', 'notes', 'site-info', 'profile', 'update', 'welcome', 'near', 'widevine', 'arm-bar'] as const
+export const EVENT_CHANNELS = ['tabs', 'screen', 'settings-page', 'config', 'find', 'toast', 'fullscreen', 'sidebar', 'focus', 'focus-set', 'sync', 'drag', 'permission', 'favicon', 'library', 'window', 'rename', 'group-rename', 'qr', 'notes', 'site-info', 'profile', 'update', 'welcome', 'near', 'widevine', 'arm-bar', 'menu:show'] as const
 export type EventChannel = (typeof EVENT_CHANNELS)[number]

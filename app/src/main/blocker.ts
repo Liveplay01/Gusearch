@@ -14,10 +14,29 @@ export class Blocker {
   private on = false
   private sessions: Session[]
   private onCount: () => void
+  private exempt: (topUrl: string) => boolean
 
-  constructor(sessions: Session[], onCount: () => void) {
+  /** `exempt` answers for the address of the page being looked at: true means the blocker leaves that site alone. */
+  constructor(sessions: Session[], onCount: () => void, exempt: (topUrl: string) => boolean = () => false) {
     this.sessions = sessions
     this.onCount = onCount
+    this.exempt = exempt
+  }
+
+  // The library calls these four on the engine at request time, so wrapping them here covers every session. Order matters:
+  // this runs before the first enable, because the cosmetic handlers are registered by reference.
+  private guard(engine: ElectronBlocker): void {
+    const top = (d: { resourceType: string; url: string; referrer: string; webContents?: { isDestroyed(): boolean; getURL(): string } }): string =>
+      d.resourceType === 'mainFrame' ? d.url : d.webContents && !d.webContents.isDestroyed() ? d.webContents.getURL() : d.referrer
+    const e = engine as unknown as {
+      onBeforeRequest: (d: Parameters<ElectronBlocker['onBeforeRequest']>[0], cb: Parameters<ElectronBlocker['onBeforeRequest']>[1]) => void
+      onHeadersReceived: (d: Parameters<ElectronBlocker['onHeadersReceived']>[0], cb: Parameters<ElectronBlocker['onHeadersReceived']>[1]) => void
+      onInjectCosmeticFilters: (ev: Parameters<ElectronBlocker['onInjectCosmeticFilters']>[0], url: string, msg?: unknown) => Promise<void>
+    }
+    const before = e.onBeforeRequest, headers = e.onHeadersReceived, cosmetic = e.onInjectCosmeticFilters
+    e.onBeforeRequest = (d, cb) => (this.exempt(top(d)) ? cb({}) : before(d, cb))
+    e.onHeadersReceived = (d, cb) => (this.exempt(top(d)) ? cb({}) : headers(d, cb))
+    e.onInjectCosmeticFilters = async (ev, url, msg) => { if (!this.exempt(ev.sender.getURL())) await cosmetic(ev, url, msg as never) }
   }
 
   // Parsing EasyList costs seconds, so the parsed engine is cached next to the profile and reused while the lists are unchanged.
@@ -52,6 +71,7 @@ export class Blocker {
 
   private finish(fromCache: boolean): { rules: number; fromCache: boolean } {
     const engine = this.engine!
+    this.guard(engine)
     engine.on('request-blocked', (r) => {
       this.counts.set(r.tabId, (this.counts.get(r.tabId) ?? 0) + 1)
       try {

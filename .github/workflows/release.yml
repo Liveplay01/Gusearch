@@ -37,6 +37,9 @@ jobs:
           AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
           AZURE_CERT_PROFILE: ${{ secrets.AZURE_CERT_PROFILE }}
         run: npm run installer:azure
+      - name: Fixed-name copy for the permanent download link
+        shell: bash
+        run: cp release/Gusearch\ Setup\ *.exe release/Gusearch-Setup.exe # same bytes; latest.yml keeps pointing at the versioned file
       - uses: softprops/action-gh-release@v3
         with:
           files: |

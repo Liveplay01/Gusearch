@@ -1,5 +1,6 @@
 // Gusearch UI, part two: settings pages, search engine picker, start page, interface (API) panel, pinned extensions,
 // tooltips, sidebar resizing and the three-dot menu. ui.ts owns the state and hands it over through `Ctx`.
+import { ENGINE_ICONS } from './engine-icons.ts'
 import { ACTIONS, type ActionName } from '../core/actions.ts'
 import { label } from '../core/keys.ts'
 import { displayUrl } from '../core/address.ts'
@@ -31,6 +32,7 @@ const TIP_KEYS: Record<string, ActionName> = {
   'btn-back': 'back', 'btn-fwd': 'forward', 'btn-reload': 'reload', 'btn-sidebar': 'toggle_sidebar', 'btn-sidebar-open': 'toggle_sidebar',
   'btn-star': 'bookmark', 'btn-notes': 'notes', 'btn-settings': 'settings', pill: 'focus_bar',
 }
+// Engine tiles show the brand mark (bundled, no request), the name is the tooltip and aria-label. Engines without a mark fall back to their initial.
 const BG_NAMES: [string, string][] = [['none', 'Schlicht'], ['dawn', 'Morgenrot'], ['ocean', 'Ozean'], ['forest', 'Wald'], ['dusk', 'Dämmerung'], ['graphite', 'Graphit']]
 
 export function mountExtras(ctx: Ctx) {
@@ -40,11 +42,24 @@ export function mountExtras(ctx: Ctx) {
 
   // ───── settings: one page at a time ─────
   let page: Page = 'allgemein'
+  let hintN = 0
+  // ───── hints: the grey line under a label shows only on hover (or focus of the row's control), live status lines (with an id) stay visible ─────
+  document.querySelectorAll<HTMLElement>('#settings .row .lbl > small:not([id]):not([data-live]):not(.bad)').forEach((sm) => {
+    sm.classList.add('hint')
+    sm.id ||= `hint-${hintN++}`
+    sm.closest('.row')?.querySelector<HTMLElement>('[data-set], button, input, select')?.setAttribute('aria-describedby', sm.id) // screen readers and keyboard users get the hint with the control
+    const ic = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    ic.setAttribute('class', 'ico hint-ico')
+    ic.setAttribute('aria-hidden', 'true')
+    ic.innerHTML = '<use href="#i-info"/>'
+    sm.parentElement!.querySelector('b')?.append(ic)
+  })
   // ───── settings search: typing shows every matching row of every page, so nobody has to know which page holds it ─────
   const sq = $<HTMLInputElement>('s-search')
   const sections = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('#s-main > section')]
   const clearFilter = (): void => {
     document.querySelectorAll('#s-main [data-nomatch]').forEach((e) => e.removeAttribute('data-nomatch'))
+    document.querySelectorAll<HTMLDetailsElement>('#s-main details[data-auto]').forEach((d) => { d.open = false; d.removeAttribute('data-auto') })
     $('settings').removeAttribute('data-searching')
     $('s-none').hidden = true
   }
@@ -53,6 +68,7 @@ export function mountExtras(ctx: Ctx) {
     clearFilter()
     if (!q) { showPage(page); return }
     $('settings').setAttribute('data-searching', '')
+    document.querySelectorAll<HTMLDetailsElement>('#s-main details:not([open])').forEach((d) => { d.open = true; d.setAttribute('data-auto', '') }) // rows in a closed "Mehr" would count as hidden
     document.querySelectorAll('#settings [data-page-go]').forEach((a) => a.removeAttribute('aria-current'))
     const words = q.split(/\s+/)
     const text = (e: HTMLElement): string => `${e.textContent ?? ''} ${[...e.querySelectorAll('[aria-label]')].map((x) => x.getAttribute('aria-label')).join(' ')}`.toLowerCase()
@@ -103,13 +119,19 @@ export function mountExtras(ctx: Ctx) {
     const custom = !engineByUrl(cur) || customEngine
     const input = $<HTMLInputElement>('engine')
     input.hidden = !custom
+    $('engine-name').textContent = custom ? 'Eigene' : engineByUrl(cur)?.name ?? ''
     $('engine-pick').replaceChildren(...ENGINES.map((en) => {
-      const b = el('button', { textContent: en.name, type: 'button' })
+      const b = el('button', { type: 'button', title: en.name })
+      const icon = ENGINE_ICONS[en.id]
+      if (icon) { b.dataset.logo = ''; b.append(el('img', { src: icon, alt: '', draggable: false })) } else b.textContent = en.name[0] ?? ''
+      b.setAttribute('aria-label', en.name)
       b.setAttribute('aria-pressed', String(!custom && en.url === cur))
       b.addEventListener('click', () => { customEngine = false; void gus.invoke('config:set', 'search', 'engine', en.url) })
       return b
     }), (() => {
-      const b = el('button', { textContent: 'Eigene …', type: 'button' })
+      const b = el('button', { type: 'button', title: 'Eigene Adresse' })
+      b.innerHTML = '<svg class="ico"><use href="#i-plus"/></svg>'
+      b.setAttribute('aria-label', 'Eigene Adresse')
       b.setAttribute('aria-pressed', String(custom))
       b.addEventListener('click', () => { customEngine = true; renderEngines(); input.focus() })
       return b
@@ -159,7 +181,7 @@ export function mountExtras(ctx: Ctx) {
     else if (s.links === 'bookmarks') rows = (await gus.invoke<{ url: string; title: string }[]>('lib:list', 'bookmark', '')).slice(0, 8).map((r) => ({ title: r.title || displayUrl(r.url), url: r.url }))
     // A fresh profile has no bookmarks: show the sites visited most recently, one per site, so the page is never a blank wall.
     let fromHistory = false
-    if (!rows.length && s.links === 'bookmarks') {
+    if (!rows.length && s.links === 'bookmarks' && s.recent) {
       const seen = new Set<string>()
       for (const r of await gus.invoke<{ url: string; title: string }[]>('lib:list', 'history', '')) {
         let host = ''
@@ -253,9 +275,10 @@ export function mountExtras(ctx: Ctx) {
     const s = c.config.start
     const d = await loadStart()
     const hasImg = !!d?.bg
-    const names: [string, string][] = [...BG_NAMES, ['image', hasImg ? 'Eigenes Bild' : 'Bild …']]
+    const names: [string, string][] = [...BG_NAMES, ['image', hasImg ? 'Eigenes Bild' : 'Eigenes Bild wählen …']]
     $('start-bg').replaceChildren(...names.map(([v, name]) => {
       const b = el('button', { textContent: name, type: 'button' })
+      if (v !== 'image') { const dot = el('i', { className: 'bg-dot' }); dot.dataset.bg = v; b.prepend(dot) } // the colour itself, not only its name
       b.setAttribute('aria-pressed', String(s.background === v))
       b.addEventListener('click', async () => {
         if (v === 'image' && !hasImg) { await pickImage(); return }
@@ -273,7 +296,6 @@ export function mountExtras(ctx: Ctx) {
     startKey = ''
     void renderStartSettings()
   }
-  $('start-pick').addEventListener('click', () => void pickImage())
   $('start-clear').addEventListener('click', async () => { startData = await gus.invoke<StartData>('start:clear-image'); startKey = ''; void renderStartSettings() })
   function renderLinkEditor(links: StartLink[]): void {
     $('start-links-list').replaceChildren(...links.map((l, i) => {
@@ -383,8 +405,8 @@ export function mountExtras(ctx: Ctx) {
     wShow(wStep.n + 1)
   }
   $('looks-pick').replaceChildren(...LOOKS.map((l) => {
-    const b = el('button', { type: 'button' })
-    b.append(el('b', { textContent: l.name }), el('small', { textContent: l.hint }))
+    const b = el('button', { type: 'button', title: l.hint })
+    b.append(el('b', { textContent: l.name }))
     b.addEventListener('click', async () => { for (const [sec, key, val] of l.set) await gus.invoke('config:set', sec, key, val) })
     return b
   }))
@@ -562,9 +584,9 @@ export function mountExtras(ctx: Ctx) {
   const hideTip = () => { clearTimeout(tipTimer); tipFor = null; tip.hidden = true }
   const textOf = (t: HTMLElement): string => {
     if (t.hasAttribute('title')) { t.dataset.tip = t.getAttribute('title') ?? ''; t.removeAttribute('title') } // the native tooltip would double up
-    return t.dataset.tip || (t.matches('.icon-btn, .pill, .new-tab') ? t.getAttribute('aria-label') ?? '' : '')
+    return t.dataset.tip || (t.matches('.lbl') ? t.querySelector(':scope > small.hint')?.textContent ?? '' : '') || (t.matches('.icon-btn, .pill, .new-tab') ? t.getAttribute('aria-label') ?? '' : '')
   }
-  const TIP_SEL = '[title], [data-tip], .icon-btn, .pill, .new-tab'
+  const TIP_SEL = '[title], [data-tip], .icon-btn, .pill, .new-tab, .lbl:has(> small.hint)'
   const TIP_DELAY = 350 // a label that appears only after a long pause is no label: icons are the thing people hover to learn
   function arm(t: HTMLElement | null, delay: number): void {
     if (t === tipFor) return
@@ -587,7 +609,7 @@ export function mountExtras(ctx: Ctx) {
     }, delay)
   }
   document.addEventListener('mouseover', (e) => { if (e.target instanceof Element) arm(e.target.closest<HTMLElement>(TIP_SEL), TIP_DELAY) })
-  document.addEventListener('focusin', (e) => { if (e.target instanceof HTMLElement && e.target.matches(':focus-visible')) arm(e.target.closest<HTMLElement>(TIP_SEL), 0) }) // keyboard users get the name at once
+  document.addEventListener('focusin', (e) => { if (e.target instanceof HTMLElement && e.target.matches(':focus-visible')) arm(e.target.closest<HTMLElement>(TIP_SEL) ?? e.target.closest('.row')?.querySelector<HTMLElement>(':scope > .lbl:has(> small.hint)') ?? null, 0) }) // keyboard users get the name at once
   for (const ev of ['mousedown', 'wheel', 'blur']) window.addEventListener(ev, hideTip, true)
   window.addEventListener('keydown', (e) => { if (e.key !== 'Tab' && e.key !== 'Shift') hideTip() }, true) // Tab moves focus, which shows the next label; any other key dismisses it
   document.addEventListener('mouseleave', hideTip)
@@ -600,15 +622,30 @@ export function mountExtras(ctx: Ctx) {
   const setWidth = (w: number) => document.documentElement.style.setProperty('--side-pref', `${w}px`)
   const clampW = (w: number) => Math.round(Math.max(MIN_W, Math.min(MAX_W, w)))
   let dragging = false
+  // Dragging the seam under COLLAPSE_AT turns the sidebar into the icon-only "compact" layout; dragging back out restores it. Only the left sidebar can collapse.
+  const COLLAPSE_AT = 100
+  const EXPAND_AT = 120
+  const setLayout = (l: string) => { void gus.invoke('config:set', 'appearance', 'layout', l) }
   seam.addEventListener('mousedown', (e) => {
     e.preventDefault()
     dragging = true
     seam.setAttribute('data-drag', '')
     document.body.setAttribute('data-resizing', '')
     void gus.invoke('ui:top', true) // the shell view covers the page for a moment, so the drag does not lose the mouse over it
-    const right = document.body.dataset.layout === 'right'
+    const start = document.body.dataset.layout ?? 'left'
+    const right = start === 'right'
+    const base = start === 'compact' ? 'left' : start
+    let collapsed = start === 'compact'
     let last = 0
-    const move = (ev: MouseEvent) => { last = clampW(right ? window.innerWidth - ev.clientX : ev.clientX); setWidth(last) }
+    const move = (ev: MouseEvent) => {
+      const raw = right ? window.innerWidth - ev.clientX : ev.clientX
+      if (!right) {
+        if (!collapsed && raw < COLLAPSE_AT) collapsed = true
+        else if (collapsed && raw >= EXPAND_AT) collapsed = false
+        document.body.dataset.layout = collapsed ? 'compact' : base
+      }
+      if (!collapsed) { last = clampW(raw); setWidth(last) }
+    }
     const up = () => {
       window.removeEventListener('mousemove', move)
       window.removeEventListener('mouseup', up)
@@ -616,17 +653,26 @@ export function mountExtras(ctx: Ctx) {
       seam.removeAttribute('data-drag')
       document.body.removeAttribute('data-resizing')
       void gus.invoke('ui:top', false)
-      if (last) void gus.invoke('config:set', 'appearance', 'sidebar_width', last)
+      const now = collapsed ? 'compact' : base
+      if (now !== start) setLayout(now)
+      if (!collapsed && last) void gus.invoke('config:set', 'appearance', 'sidebar_width', last)
     }
     window.addEventListener('mousemove', move)
     window.addEventListener('mouseup', up)
   })
-  seam.addEventListener('dblclick', () => { setWidth(DEF_W); void gus.invoke('config:set', 'appearance', 'sidebar_width', DEF_W) })
+  seam.addEventListener('dblclick', () => {
+    setWidth(DEF_W)
+    if (document.body.dataset.layout === 'compact') setLayout('left')
+    void gus.invoke('config:set', 'appearance', 'sidebar_width', DEF_W)
+  })
   seam.addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
     e.preventDefault()
+    const layout = document.body.dataset.layout
+    const dir = (e.key === 'ArrowRight' ? 1 : -1) * (layout === 'right' ? -1 : 1)
     const cur = cfg()?.config.appearance.sidebar_width ?? DEF_W
-    const dir = (e.key === 'ArrowRight' ? 1 : -1) * (document.body.dataset.layout === 'right' ? -1 : 1)
+    if (layout === 'compact') { if (dir > 0) setLayout('left'); return }
+    if (layout === 'left' && dir < 0 && cur <= MIN_W) { setLayout('compact'); return }
     const w = clampW(cur + dir * 12)
     setWidth(w)
     void gus.invoke('config:set', 'appearance', 'sidebar_width', w)

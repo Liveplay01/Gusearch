@@ -54,6 +54,7 @@ blocker = true             # Werbung und Tracker blockieren
 clean_links = true         # utm_*, fbclid, gclid und ähnliche Tracking-Anhängsel aus Adressen und Links entfernen
 block_popups = true        # neue Fenster nur direkt nach einem Klick oder Tastendruck erlauben
 send_gpc = true            # sendet das Signal „Global Privacy Control“ (Sec-GPC) an Websites
+fingerprint_shield = false # verfälscht Canvas-, Audio- und GPU-Merkmale und meldet gleiche Hardware an jede Seite. Kann Spiele, Grafik-Editoren und Seiten mit Bot-Schutz stören (erst nach Neuladen der Seite wirksam)
 block_third_party_cookies = false   # Cookies nur an die Seite in der Adressleiste, nicht an eingebettete Fremdseiten. Kann Logins in Einbettungen (Zahlung, Kommentare) brechen
 clear_on_exit = false      # Cookies beim Beenden löschen (meldet dich überall ab)
 preconnect = true          # öffnet die Verbindung zur obersten Adressleisten-Seite schon beim Tippen: die Seite beginnt 80 bis 400 ms früher. Die Website sieht dafür einen Verbindungsaufbau, bevor du Enter drückst (nie in privaten Tabs, nie mit VPN)
@@ -67,6 +68,7 @@ background = "none"        # none | dawn | ocean | forest | dusk | graphite | im
 links = "bookmarks"        # bookmarks (die ersten Lesezeichen) | custom (eigene Schnellzugriffe, in den Einstellungen) | off
 clock = false              # große Uhr auf der Startseite
 shelf = true               # Regal unter den Schnellzugriffen: „Für später“ (Leseliste, älteste zuerst) und „Zuletzt geschlossen“
+recent = true              # Ohne Lesezeichen: zuletzt besuchte Seiten auf der Startseite und in der leeren Suche
 
 [api]
 # Schnittstelle für Skripte und KI-Werkzeuge. Nur auf diesem Rechner (127.0.0.1), mit Zugangsschlüssel. Aus, bis du sie einschaltest.

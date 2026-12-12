@@ -43,6 +43,7 @@ import { ALL_COMMANDS } from '../core/commands.ts'
 import { askCredentials, setupHeaders, setupScreenShare } from './webguard.ts'
 import { Data } from './data.ts'
 import { TabManager } from './tabs.ts'
+import { installMenus, menuPicked } from './menus.ts'
 import { setupDownloads, togglePause, uniquePath, type Download } from './downloads.ts'
 import { Extensions } from './extensions.ts'
 import { Blocker } from './blocker.ts'
@@ -70,7 +71,9 @@ import * as browserImport from './browserimport.ts'
 import { hostMatches, rulesFor } from '../core/sites.ts'
 import { addSplitPin, addPin, addSpace, emptyWorkspace, MAX_ESSENTIALS, neighbourSpace, parseWorkspace, removePin, removeSpace, renameSpace, setEssential, setPinUrl, setSpaceColor, setSpaceSearchEngine, setSpaceSleepAfter, toggleSpaceIsolation, type Workspace } from '../core/spaces.ts'
 import { newerRelease, releaseApi } from '../core/update.ts'
-import { defaultState, isGusearchDefault, parseUserChoice, PROGID } from '../core/defaultbrowser.ts'
+import { defaultState, isGusearchDefault, parseUserChoice, PROGID, resetTrap } from '../core/defaultbrowser.ts'
+import { drmService } from '../core/drm.ts'
+import { exemptHost, isExempt, MAX_EXEMPT, toggleExempt } from '../core/exempt.ts'
 import { underPressure } from '../core/tabs.ts'
 import { preconnectTarget } from '../core/preconnect.ts'
 import { activeProfile, addProfile, DEFAULT_PROFILE_ID, emptyProfiles, parseProfiles, profileFromArgs, removeProfile, renameProfile, setProfileColor, validProfileId, type Profiles } from '../core/profiles.ts'
@@ -136,6 +139,7 @@ let jsOffHosts: string[] = [] // hosts with JS disabled via site inspector
 let siteZoom: Record<string, number> = {} // exact host -> zoom percent, selected in the site inspector
 let awakeHosts: string[] = [] // hosts that must not be put to sleep
 let noHistoryHosts: string[] = [] // hosts whose visits are not written to the history
+let blockerOffHosts: string[] = [] // sites on which the blocker stands down (site inspector)
 let notes: NotesStore = emptyNotes()
 let snapshots: Snapshot[] = []
 const configuredSessions = new Set<Electron.Session>()
@@ -177,6 +181,7 @@ function applyConfigText(text: string): void {
     applyTheme()
     applyIcon()
     blocker?.setEnabled(config.privacy.blocker)
+    applyShield()
     applyVpn()
     applyProxy()
     applyLauncher()
@@ -235,6 +240,21 @@ function applyVpn(): void {
 function webRtcPolicy(): 'default' | 'disable_non_proxied_udp' { return config.privacy.vpn ? 'disable_non_proxied_udp' : 'default' }
 function applyWebRtc(): void {
   for (const wc of electron.webContents.getAllWebContents()) { try { wc.setWebRTCIPHandlingPolicy(webRtcPolicy()) } catch { /* destroyed */ } }
+}
+
+// Fingerprint shield: a frame preload on every session while the switch is on. Pages already open pick it up on their next load.
+// The seed is new each run, so the noise a site sees changes between runs and cannot be used to recognise a returning visitor.
+const shieldSeed = randomBytes(4).readUInt32BE()
+const shieldIds = new Map<Electron.Session, string>()
+ipcMain.on('shield:seed', (e) => { e.returnValue = config.privacy.fingerprint_shield ? shieldSeed : null })
+function applyShield(): void {
+  for (const s of configuredSessions) {
+    const has = shieldIds.has(s)
+    try {
+      if (config.privacy.fingerprint_shield && !has) shieldIds.set(s, s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, 'shield.js') }))
+      else if (!config.privacy.fingerprint_shield && has) { s.unregisterPreloadScript(shieldIds.get(s)!); shieldIds.delete(s) }
+    } catch (e) { console.warn('shield:', e) }
+  }
 }
 
 // Spell checking is opt-in: the dictionaries are downloaded on first use, and that is a request nobody asked for otherwise.
@@ -461,6 +481,7 @@ function buildSiteInfo(): SiteInfoState | null {
     zoom: Math.round((wc?.getZoomFactor() ?? 1) * 100),
     dusk: r.dark || (!!host && duskOn(dusk, host)),
     blockerOff: !config.privacy.blocker,
+    blockerSiteOff: isExempt(url, blockerOffHosts),
     jsOff: r.js === false || (!!host && jsOffHosts.some((h) => hostMatches(host, h))),
     keepAwake: !!host && awakeHosts.some((h) => hostMatches(host, h)),
     noHistory: !!host && noHistoryHosts.some((h) => hostMatches(host, h)),
@@ -522,6 +543,17 @@ const pushBlockedSoon = () => { blockedTimer ??= setTimeout(() => { blockedTimer
 const revealable = new Map<string, string>()
 const openable = new Map<string, string>() // toast id -> https page that its button opens
 const toastActions = new Map<string, () => void>() // toast id -> action its button runs (update restart)
+// Without Widevine, Netflix and friends show a black screen with a cryptic error. Say why, once per service and run.
+let widevineOk = false
+let widevineChecked = false // before the check has run, "no Widevine" would be a guess
+const drmHinted = new Set<string>()
+function hintDrm(url: string): void {
+  if (!widevineChecked || widevineOk) return
+  const name = drmService(url)
+  if (!name || drmHinted.has(name)) return
+  drmHinted.add(name)
+  toast({ id: 'drm' + drmHinted.size, text: `${name} braucht Widevine (DRM), das diese Gusearch-Version nicht enthält`, done: true, ok: false })
+}
 const toast = (t: Toast) => send('toast', t)
 
 // Auto-update: quiet checks, background download, install on restart. The menu entry stays as a manual check.
@@ -1595,6 +1627,25 @@ function checkForUpdate(manual: boolean): void {
   if (app.isPackaged) { void updater.check(manual); return }
   if (manual) void checkReleasePage()
 }
+// Windows can quietly put Edge back after an update. Remember when Gusearch was the default and say so once when it no longer is.
+// The registry read blocks for a few ms, so it runs shortly after start and then at most every 30 minutes, on window focus.
+let lastDefaultCheck = 0
+function checkDefaultReset(): void {
+  if (process.platform !== 'win32' || !app.isPackaged || process.env.GUS_TEST_PORT) return
+  if (Date.now() - lastDefaultCheck < 30 * 60_000) return
+  lastDefaultCheck = Date.now()
+  let wasDefault = false
+  try { wasDefault = (JSON.parse(data.read('defaultbrowser.json') ?? '{}') as { wasDefault?: unknown }).wasDefault === true } catch { /* first run */ }
+  const r = resetTrap(wasDefault, defaultBrowserStatus().isDefault)
+  if (r.remember !== wasDefault) data.write('defaultbrowser.json', JSON.stringify({ wasDefault: r.remember }))
+  if (!r.warn) return
+  toastActions.set('defreset', openDefaultBrowserSettings)
+  toast({ id: 'defreset', text: 'Windows hat Gusearch als Standardbrowser zurückgesetzt', open: 'Wieder festlegen', done: true, ok: false })
+}
+function watchDefaultBrowser(): void {
+  setTimeout(checkDefaultReset, 8_000).unref()
+  win.on('focus', checkDefaultReset)
+}
 function scheduleUpdateChecks(): void {
   if (process.env.GUS_TEST_PORT || !app.isPackaged) return // dev runs and tests do not call out
   setTimeout(() => { if (config.update.check) void updater.check(false) }, 20_000).unref()
@@ -1657,6 +1708,12 @@ function registerIpc(): void {
       if (e.sender !== ui.webContents && !(e.sender === libView?.webContents && LIB_CALLS.has(ch))) throw new Error('forbidden') // only our own UI view may call in, the library window only for what it needs
       return fn(...a)
     })
+  installMenus(() => win && ui && !win.isDestroyed() ? {
+    win, ui,
+    raise: () => { win.contentView.addChildView(ui); ui.webContents.focus() },
+    lower: () => { tabs.syncVisibility(); if (screen === 'browse') tabs.focusPage() },
+  } : null)
+  on('menu:pick', (id) => menuPicked(id === null ? null : num(id)))
   on('tab:new', () => { tabs.deselect(); setScreen('command', '') })
   on('tab:new-private', () => { tabs.create('about:blank', true, '', { priv: true }); setScreen('command', '') })
   on('space:set', (id) => { if (ws.spaces.some((s) => s.id === id)) { tabs.setSpace(id as string); if (screen !== 'browse') setScreen('browse') } })
@@ -1728,7 +1785,7 @@ function registerIpc(): void {
     const kb = w && !w.isDestroyed() ? app.getAppMetrics().find((m) => m.pid === w.getOSProcessId())?.memory.workingSetSize : undefined
     return { thumb: thumbs.get(t.id) ?? null, mb: kb ? Math.round(kb / 1024) : null, sleeping: t.sleeping }
   })
-  on('suggest', (q) => warmUp(str(q, 512), suggest(str(q, 512), { tabs: tabs.list().filter((t) => t.url !== SETTINGS_URL), history: data.history, bookmarks: data.bookmarks, engine: config.search.engine, httpsUpgrade: config.privacy.https_upgrade, keywords: config.keywords, tabText: tabs.contentMap(), readLater, snoozed, collected: collectedRows(), downloads, memory: String(q).trim().startsWith('%') ? memoryMap() : undefined, now: Date.now() })))
+  on('suggest', (q) => warmUp(str(q, 512), suggest(str(q, 512), { tabs: tabs.list().filter((t) => t.url !== SETTINGS_URL), history: data.history, bookmarks: data.bookmarks, engine: config.search.engine, httpsUpgrade: config.privacy.https_upgrade, recent: config.start.recent, keywords: config.keywords, tabText: tabs.contentMap(), readLater, snoozed, collected: collectedRows(), downloads, memory: String(q).trim().startsWith('%') ? memoryMap() : undefined, now: Date.now() })))
   on('find:start', (text) => { find = { open: true, active: 0, total: 0 }; tabs.find(str(text, 512)) })
   on('find:next', (fwd) => { const t = tabs.currentWc(); if (t && find.total) t.findInPage('', { forward: fwd !== false, findNext: true }) })
   on('find:stop', () => { find = { open: false, active: 0, total: 0 }; tabs.stopFind(); tabs.focusPage(); send('find', find) })
@@ -2016,7 +2073,18 @@ function registerIpc(): void {
     if (wc) void wc.executeJavaScript(scrollHighlightScript(str(text, 600)), true).catch(() => {})
   })
   on('site:info', () => buildSiteInfo())
-  on('site:toggle-blocker', () => { setConfigValue('privacy', 'blocker', !config.privacy.blocker); return buildSiteInfo() })
+  on('site:toggle-blocker', () => {
+    const wc = tabs.currentWc()
+    const host = exemptHost(wc?.getURL() ?? '')
+    if (!wc || !host) return buildSiteInfo()
+    // A listed parent domain (example.com) covers this page; switching it back on must remove that entry, not add the subdomain.
+    const covering = blockerOffHosts.filter((x) => isExempt(wc.getURL(), [x]))
+    blockerOffHosts = covering.length ? blockerOffHosts.filter((x) => !covering.includes(x)) : toggleExempt(blockerOffHosts, host)
+    data.write('blockeroff.json', JSON.stringify(blockerOffHosts))
+    blocker.reset(wc.id)
+    wc.reload()
+    return buildSiteInfo()
+  })
   on('site:toggle-dusk', () => {
     const wc = tabs.currentWc()
     const host = hostOf(wc?.getURL() ?? '')
@@ -2185,6 +2253,7 @@ function createWindow(): void {
     s.setSpellCheckerEnabled(spellLangs().length > 0)
     if (wantedProxy()) void s.setProxy(proxyConfig(wantedProxy())).catch(() => {})
     blocker?.addSession(s)
+    applyShield()
     return s
   }
   configureSession(ses, false)
@@ -2211,7 +2280,7 @@ function createWindow(): void {
   uiWc.on('before-input-event', (e, input) => { if (input.type === 'keyDown' && onKey(input)) e.preventDefault() })
 
 
-  blocker = new Blocker([ses, privSes], () => { countBlocked(); pushBlockedSoon() })
+  blocker = new Blocker([ses, privSes], () => { countBlocked(); pushBlockedSoon() }, (top) => isExempt(top, blockerOffHosts))
   blocker.setEnabled(config.privacy.blocker)
   // Load before any tab navigates, so not even the first request skips the filter. The shipped engine deserialises in tens of ms;
   // without it (no `npm run lists` yet) the lists are parsed from text, which takes seconds on the first start.
@@ -2282,7 +2351,7 @@ function createWindow(): void {
     memoryPressure: () => { const m = process.getSystemMemoryInfo(); return underPressure(m.free, m.total) },
     onChange: followTab,
     onFind: (f) => { find = { ...find, ...f }; send('find', find) },
-    onVisit: (url, title) => { if (noHistoryHosts.some((h) => hostMatches(hostOf(url), h))) return; const v = data.history.add(url, title, Date.now()); if (v) data.appendVisit(v) },
+    onVisit: (url, title) => { hintDrm(url); if (noHistoryHosts.some((h) => hostMatches(hostOf(url), h))) return; const v = data.history.add(url, title, Date.now()); if (v) data.appendVisit(v) },
     onTitle: (url, title) => { if (noHistoryHosts.some((h) => hostMatches(hostOf(url), h))) return; data.history.setTitle(url, title); const v = data.history.get(url); if (v) data.appendVisit(v) },
     onKey: (input) => onKey(input),
     onFullscreen: (on) => { win.setFullScreen(on); ui.setVisible(!on); tabs.setFullscreen(on) },
@@ -2327,6 +2396,7 @@ function createWindow(): void {
   updateJumpList()
   T('tabs-created')
   scheduleUpdateChecks()
+  watchDefaultBrowser()
   tabs.currentWc()?.once('did-finish-load', () => T('page-loaded'))
 
   win.show()
@@ -2401,7 +2471,7 @@ function createSecondWindow(): void {
     memoryPressure: () => { const m = process.getSystemMemoryInfo(); return underPressure(m.free, m.total) },
     onChange: pushTabs,
     onFind: (f) => { find = { ...find, ...f }; send('find', find) },
-    onVisit: (url, title) => { if (noHistoryHosts.some((h) => hostMatches(hostOf(url), h))) return; const v = data.history.add(url, title, Date.now()); if (v) data.appendVisit(v) },
+    onVisit: (url, title) => { hintDrm(url); if (noHistoryHosts.some((h) => hostMatches(hostOf(url), h))) return; const v = data.history.add(url, title, Date.now()); if (v) data.appendVisit(v) },
     onTitle: (url, title) => { if (noHistoryHosts.some((h) => hostMatches(hostOf(url), h))) return; data.history.setTitle(url, title); const v = data.history.get(url); if (v) data.appendVisit(v) },
     onKey: (input) => onKey(input),
     onFullscreen: (on) => { w.setFullScreen(on); u.setVisible(!on); secondTabs.setFullscreen(on) },
@@ -2541,7 +2611,9 @@ type Components = { whenReady: () => Promise<void> }
 const widevine = (): Components | undefined => (electron as unknown as { components?: Components }).components
 app.whenReady().then(async () => {
   const widevineReady = await widevine()?.whenReady().then(() => true).catch(() => false)
-  send('widevine', { available: !!widevineReady })
+  widevineOk = !!widevineReady
+  widevineChecked = true
+  send('widevine', { available: widevineOk })
   T('ready')
   data = new Data(app.getPath('userData'))
   if (!data.has('config.toml')) data.write('config.toml', readFileSync(join(__dirname, 'defaults', 'config.toml'), 'utf8'))
@@ -2558,6 +2630,7 @@ app.whenReady().then(async () => {
   } catch { siteZoom = {} }
   try { const a: unknown = JSON.parse(data.read('awake.json') ?? '[]'); awakeHosts = Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string' && /^[a-z0-9.-]+$/i.test(x)).slice(-500) : [] } catch { awakeHosts = [] }
   try { const a: unknown = JSON.parse(data.read('nohistory.json') ?? '[]'); noHistoryHosts = Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string' && /^[a-z0-9.-]+$/i.test(x)).slice(-500) : [] } catch { noHistoryHosts = [] }
+  try { const a: unknown = JSON.parse(data.read('blockeroff.json') ?? '[]'); blockerOffHosts = Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string' && /^[a-z0-9.-]+$/i.test(x)).slice(-MAX_EXEMPT) : [] } catch { blockerOffHosts = [] }
   try { notes = parseNotes(JSON.parse(data.read('annotations.json') ?? 'null')) } catch { notes = emptyNotes() }
   try { snapshots = parseSnapshots(JSON.parse(data.read('snapshots.json') ?? '[]')) } catch { snapshots = [] }
   try { readLater = parseReadLater(JSON.parse(data.read('readlater.json') ?? '[]')) } catch { readLater = [] }

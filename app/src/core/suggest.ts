@@ -50,7 +50,7 @@ export function duplicateTabIds(tabs: TabInfo[]): Set<number> {
 
 export function suggest(
   query: string,
-  src: { tabs: TabInfo[]; history: History; bookmarks: Bookmarks; engine: string; httpsUpgrade: boolean; keywords?: Keyword[]; tabText?: Record<number, string>; readLater?: ReadItem[]; snoozed?: Snoozed[]; collected?: CollectedRow[]; downloads?: { name: string; path: string; ts: number }[]; memory?: Record<number, number>; now: number },
+  src: { tabs: TabInfo[]; history: History; bookmarks: Bookmarks; engine: string; httpsUpgrade: boolean; recent?: boolean; keywords?: Keyword[]; tabText?: Record<number, string>; readLater?: ReadItem[]; snoozed?: Snoozed[]; collected?: CollectedRow[]; downloads?: { name: string; path: string; ts: number }[]; memory?: Record<number, number>; now: number },
 ): Suggestion[] {
   const q = query.trim()
   if (q.startsWith('>')) return findCommands(q.slice(1)).map((c) => ({ kind: 'command' as const, title: c.label, url: c.id }))
@@ -141,7 +141,7 @@ export function suggest(
   if (!q) {
     for (const m of tabMatches.slice(0, 5)) push({ kind: 'tab', title: m.tab.customTitle || m.tab.title || m.tab.url, url: m.tab.url, tabId: m.tab.id })
     for (const b of src.bookmarks.all().slice(0, 3)) push({ kind: 'bookmark', title: b.t || b.u, url: b.u })
-    for (const v of src.history.recent(EMPTY_HISTORY_ROWS)) push({ kind: 'history', title: v.t || v.u, url: v.u })
+    if (src.recent !== false) for (const v of src.history.recent(EMPTY_HISTORY_ROWS)) push({ kind: 'history', title: v.t || v.u, url: v.u })
     return rows
   }
 

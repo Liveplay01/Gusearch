@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -48,7 +48,11 @@ function toSecondScreen(pid) {
 
 export async function launch({ port, env = {}, pages = {}, args = [], config = '', vpn = false }) {
   const profile = mkdtempSync(join(tmpdir(), 'gus-e2e-'))
-  if (config) writeFileSync(join(profile, 'config.toml'), config) // a profile that already has a config file
+  // The shipped default config says `vpn = true`, so the first-run copy would beat GUS_NO_VPN. Tests without VPN get the shipped
+  // defaults (comments included, some tests check them) with the VPN line switched off, or their own config with that line added.
+  const noVpn = (t) => /^\s*vpn\s*=/m.test(t) ? t.replace(/^(\s*)vpn\s*=\s*true/m, '$1vpn = false') : /^\[privacy\]/m.test(t) ? t.replace(/^\[privacy\]\s*$/m, '[privacy]\nvpn = false') : `${t}\n[privacy]\nvpn = false\n`
+  const base = config || readFileSync(join(appDir, 'defaults', 'config.toml'), 'utf8')
+  writeFileSync(join(profile, 'config.toml'), vpn ? base : noVpn(base))
   const server = createServer((req, res) => {
     const html = pages[req.url?.split('?')[0] ?? ''] ?? '<title>404</title>'
     res.writeHead(200, { 'content-type': 'text/html' }).end(html)

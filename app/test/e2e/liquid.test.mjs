@@ -46,16 +46,15 @@ test('a new scheme spreads as a circle, and plainly when liquid is off', async (
   assert.equal((await set('liquid', true)).ok, true)
 })
 
-test('ink carries the interface: an enabled switch is not the accent', async () => {
+test('colour roles: an enabled switch carries the accent, a selected segment stays ink', async () => {
   const c = await h.ui.evaluate(() => {
     const sw = document.querySelector('.switch[aria-checked="true"]')
-    const probe = Object.assign(document.createElement('i'), { style: 'color: var(--accent)' })
-    document.body.append(probe)
-    const accent = getComputedStyle(probe).color
-    probe.remove()
-    return { accent, swBg: sw ? getComputedStyle(sw).backgroundColor : null }
+    const seg = document.querySelector('.seg button[aria-pressed="true"]')
+    const colour = (v) => { const p = Object.assign(document.createElement('i'), { style: `color: ${v}` }); document.body.append(p); const r = getComputedStyle(p).color; p.remove(); return r }
+    return { accent: colour('var(--accent)'), swBg: sw ? getComputedStyle(sw).backgroundColor : null, segBg: seg ? getComputedStyle(seg).backgroundColor : null }
   })
-  if (c.swBg) assert.notEqual(c.swBg, c.accent)
+  if (c.swBg) assert.equal(c.swBg, c.accent, 'on is accent (docs/25 rule 4)')
+  if (c.segBg) assert.notEqual(c.segBg, c.accent, 'a selection is never accent (docs/25 rule 5)')
 })
 
 test('the space marker stretches while it moves and is a crisp pill at rest', async () => {

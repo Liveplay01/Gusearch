@@ -60,6 +60,7 @@ test('sidebar tint switches the attribute and paints a gradient', async () => {
 test('a space can carry its own accent colour', async () => {
   await h.ui.evaluate(() => window.gus.invoke('space:add', 'Schule'))
   await until(() => root(() => document.querySelectorAll('#space-list .space-color').length === 2), 'two spaces listed')
+  await h.ui.evaluate(() => window.gus.invoke('space:set', 's1')) // adding a space opens it: go back to the first
   await h.ui.evaluate(() => window.gus.invoke('space:color', 's2', '#12AB34')) // another space: the open one is unaffected
   await until(() => root(() => !!document.querySelector('.space-dot')), 'dot in the switcher')
   assert.equal(await accentVar(), '')

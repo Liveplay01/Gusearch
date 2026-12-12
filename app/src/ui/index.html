@@ -14,6 +14,8 @@
   <!-- liquid mode: blur, then cut the alpha hard. Two pills that overlap fuse into one drop (see "liquid" in shell.css) -->
   <filter id="goo-ui" x="-10%" y="-45%" width="120%" height="190%" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceGraphic" stdDeviation="3"/><feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -8"/></filter>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
   <symbol id="i-fwd" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
@@ -80,6 +82,9 @@
   <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4v6M9 14v6"/></symbol>
   <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-4-5 4z"/></symbol>
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="2"/><path d="M9 20h6M12 16v4"/></symbol>
+  <symbol id="i-side-compact" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="3"/><path d="M8 5v14"/></symbol>
+  <symbol id="i-side-top" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="3"/><path d="M4 10h16"/></symbol>
   <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.500"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600L7 7M17 17l1.400 1.400M5.600 18.400L7 17M17 7l1.400-1.400"/></symbol>
 </svg>
 
@@ -211,91 +216,124 @@
           <h2><svg class="logo" viewBox="0 0 100 100" aria-hidden="true"><circle class="logo-bg" cx="50" cy="50" r="48"/><circle class="logo-fg" cx="47" cy="45" r="16.2" fill="none" stroke-width="5.2"/><path class="logo-fg" d="M58.6 56.5 71 68" fill="none" stroke-width="5.2" stroke-linecap="round"/></svg>Einstellungen</h2>
           <!-- One page at a time: only the sections of the chosen page are shown (ui.ts reads data-page). -->
           <label class="s-search"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg><input id="s-search" type="search" placeholder="Einstellung suchen" aria-label="Einstellung suchen" autocomplete="off" spellcheck="false"></label>
-          <h3 class="s-grp">Browser</h3>
           <a href="#p-allgemein" data-page-go="allgemein"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg>Suche</a>
           <a href="#p-start" data-page-go="start"><svg class="ico" aria-hidden="true"><use href="#i-home"/></svg>Startseite</a>
-          <a href="#p-tabs" data-page-go="tabs"><svg class="ico" aria-hidden="true"><use href="#i-tabs"/></svg>Tabs und Spaces</a>
-          <a href="#p-profil" data-page-go="profil"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg>Profile</a>
-          <a href="#p-daten" data-page-go="daten"><svg class="ico" aria-hidden="true"><use href="#i-bookmark"/></svg>Ablage</a>
-          <h3 class="s-grp">Aussehen und Bedienung</h3>
-          <a href="#p-aussehen" data-page-go="aussehen"><svg class="ico" aria-hidden="true"><use href="#i-brush"/></svg>Aussehen und Layout</a>
-          <a href="#p-tasten" data-page-go="tasten"><svg class="ico" aria-hidden="true"><use href="#i-keyboard"/></svg>Tastenkürzel</a>
-          <h3 class="s-grp">Privatsphäre</h3>
+          <a href="#p-tabs" data-page-go="tabs"><svg class="ico" aria-hidden="true"><use href="#i-tabs"/></svg>Tabs</a>
+          <a href="#p-aussehen" data-page-go="aussehen"><svg class="ico" aria-hidden="true"><use href="#i-brush"/></svg>Aussehen</a>
+          <a href="#p-tasten" data-page-go="tasten"><svg class="ico" aria-hidden="true"><use href="#i-keyboard"/></svg>Kürzel</a>
+          <hr class="s-sep">
           <a href="#p-datenschutz" data-page-go="datenschutz"><svg class="ico" aria-hidden="true"><use href="#i-shield"/></svg>Datenschutz</a>
-          <a href="#p-sync" data-page-go="sync"><svg class="ico" aria-hidden="true"><use href="#i-sync"/></svg>Sync zwischen Geräten</a>
-          <h3 class="s-grp">Mehr</h3>
+          <a href="#p-daten" data-page-go="daten"><svg class="ico" aria-hidden="true"><use href="#i-bookmark"/></svg>Ablage</a>
+          <a href="#p-profil" data-page-go="profil"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg>Profile</a>
+          <a href="#p-sync" data-page-go="sync"><svg class="ico" aria-hidden="true"><use href="#i-sync"/></svg>Sync</a>
+          <hr class="s-sep">
           <a href="#p-erweiterungen" data-page-go="erweiterungen"><svg class="ico" aria-hidden="true"><use href="#i-puzzle"/></svg>Erweiterungen</a>
-          <a href="#p-api" data-page-go="api"><svg class="ico" aria-hidden="true"><use href="#i-code"/></svg>KI und Skripte</a>
+          <a href="#p-api" data-page-go="api"><svg class="ico" aria-hidden="true"><use href="#i-code"/></svg>KI</a>
           <a href="#p-erweitert" data-page-go="erweitert"><svg class="ico" aria-hidden="true"><use href="#i-sliders"/></svg>Erweitert</a>
           <a href="#p-ueber" data-page-go="ueber"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg>Über</a>
         </nav>
         <div class="s-main" id="s-main">
-          <section id="s-wichtig" data-page="wichtig">
-            <h3>Wichtigste Einstellungen</h3>
-            <p class="lede">Das, was du am meisten änderst. Alles andere steht unter den Seiten daneben.</p>
-            <div class="row stack"><div class="lbl"><b>Suchmaschine</b><small>Alles, was keine Adresse ist, geht an diese Suchmaschine.</small></div>
-              <div class="chips" id="engine-pick-wichtig" role="group" aria-label="Suchmaschine"></div>
-              <input class="field" id="engine-wichtig" type="text" spellcheck="false" autocomplete="off" placeholder="https://suche.example.org/?q=%s" aria-label="Eigene Adresse, %s steht für die Eingabe" data-set="search.engine" hidden></div>
-            <div class="row"><div class="lbl"><b>Tabs schlafen legen nach</b><small>Tabs mit Ton oder laufendem Laden bleiben wach</small></div>
-              <div class="seg" role="group" aria-label="Schlafen nach" data-set="tabs.sleep_after_minutes" data-num>
-                <button data-v="0">Nie</button><button data-v="5">5 Min</button><button data-v="10">10 Min</button><button data-v="20">20 Min</button><button data-v="60">60 Min</button></div></div>
-            <div class="row"><div class="lbl"><b>Werbung und Tracker blockieren</b><small>Filterlisten liegen lokal, es gibt keinen Abruf im Hintergrund</small></div>
-              <button class="switch" role="switch" aria-checked="false" aria-label="Werbung und Tracker blockieren" data-set="privacy.blocker" data-bool></button></div>
-            <div class="row"><div class="lbl"><b>Cookies von Fremdseiten blockieren</b><small>Cookies gehen nur an die Seite in der Adressleiste, nicht an eingebettete Dienste.</small></div>
-              <button class="switch" role="switch" aria-checked="false" aria-label="Drittanbieter-Cookies blockieren" data-set="privacy.block_third_party_cookies" data-bool></button></div>
-            <div class="row"><div class="lbl"><b>Verschlüsselte Verbindung bevorzugen</b><small>Macht aus http:// in der Adressleiste automatisch https://.</small></div>
-              <button class="switch" role="switch" aria-checked="false" aria-label="http zu https aufwerten" data-set="privacy.https_upgrade" data-bool></button></div>
-            <div class="row"><div class="lbl"><b>Farbschema</b><small>„System“ folgt Windows</small></div>
-              <div class="seg" role="group" aria-label="Farbschema" data-set="appearance.theme">
-                <button data-v="light">Hell</button><button data-v="dark">Dunkel</button><button data-v="system">System</button><button data-v="schedule">Zeitplan</button></div></div>
-            <div class="row"><div class="lbl"><b>Akzentfarbe</b><small>Die Oberfläche bleibt schwarz und weiß. Der Akzent färbt nur Besonderes: Logo, Ladebalken, Lesezeichen</small></div>
-              <div class="swatches" role="group" aria-label="Akzentfarbe" data-set="appearance.accent">
-                <button class="swatch" data-c="orange" data-v="orange" aria-label="Orange"></button>
-                <button class="swatch" data-c="blue" data-v="blue" aria-label="Blau"></button>
-                <button class="swatch" data-c="green" data-v="green" aria-label="Grün"></button>
-                <button class="swatch" data-c="violet" data-v="violet" aria-label="Violett"></button>
-                <button class="swatch" data-c="rose" data-v="rose" aria-label="Rosa"></button>
-              </div></div>
-            <div class="row"><div class="lbl"><b>Schnellzugriffe auf der Startseite</b><small>Aus den Lesezeichen, eigene Liste oder keine</small></div>
+          <!-- Hints live in <small> and show as a tooltip on hover (extras.ts marks them .hint). Rarely used rows sit in <details class="more">. -->
+          <section id="s-suche" data-page="allgemein">
+            <h3>Suche</h3>
+            <div class="row stack"><div class="lbl"><b>Suchmaschine <span class="cur" id="engine-name"></span></b><small id="engine-msg"></small></div>
+              <div class="engines" id="engine-pick" role="group" aria-label="Suchmaschine"></div>
+              <input class="field" id="engine" type="text" spellcheck="false" autocomplete="off" placeholder="https://suche.example.org/?q=%s" aria-label="Eigene Adresse, %s steht für die Eingabe" data-set="search.engine" data-msg="engine-msg" hidden></div>
+            <div class="row stack"><label class="lbl" for="mail-tpl"><b>Webmail für mailto-Links</b><small id="mail-msg">Leer: System-Mailprogramm</small></label>
+              <input class="field" id="mail-tpl" type="text" spellcheck="false" autocomplete="off" placeholder="https://mail.example.org/?to=%s" data-set="search.mail" data-msg="mail-msg"></div>
+          </section>
+
+          <section id="s-start" data-page="start">
+            <h3>Startseite</h3>
+            <div class="row stack"><div class="lbl"><b>Hintergrund</b><small id="start-msg"></small></div>
+              <div class="inline"><div class="chips" id="start-bg" role="group" aria-label="Hintergrund"></div>
+                <button class="icon-btn sm" id="start-clear" aria-label="Eigenes Bild entfernen" title="Eigenes Bild entfernen" hidden><svg class="ico"><use href="#i-trash"/></svg></button></div></div>
+            <div class="row"><div class="lbl"><b>Uhr</b></div>
+              <button class="switch" role="switch" aria-checked="false" aria-label="Uhr" data-set="start.clock" data-bool></button></div>
+            <div class="row"><div class="lbl"><b>Regal</b><small>„Für später“ (Leseliste) und „Zuletzt geschlossen“ unter den Schnellzugriffen</small></div>
+              <button class="switch" role="switch" aria-checked="true" aria-label="Regal" data-set="start.shelf" data-bool></button></div>
+            <div class="row"><div class="lbl"><b>Zuletzt besucht</b><small>Ohne Lesezeichen zeigt die Startseite und die leere Suche deine letzten Seiten</small></div>
+              <button class="switch" role="switch" aria-checked="true" aria-label="Zuletzt besucht" data-set="start.recent" data-bool></button></div>
+            <div class="row"><div class="lbl"><b>Schnellzugriffe</b><small>Aus den Lesezeichen, eigene Liste oder keine</small></div>
               <div class="seg" role="group" aria-label="Schnellzugriffe" data-set="start.links">
                 <button data-v="bookmarks">Lesezeichen</button><button data-v="custom">Eigene</button><button data-v="off">Aus</button></div></div>
+            <div id="start-links-edit" hidden>
+              <div id="start-links-list"></div>
+              <div class="row stack"><div class="lbl"><b>Neuer Schnellzugriff</b><small id="start-link-msg">Höchstens 12</small></div>
+                <div class="inline"><input class="field" id="start-link-name" type="text" maxlength="24" placeholder="Name" aria-label="Name" autocomplete="off"><input class="field" id="start-link-url" type="text" placeholder="https://…" aria-label="Adresse" spellcheck="false" autocomplete="off"><button class="ghost solid" id="start-link-add">Hinzufügen</button></div></div>
+            </div>
           </section>
+
+          <section id="s-tabs" data-page="tabs">
+            <h3>Tabs</h3>
+            <div class="row"><div class="lbl"><b>Schlafen nach</b><small>Ein schlafender Tab gibt seinen Speicher frei und lädt beim Öffnen neu. Tabs mit Ton oder laufendem Laden bleiben wach</small></div>
+              <div class="seg" role="group" aria-label="Schlafen nach" data-set="tabs.sleep_after_minutes" data-num>
+                <button data-v="0">Nie</button><button data-v="5">5 Min</button><button data-v="10">10 Min</button><button data-v="20">20 Min</button><button data-v="60">60 Min</button></div></div>
+            <div class="row"><div class="lbl"><b>Beim Start wiederherstellen</b><small>Nur der aktive Tab wird sofort geladen</small></div>
+              <button class="switch" role="switch" aria-checked="false" aria-label="Tabs beim Start wiederherstellen" data-set="tabs.restore_session" data-bool></button></div>
+            <div class="row"><div class="lbl"><b>Mausgesten</b><small>Rechtsklick halten und ziehen: ← Zurück, → Vor, ↓ Neuer Tab, ↓→ Schließen, ↑ Oben, ↑↓ Neu laden</small></div>
+              <button class="switch" role="switch" aria-checked="false" aria-label="Mausgesten" data-set="tabs.mouse_gestures" data-bool></button></div>
+            <details class="more"><summary>Mehr</summary>
+              <div class="row"><div class="lbl"><b>Höchstens wach</b><small>Der am längsten ungenutzte Tab schläft zuerst</small></div>
+                <div class="seg" role="group" aria-label="Wache Tabs" data-set="tabs.max_awake" data-num>
+                  <button data-v="0">Alle</button><button data-v="4">4</button><button data-v="8">8</button><button data-v="16">16</button></div></div>
+              <div class="row"><div class="lbl"><b>Inaktive schließen nach</b><small>Gilt nicht für gepinnte, wache oder aktive Tabs. Geschlossene bleiben unter Strg+Umschalt+T</small></div>
+                <div class="seg" role="group" aria-label="Inaktive Tabs schließen nach" data-set="tabs.close_after_hours" data-num>
+                  <button data-v="0">Nie</button><button data-v="12">12 Std</button><button data-v="24">24 Std</button><button data-v="72">3 Tage</button></div></div>
+              <div class="row"><div class="lbl"><b>Auto Bild-in-Bild</b><small>Hält laufende Videos beim Tabwechsel automatisch im kleinen Fenster</small></div>
+                <button class="switch" role="switch" aria-checked="false" aria-label="Auto Bild-in-Bild" data-set="tabs.auto_pip" data-bool></button></div>
+            </details>
+          </section>
+
+          <section id="s-spaces" data-page="tabs">
+            <h3>Spaces</h3>
+            <div id="space-list"></div>
+            <div class="row"><div class="lbl"><b>Neuer Space</b><small>Ein eigener Arbeitsbereich mit eigenen Tabs und Pins. Höchstens 24 Zeichen</small></div>
+              <div class="inline"><input class="field" id="space-new" type="text" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Name" aria-label="Name des neuen Space"><button class="icon-btn sm" id="space-add" aria-label="Space anlegen" title="Space anlegen"><svg class="ico"><use href="#i-plus"/></svg></button></div></div>
+          </section>
+
+          <section id="s-profil" data-page="profil">
+            <h3>Profile</h3>
+            <p class="lede">Eigene Cookies, Erweiterungen und Verlauf je Profil. Wechseln startet neu.</p>
+            <div id="profile-list"></div>
+            <div class="row"><div class="lbl"><b>Neues Profil</b><small>Höchstens 24 Zeichen</small></div>
+              <div class="inline"><input class="field" id="profile-new" type="text" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Name" aria-label="Name des neuen Profils"><button class="icon-btn sm" id="profile-add" aria-label="Profil anlegen" title="Profil anlegen"><svg class="ico"><use href="#i-plus"/></svg></button></div></div>
+          </section>
+
           <section id="s-bibliothek" data-page="daten">
             <h3>Ablage</h3>
-            <p class="lede">Lesezeichen, Verlauf, Sitzungen und Gesammelt bleiben auf diesem Gerät. Ein Klick öffnet einen Eintrag in einem neuen Tab; Gesammelt enthält Seitennotizen, Markierungen und die Leseliste.</p>
             <div class="inline lib-bar">
               <div class="seg" role="group" aria-label="Ablage" id="lib-kind"><button data-v="bookmark" aria-pressed="true">Lesezeichen</button><button data-v="history" aria-pressed="false">Verlauf</button><button data-v="download" aria-pressed="false">Downloads</button><button data-v="snapshot" aria-pressed="false">Sitzungen</button><button data-v="collected" aria-pressed="false">Gesammelt</button></div>
               <input class="field" id="lib-q" type="search" spellcheck="false" autocomplete="off" placeholder="Filtern" aria-label="Liste filtern">
             </div>
             <div class="inline lib-bar" id="snap-bar" hidden>
-              <input class="field" id="snap-name" type="text" maxlength="60" spellcheck="false" autocomplete="off" placeholder="Name der Sitzung (z. B. Recherche)">
+              <input class="field" id="snap-name" type="text" maxlength="60" spellcheck="false" autocomplete="off" placeholder="Name der Sitzung" aria-label="Name der Sitzung">
               <button class="ghost solid" id="snap-save">Aktuellen Space speichern</button>
             </div>
-            <p class="lede" id="snap-hint" hidden>Eine Sitzung speichert die Webseiten des aktuellen Spaces als wiederöffnbare Liste, nicht Cookies oder den bisherigen Browserverlauf. Beim Öffnen kommen die Seiten als neue Tabs in den aktuellen Space.</p>
+            <p class="lede" id="snap-hint" hidden>Speichert die Seiten des aktuellen Spaces als Liste, ohne Cookies. Beim Öffnen kommen sie als neue Tabs.</p>
             <div id="lib-list"></div>
           </section>
 
           <section id="s-aussehen" data-page="aussehen">
             <h3>Aussehen</h3>
-            <p class="lede">Jeder Wert ist eine Variable in <code>config.toml</code>. Eigenes CSS steht unter „Erweitert“.</p>
-            <div class="row stack"><div class="lbl"><b>Fertiger Look</b><small>Ändert mehrere Werte auf einmal. Danach kannst du alles einzeln anpassen</small></div>
-              <div class="w-looks" id="looks-pick" role="group" aria-label="Fertiger Look"></div></div>
-            <div class="row"><div class="lbl"><b>Fenstermaterial</b><small>Windows Aero für milchig-glasig, Mica für ruhige Systemfarbe oder Acrylic für stärkere Tiefe</small></div>
-              <div class="seg" role="group" aria-label="Stil" data-set="appearance.style">
-                <button data-v="solid">Fest</button><button data-v="aero">Aero</button><button data-v="mica">Mica</button><button data-v="acrylic">Acrylic</button></div></div>
-            <div class="row"><div class="lbl"><b>Farbschema</b><small>„System“ folgt Windows</small></div>
-              <div class="seg" role="group" aria-label="Farbschema" data-set="appearance.theme">
-                <button data-v="light">Hell</button><button data-v="dark">Dunkel</button><button data-v="system">System</button><button data-v="schedule">Zeitplan</button></div></div>
-            <div class="row"><div class="lbl"><b>Dunkel von … bis</b><small id="sched-msg">Gilt bei „Zeitplan“. Über Mitternacht hinweg erlaubt</small></div>
+            <div class="row stack"><div class="lbl"><b>Look</b><small>Ändert mehrere Werte auf einmal. Danach lässt sich alles einzeln anpassen</small></div>
+              <div class="w-looks" id="looks-pick" role="group" aria-label="Look"></div></div>
+            <div class="row"><div class="lbl"><b>Farbschema</b></div>
+              <div class="seg icons" role="group" aria-label="Farbschema" data-set="appearance.theme">
+                <button data-v="light" aria-label="Hell" title="Hell"><svg class="ico"><use href="#i-sun"/></svg></button>
+                <button data-v="dark" aria-label="Dunkel" title="Dunkel"><svg class="ico"><use href="#i-moon"/></svg></button>
+                <button data-v="system" aria-label="System" title="System: folgt Windows"><svg class="ico"><use href="#i-monitor"/></svg></button>
+                <button data-v="schedule" aria-label="Zeitplan" title="Zeitplan: dunkel nur zu bestimmten Zeiten"><svg class="ico"><use href="#i-clock"/></svg></button></div></div>
+            <div class="row" id="sched-row"><div class="lbl"><b>Dunkel von … bis</b><small id="sched-msg"></small></div>
               <div class="inline"><input class="field time" type="time" aria-label="Dunkel ab" data-set="appearance.dark_from" data-msg="sched-msg"><span aria-hidden="true">bis</span><input class="field time" type="time" aria-label="Dunkel bis" data-set="appearance.dark_until" data-msg="sched-msg"></div></div>
             <div class="row"><div class="lbl"><b>Akzentfarbe</b><small>Die Oberfläche bleibt schwarz und weiß. Der Akzent färbt nur Besonderes: Logo, Ladebalken, Lesezeichen</small></div>
               <div class="swatches" role="group" aria-label="Akzentfarbe" data-set="appearance.accent">
-                <button class="swatch" data-c="orange" data-v="orange" aria-label="Orange"></button>
-                <button class="swatch" data-c="blue" data-v="blue" aria-label="Blau"></button>
-                <button class="swatch" data-c="green" data-v="green" aria-label="Grün"></button>
-                <button class="swatch" data-c="violet" data-v="violet" aria-label="Violett"></button>
-                <button class="swatch" data-c="rose" data-v="rose" aria-label="Rosa"></button>
-                <button class="swatch custom" id="accent-custom" aria-label="Eigene Farbe wählen" aria-expanded="false" aria-controls="accent-pop" aria-pressed="false"></button></div></div>
+                <button class="swatch" data-c="orange" data-v="orange" aria-label="Orange" title="Orange"></button>
+                <button class="swatch" data-c="blue" data-v="blue" aria-label="Blau" title="Blau"></button>
+                <button class="swatch" data-c="green" data-v="green" aria-label="Grün" title="Grün"></button>
+                <button class="swatch" data-c="violet" data-v="violet" aria-label="Violett" title="Violett"></button>
+                <button class="swatch" data-c="rose" data-v="rose" aria-label="Rosa" title="Rosa"></button>
+                <button class="swatch custom" id="accent-custom" aria-label="Eigene Farbe wählen" title="Eigene Farbe" aria-expanded="false" aria-controls="accent-pop" aria-pressed="false"></button></div></div>
             <div class="wheel-pop" id="accent-pop" role="group" aria-label="Eigene Akzentfarbe" hidden>
               <div class="wheel" id="wheel">
                 <div class="wheel-ring" id="wheel-ring" tabindex="0" role="slider" aria-label="Farbton" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0"><i class="wheel-knob"></i></div>
@@ -307,145 +345,102 @@
                 <button class="ghost" id="accent-pop-close">Fertig</button>
               </div>
             </div>
-            <div class="row"><div class="lbl"><b>Akzent von der Seite</b><small>Folgt der Farbe, die eine Webseite für sich angibt (theme-color). Ohne Angabe gilt deine Akzentfarbe</small></div>
-              <button class="switch" role="switch" aria-checked="false" aria-label="Akzent von der Seite" data-set="appearance.accent_from_page" data-bool></button></div>
-            <div class="row"><div class="lbl"><b>Verlauf in der Seitenleiste</b><small>Färbt die Seitenleiste sanft mit dem Akzent. Folgt dem Space</small></div>
-              <div class="seg" role="group" aria-label="Verlauf in der Seitenleiste" data-set="appearance.sidebar_tint">
-                <button data-v="off">Aus</button><button data-v="soft">Sanft</button><button data-v="bold">Kräftig</button></div></div>
-            <div class="row"><div class="lbl"><b>Programm-Icon</b><small>Taskleiste und Fenster. „Akzent“ folgt der Akzentfarbe</small></div>
-              <div class="seg" role="group" aria-label="Programm-Icon" data-set="appearance.icon">
-                <button data-v="accent">Akzent</button><button data-v="white">Weiß</button><button data-v="black">Schwarz</button></div></div>
-            <div class="row"><div class="lbl"><b>Tab-Form</b><small>Wie stark Tabs und Felder abgerundet sind</small></div>
-              <div class="seg" role="group" aria-label="Tab-Form" data-set="appearance.tab_radius">
-                <button data-v="pill">Pille</button><button data-v="round">Rund</button><button data-v="square">Eckig</button></div></div>
-            <div class="row"><div class="lbl"><label for="radius-range"><b>Rundung</b></label><small>Stufenlos von eckig bis rund: <span id="radius-val">10 px</span></small></div>
-              <input type="range" class="range" id="radius-range" min="0" max="24" step="1" aria-label="Rundung der Tabs in Pixel"></div>
             <div class="row"><div class="lbl"><b>Seitenleiste</b><small>Ein- und ausblenden mit <kbd data-key="toggle_sidebar"></kbd></small></div>
-              <div class="seg" role="group" aria-label="Seitenleiste" data-set="appearance.layout">
-                <button data-v="left">Links</button><button data-v="right">Rechts</button><button data-v="compact">Kompakt</button><button data-v="top">Oben</button></div></div>
-            <div class="row"><div class="lbl"><b>Höhe</b><small>Höhe von Leisten, Tabs und Feldern</small></div>
-              <div class="seg" role="group" aria-label="Höhe" data-set="appearance.density">
-                <button data-v="compact">Niedrig</button><button data-v="normal">Normal</button><button data-v="roomy">Hoch</button></div></div>
+              <div class="seg icons" role="group" aria-label="Seitenleiste" data-set="appearance.layout">
+                <button data-v="left" aria-label="Links" title="Links"><svg class="ico"><use href="#i-panel"/></svg></button>
+                <button data-v="right" aria-label="Rechts" title="Rechts"><svg class="ico flip"><use href="#i-panel"/></svg></button>
+                <button data-v="compact" aria-label="Kompakt" title="Kompakt: nur Symbole"><svg class="ico"><use href="#i-side-compact"/></svg></button>
+                <button data-v="top" aria-label="Oben" title="Oben"><svg class="ico"><use href="#i-side-top"/></svg></button></div></div>
+            <div class="row"><div class="lbl"><b>Fenstermaterial</b><small>Aero: milchig-glasig. Mica: ruhige Systemfarbe. Acrylic: stärkere Tiefe</small></div>
+              <div class="seg" role="group" aria-label="Fenstermaterial" data-set="appearance.style">
+                <button data-v="solid">Fest</button><button data-v="aero">Aero</button><button data-v="mica">Mica</button><button data-v="acrylic">Acrylic</button></div></div>
             <div class="row"><div class="lbl"><b>Größe</b><small>Skaliert die ganze Oberfläche, nicht die Webseiten</small></div>
               <div class="seg" role="group" aria-label="Größe" data-set="appearance.ui_scale" data-num>
-                <button data-v="80">80 %</button><button data-v="90">90 %</button><button data-v="100">100 %</button><button data-v="115">115 %</button><button data-v="130">130 %</button></div></div>
-            <div class="row"><div class="lbl"><b>Schnellmodus</b><small>Schaltet Animationen, Schatten und Effekte der Oberfläche ab, spart Rechenleistung. Auch mit <kbd>Strg L</kbd>, dann <kbd>&gt;</kbd> „Schnellmodus“</small></div>
-              <button class="switch" role="switch" aria-checked="false" aria-label="Schnellmodus" data-set="appearance.fast_mode" data-bool></button></div>
-            <div class="row"><div class="lbl"><b>Knöpfe verstecken</b><small>Fenster-Knöpfe, Zurück, Vor, Neu laden und die anderen Knöpfe sind unsichtbar. Sie erscheinen, wenn die Maus am oberen Rand oder in der Seitenleiste ist, oder beim Tabben mit der Tastatur</small></div>
-              <button class="switch" role="switch" aria-checked="false" aria-label="Knöpfe verstecken" data-set="appearance.hide_controls" data-bool></button></div>
-            <div class="row"><div class="lbl"><b>Flüssige Bewegung</b><small>Markierungen strecken sich wie Tropfen, Fenster federn herein, ein neues Farbschema breitet sich als Kreis aus. Aus: schlichte, weiche Übergänge. Im Schnellmodus immer aus. Auch mit <kbd>Strg L</kbd>, dann <kbd>&gt;</kbd> „Flüssige Bewegung“</small></div>
-              <button class="switch" role="switch" aria-checked="false" aria-label="Flüssige Bewegung" data-set="appearance.liquid" data-bool></button></div>
+                <button data-v="80">80</button><button data-v="90">90</button><button data-v="100">100</button><button data-v="115">115</button><button data-v="130">130</button></div></div>
+            <details class="more"><summary>Mehr</summary>
+              <div class="row"><div class="lbl"><b>Höhe</b><small>Höhe von Leisten, Tabs und Feldern</small></div>
+                <div class="seg" role="group" aria-label="Höhe" data-set="appearance.density">
+                  <button data-v="compact">Niedrig</button><button data-v="normal">Normal</button><button data-v="roomy">Hoch</button></div></div>
+              <div class="row"><div class="lbl"><b>Tab-Form</b><small>Wie stark Tabs und Felder abgerundet sind. Stufenlos mit dem Regler darunter</small></div>
+                <div class="seg icons" role="group" aria-label="Tab-Form" data-set="appearance.tab_radius">
+                  <button data-v="pill" aria-label="Pille" title="Pille"><i class="shape"></i></button>
+                  <button data-v="round" aria-label="Rund" title="Rund"><i class="shape"></i></button>
+                  <button data-v="square" aria-label="Eckig" title="Eckig"><i class="shape"></i></button></div></div>
+              <div class="row"><div class="lbl"><label for="radius-range"><b>Rundung</b></label><small data-live><span id="radius-val">10 px</span></small></div>
+                <input type="range" class="range" id="radius-range" min="0" max="24" step="1" aria-label="Rundung der Tabs in Pixel"></div>
+              <div class="row"><div class="lbl"><b>Akzent von der Seite</b><small>Folgt der Farbe, die eine Webseite für sich angibt (theme-color). Ohne Angabe gilt deine Akzentfarbe</small></div>
+                <button class="switch" role="switch" aria-checked="false" aria-label="Akzent von der Seite" data-set="appearance.accent_from_page" data-bool></button></div>
+              <div class="row"><div class="lbl"><b>Verlauf in der Seitenleiste</b><small>Färbt die Seitenleiste sanft mit dem Akzent. Folgt dem Space</small></div>
+                <div class="seg" role="group" aria-label="Verlauf in der Seitenleiste" data-set="appearance.sidebar_tint">
+                  <button data-v="off">Aus</button><button data-v="soft">Sanft</button><button data-v="bold">Kräftig</button></div></div>
+              <div class="row"><div class="lbl"><b>Programm-Icon</b><small>Taskleiste und Fenster. „Akzent“ folgt der Akzentfarbe</small></div>
+                <div class="seg" role="group" aria-label="Programm-Icon" data-set="appearance.icon">
+                  <button data-v="accent">Akzent</button><button data-v="white">Weiß</button><button data-v="black">Schwarz</button></div></div>
+              <div class="row"><div class="lbl"><b>Schnellmodus</b><small>Schaltet Animationen, Schatten und Effekte ab und spart Rechenleistung. Auch mit <kbd>Strg L</kbd>, dann <kbd>&gt;</kbd> „Schnellmodus“</small></div>
+                <button class="switch" role="switch" aria-checked="false" aria-label="Schnellmodus" data-set="appearance.fast_mode" data-bool></button></div>
+              <div class="row"><div class="lbl"><b>Flüssige Bewegung</b><small>Markierungen strecken sich wie Tropfen, Fenster federn herein. Aus: schlichte, weiche Übergänge. Im Schnellmodus immer aus</small></div>
+                <button class="switch" role="switch" aria-checked="false" aria-label="Flüssige Bewegung" data-set="appearance.liquid" data-bool></button></div>
+              <div class="row"><div class="lbl"><b>Knöpfe verstecken</b><small>Fenster-Knöpfe, Zurück, Vor und Neu laden erscheinen erst, wenn die Maus am oberen Rand oder in der Seitenleiste ist, oder beim Tabben mit der Tastatur</small></div>
+                <button class="switch" role="switch" aria-checked="false" aria-label="Knöpfe verstecken" data-set="appearance.hide_controls" data-bool></button></div>
+            </details>
           </section>
 
           <section id="s-bausteine" data-page="aussehen">
             <h3>Layout</h3>
-            <p class="lede">Schaltflächen, Tabs und Widgets dorthin schieben, wo du sie haben willst, oder ausblenden.</p>
-            <div class="row"><div class="lbl"><b>Layout anpassen</b><small>Ziehe Elemente an einen neuen Platz. Schneller: ein Element doppelt anklicken und wegziehen</small></div>
+            <div class="row"><div class="lbl"><b>Layout anpassen</b><small>Elemente an einen neuen Platz ziehen. Schneller: ein Element doppelt anklicken und wegziehen</small></div>
               <button class="ghost solid" id="layout-open"><svg class="ico"><use href="#i-layout"/></svg>Anpassen</button></div>
             <div class="row"><div class="lbl"><b>Eigene Bausteine</b><small>Kleine Textdateien im Ordner <code>blocks</code> deines Profils, zum Beispiel Links oder Widgets. Anleitung: <code>docs/14-bausteine.md</code></small></div>
-              <button class="ghost" id="blocks-open"><svg class="ico"><use href="#i-folder"/></svg>Profilordner öffnen</button></div>
-          </section>
-
-          <section id="s-spaces" data-page="tabs">
-            <h3>Spaces</h3>
-            <p class="lede">Ein Space ist ein Arbeitsbereich mit eigenen Tabs und Pins. Gruppen klappen Tabs innerhalb eines Spaces zusammen; Pins sind gespeicherte Seiten, keine laufenden Tabs. Sitzungen speichern eine wiederöffnbare Liste. Beim Start kann Gusearch zusätzlich die zuletzt offenen Tabs wiederherstellen.</p>
-            <div id="space-list"></div>
-            <div class="row stack"><label class="lbl" for="space-new"><b>Neuer Space</b><small>Name, höchstens 24 Zeichen</small></label>
-              <div class="inline"><input class="field" id="space-new" type="text" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Zum Beispiel Schule"><button class="ghost solid" id="space-add">Anlegen</button></div></div>
-          </section>
-
-          <section id="s-profil" data-page="profil">
-            <h3>Profile</h3>
-            <p class="lede">Ein Profil ist ein eigener Browser: eigene Cookies, Erweiterungen, Verlauf und Einstellungen. Praktisch für Arbeit und Privat. Beim Wechseln startet Gusearch neu.</p>
-            <div id="profile-list"></div>
-            <div class="row stack"><label class="lbl" for="profile-new"><b>Neues Profil</b><small>Name, höchstens 24 Zeichen</small></label>
-              <div class="inline"><input class="field" id="profile-new" type="text" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Zum Beispiel Arbeit"><button class="ghost solid" id="profile-add">Anlegen</button></div></div>
-          </section>
-
-          <section id="s-tabs" data-page="tabs">
-            <h3>Tabs</h3>
-            <p class="lede">Ein schlafender Tab gibt seinen Speicher frei und lädt beim Öffnen neu.</p>
-            <div class="row"><div class="lbl"><b>Tabs schlafen legen nach</b><small>Tabs mit Ton oder laufendem Laden bleiben wach</small></div>
-              <div class="seg" role="group" aria-label="Schlafen nach" data-set="tabs.sleep_after_minutes" data-num>
-                <button data-v="0">Nie</button><button data-v="5">5 Min</button><button data-v="10">10 Min</button><button data-v="20">20 Min</button><button data-v="60">60 Min</button></div></div>
-            <div class="row"><div class="lbl"><b>Höchstens so viele Tabs wach</b><small>Der am längsten ungenutzte Tab schläft zuerst</small></div>
-              <div class="seg" role="group" aria-label="Wache Tabs" data-set="tabs.max_awake" data-num>
-                <button data-v="0">Alle</button><button data-v="4">4</button><button data-v="8">8</button><button data-v="16">16</button></div></div>
-            <div class="row"><div class="lbl"><b>Tabs beim Start wiederherstellen</b><small>Nur der aktive Tab wird sofort geladen</small></div>
-              <button class="switch" role="switch" aria-checked="false" aria-label="Tabs beim Start wiederherstellen" data-set="tabs.restore_session" data-bool></button></div>
-            <div class="row"><div class="lbl"><b>Inaktive Tabs schließen nach</b><small>Gilt nicht für gepinnte, wache oder aktive Tabs (bleiben unter Strg+Umschalt+T)</small></div>
-              <div class="seg" role="group" aria-label="Inaktive Tabs schließen nach" data-set="tabs.close_after_hours" data-num>
-                <button data-v="0">Nie</button><button data-v="12">12 Std</button><button data-v="24">24 Std</button><button data-v="72">3 Tage</button></div></div>
-            <div class="row"><div class="lbl"><b>Auto Bild-in-Bild</b><small>Hält laufende Videos beim Tabwechsel automatisch im kleinen Fenster</small></div>
-              <button class="switch" role="switch" aria-checked="false" aria-label="Auto Bild-in-Bild" data-set="tabs.auto_pip" data-bool></button></div>
-            <div class="row"><div class="lbl"><b>Mausgesten</b><small>Rechtsklick halten und ziehen: ← Zurück, → Vor, ↓ Neuer Tab, ↓→ Schließen, ↑ Oben, ↑↓ Neu laden</small></div>
-              <button class="switch" role="switch" aria-checked="false" aria-label="Mausgesten" data-set="tabs.mouse_gestures" data-bool></button></div>
-          </section>
-
-          <section id="s-suche" data-page="allgemein">
-            <h3>Suche</h3>
-            <p class="lede">Alles, was keine Adresse ist, geht an diese Suchmaschine.</p>
-            <div class="row stack"><div class="lbl"><b>Suchmaschine</b><small id="engine-msg">Auswahl, oder „Eigene“ mit einer Adresse</small></div>
-              <div class="chips" id="engine-pick" role="group" aria-label="Suchmaschine"></div>
-              <input class="field" id="engine" type="text" spellcheck="false" autocomplete="off" placeholder="https://suche.example.org/?q=%s" aria-label="Eigene Adresse, %s steht für die Eingabe" data-set="search.engine" data-msg="engine-msg" hidden></div>
-            <div class="row stack"><label class="lbl" for="mail-tpl"><b>Webmail für mailto:-Links</b><small id="mail-msg">Leer = System-Mailprogramm, sonst https://… mit %s</small></label>
-              <input class="field" id="mail-tpl" type="text" spellcheck="false" autocomplete="off" placeholder="https://mail.example.org/?to=%s" data-set="search.mail" data-msg="mail-msg"></div>
+              <button class="icon-btn sm" id="blocks-open" aria-label="Profilordner öffnen" title="Ordner blocks im Profil öffnen"><svg class="ico"><use href="#i-folder"/></svg></button></div>
           </section>
 
           <section id="s-tasten" data-page="tasten">
             <h3>Tastenkürzel</h3>
-            <p class="lede">Mit „Ändern“ ein neues Kürzel aufnehmen.</p>
-            <div class="row"><div class="lbl"><b>Kürzel in Hinweisen zeigen</b><small>Der Hinweis über einem Knopf erscheint erst nach kurzem Verweilen. Aus = nur der Name</small></div>
+            <div class="row"><div class="lbl"><b>Kürzel in Hinweisen zeigen</b><small>Der Hinweis über einem Knopf erscheint nach kurzem Verweilen. Aus: nur der Name</small></div>
               <button class="switch" role="switch" aria-checked="true" aria-label="Kürzel in Hinweisen zeigen" data-set="appearance.shortcut_hints" data-bool></button></div>
-            <div class="row stack"><label class="lbl" for="launcher-key"><b>Globales Schnellstart-Kürzel</b><small id="launcher-msg">Öffnet die Adressleiste aus jeder App (z. B. Ctrl+Alt+Space)</small></label>
-              <input class="field" id="launcher-key" type="text" spellcheck="false" autocomplete="off" placeholder="Leer = aus" data-set="window.launcher_key" data-msg="launcher-msg"></div>
+            <div class="row"><label class="lbl" for="launcher-key"><b>Globales Kürzel</b><small id="launcher-msg">Öffnet die Adressleiste aus jeder App. Leer: aus</small></label>
+              <input class="field" id="launcher-key" type="text" spellcheck="false" autocomplete="off" placeholder="Aus" data-set="window.launcher_key" data-msg="launcher-msg"></div>
             <div class="keys" id="keys"></div>
           </section>
 
-          <section id="s-erweiterungen" data-page="erweiterungen">
-            <h3>Erweiterungen</h3>
-            <p class="lede">Chrome-Erweiterungen (Manifest V3). Angepinnte erscheinen als eigenes Element in der Leiste und lassen sich frei verschieben. Installieren lädt von Google, sonst gibt es keinen Kontakt und keine Updates.</p>
-            <div class="row stack"><label class="lbl" for="ext-input"><b>Installieren</b><small id="ext-msg">Erweiterungs-ID oder Adresse aus dem Chrome Web Store</small></label>
-              <div class="inline"><input class="field" id="ext-input" type="text" spellcheck="false" autocomplete="off" placeholder="nngceckbapebfimnlniiiahkandclblb"><button class="ghost solid" id="ext-install">Installieren</button></div></div>
-            <div id="ext-list"></div>
-          </section>
-
-          <section id="s-anpassen" data-page="erweitert">
-            <h3>Eigenes CSS und Profil</h3>
-            <p class="lede">Eigenes CSS ändert die Oberfläche, Regeln pro Website stehen in <code>config.toml</code> unter <code>[[sites]]</code>. Beides wirkt sofort beim Speichern.</p>
-            <div class="row"><div class="lbl"><b>custom.css</b><small>Wird nach dem Theme geladen und überschreibt alles</small></div>
-              <button class="ghost" id="css-open">Bearbeiten</button></div>
-            <div class="row stack"><label class="lbl" for="theme-css"><b>Theme-Datei</b><small id="theme-msg">Name einer Datei in themes/, ohne .css. Leer lassen für keine</small></label>
-              <input class="field" id="theme-css" type="text" spellcheck="false" autocomplete="off" data-set="appearance.theme_css" data-msg="theme-msg"></div>
-            <div class="row"><div class="lbl"><b>config.toml neben den Einstellungen zeigen</b><small>Zeigt die Datei live an. Bei Fehlern erscheint sie von selbst</small></div>
-              <button class="switch" role="switch" aria-checked="false" aria-label="config.toml anzeigen" id="code-toggle"></button></div>
-            <div class="row"><div class="lbl"><b>Profilordner</b><small>Konfiguration, Verlauf, Lesezeichen, Themes</small></div>
-              <button class="ghost" id="profile-open">Öffnen</button></div>
-          </section>
-
-          <section id="s-ueber" data-page="ueber">
-            <h3>Über Gusearch</h3>
-            <p class="lede">Version, Updates und die Rolle als Standardbrowser. Updates werden im Hintergrund geladen und erst beim nächsten Start angewendet.</p>
-            <div class="row"><div class="lbl"><b>Gusearch</b><small id="about-version">Version wird geladen …</small></div>
-              <button class="ghost" id="update-check">Nach Updates suchen</button></div>
-            <div class="row"><div class="lbl"><b>Update</b><small id="update-msg">Noch nicht geprüft</small>
-                <div class="prog-bar" id="update-bar" role="progressbar" aria-label="Update wird geladen" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div></div>
-              <div class="inline"><button class="ghost solid" id="update-install" hidden>Neu starten und installieren</button></div></div>
-            <div class="row stack" id="update-notes-row" hidden><div class="lbl"><b>Das ist neu</b><small class="upd-notes" id="update-notes"></small></div></div>
-            <div class="row"><div class="lbl"><b>Im Hintergrund nach Updates suchen</b><small>Täglich eine kurze Anfrage an GitHub. Geladen wird nur eine neue Version, nie ungefragt neu gestartet</small></div>
-              <button class="switch" role="switch" aria-checked="true" aria-label="Im Hintergrund nach Updates suchen" data-set="update.check" data-bool></button></div>
-            <div class="row"><div class="lbl"><b>Standardbrowser</b><small id="default-msg">Status wird geprüft …</small></div>
-              <button class="ghost" id="default-open">Windows-Einstellungen</button></div>
-            <div class="row"><div class="lbl"><b>Signierte Installationen</b><small>Release-Builds werden signiert. Die Signatur einer Datei prüfst du mit <code>scripts/verify-signature.ps1</code></small></div></div>
+          <section id="s-datenschutz" data-page="datenschutz">
+            <h3>Datenschutz</h3>
+            <div class="row"><div class="lbl"><b>Werbung und Tracker blockieren</b><small>Filterlisten liegen lokal, es gibt keinen Abruf im Hintergrund. Gusearch sendet keine Telemetrie</small></div>
+              <button class="switch" role="switch" aria-checked="false" aria-label="Werbung und Tracker blockieren" data-set="privacy.blocker" data-bool></button></div>
+            <div class="row"><div class="lbl"><b>Cookies von Fremdseiten blockieren</b><small>Cookies gehen nur an die Seite in der Adressleiste, nicht an eingebettete Dienste. Kann Logins in Einbettungen brechen</small></div>
+              <button class="switch" role="switch" aria-checked="false" aria-label="Drittanbieter-Cookies blockieren" data-set="privacy.block_third_party_cookies" data-bool></button></div>
+            <div class="row"><div class="lbl"><b>Immer https</b><small>Macht aus http:// in der Adressleiste automatisch https://. Gilt nicht für Links auf Seiten und nicht für lokale Adressen</small></div>
+              <button class="switch" role="switch" aria-checked="false" aria-label="http zu https aufwerten" data-set="privacy.https_upgrade" data-bool></button></div>
+            <div class="row"><div class="lbl"><b>Pop-ups blockieren</b><small>Erlaubt neue Fenster nur direkt nach einem Klick oder Tastendruck</small></div>
+              <button class="switch" role="switch" aria-checked="false" aria-label="Pop-ups blockieren" data-set="privacy.block_popups" data-bool></button></div>
+            <div class="row"><div class="lbl"><b>VPN (Tor)</b><small id="vpn-msg"></small>
+              <div class="prog-bar" id="vpn-bar" role="progressbar" aria-label="VPN wird geladen" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div></div>
+              <button class="switch" role="switch" aria-checked="false" aria-label="VPN" data-set="privacy.vpn" data-bool></button></div>
+            <details class="more"><summary>Mehr</summary>
+              <div class="row"><div class="lbl"><b>Tracking-Parameter entfernen</b><small>Entfernt utm_*, fbclid, gclid und ähnliche Anhängsel beim Öffnen von Links</small></div>
+                <button class="switch" role="switch" aria-checked="false" aria-label="Tracking-Parameter entfernen" data-set="privacy.clean_links" data-bool></button></div>
+              <div class="row"><div class="lbl"><b>Global Privacy Control</b><small>Bittet jede Website, keine Daten zu verkaufen (Signal Sec-GPC)</small></div>
+                <button class="switch" role="switch" aria-checked="false" aria-label="Global Privacy Control" data-set="privacy.send_gpc" data-bool></button></div>
+              <div class="row"><div class="lbl"><b>Fingerabdruck-Schutz</b><small>Verfälscht Canvas-, Audio- und GPU-Merkmale pro Website. Kann Spiele, Grafik-Editoren und Seiten mit Bot-Schutz stören. Wirkt nach dem Neuladen einer Seite</small></div>
+                <button class="switch" role="switch" aria-checked="false" aria-label="Fingerabdruck-Schutz" data-set="privacy.fingerprint_shield" data-bool></button></div>
+              <div class="row"><div class="lbl"><b>Cookies beim Beenden löschen</b><small>Meldet dich bei allen Websites ab</small></div>
+                <button class="switch" role="switch" aria-checked="false" aria-label="Cookies beim Beenden löschen" data-set="privacy.clear_on_exit" data-bool></button></div>
+              <div class="row"><label class="lbl" for="vpn-country"><b>VPN-Ausgang</b><small>Land, in dem du auftauchst. „Automatisch“ ist schneller</small></label>
+                <select class="field pick" id="vpn-country" aria-label="VPN-Ausgang"></select></div>
+              <div class="row stack"><label class="lbl" for="proxy-url"><b>Proxy</b><small id="proxy-msg">Leer: System-Proxy</small></label>
+                <input class="field" id="proxy-url" type="text" spellcheck="false" autocomplete="off" placeholder="socks5://127.0.0.1:9050" data-set="privacy.proxy" data-msg="proxy-msg"></div>
+            </details>
+            <div id="perm-list"></div>
+            <div class="row"><div class="lbl"><b>Verlauf</b><small id="hist-msg"></small></div>
+              <button class="ghost" id="hist-clear"><svg class="ico"><use href="#i-trash"/></svg>Löschen</button></div>
           </section>
 
           <section id="s-sync" data-page="sync">
             <h3>Sync</h3>
-            <p class="lede">Lesezeichen, Spaces und Pins zwischen Geräten abgleichen, Ende-zu-Ende verschlüsselt. Verlauf, private Tabs und Passwörter werden nie synchronisiert. Du brauchst einen eigenen Sync-Server, der die Schnittstelle aus <code>docs/11-sync.md</code> anbietet.</p>
+            <p class="lede">Lesezeichen, Spaces und Pins, Ende-zu-Ende verschlüsselt. Braucht einen eigenen Server (<code>docs/11-sync.md</code>).</p>
             <div id="sync-off">
               <div class="row stack"><label class="lbl" for="sync-url"><b>Serveradresse</b><small id="sync-msg">https://… (http nur für localhost)</small></label>
                 <input class="field" id="sync-url" type="text" spellcheck="false" autocomplete="off" placeholder="https://sync.example.org"></div>
-              <div class="row stack"><label class="lbl" for="sync-key"><b>Schlüssel</b><small>Leer lassen, um einen neuen zu erzeugen. Auf einem zweiten Gerät den Schlüssel des ersten eintragen</small></label>
+              <div class="row stack"><label class="lbl" for="sync-key"><b>Schlüssel</b><small>Leer lassen für einen neuen. Auf dem zweiten Gerät den Schlüssel des ersten eintragen</small></label>
                 <div class="inline"><input class="field" id="sync-key" type="password" spellcheck="false" autocomplete="off"><button class="ghost solid" id="sync-enable">Verbinden</button></div></div>
             </div>
             <div id="sync-on" hidden>
@@ -454,79 +449,61 @@
               <div class="row" id="sync-error-row" hidden><div class="lbl"><b>Problem</b><small class="bad" id="sync-error"></small></div></div>
               <div class="row" id="sync-blocked-row" hidden><div class="lbl"><b>Viele Einträge fehlen lokal</b><small id="sync-blocked">Nichts wurde auf dem Server gelöscht.</small></div>
                 <div class="inline"><button class="ghost" id="sync-restore">Wiederherstellen</button><button class="ghost" id="sync-delete">Löschen übernehmen</button></div></div>
-              <div class="row"><div class="lbl"><b>Schlüssel</b><small id="sync-key-show">Wird für weitere Geräte gebraucht. Bewahre ihn sicher auf: ohne ihn sind die Daten auf dem Server nicht lesbar</small></div>
+              <div class="row"><div class="lbl"><b>Schlüssel</b><small id="sync-key-show">Wird für weitere Geräte gebraucht. Ohne ihn sind die Daten auf dem Server nicht lesbar</small></div>
                 <button class="ghost" id="sync-reveal">Anzeigen</button></div>
               <div class="row"><div class="lbl"><b>Trennen</b><small>Lokale Daten bleiben, der Server wird nicht berührt</small></div>
                 <button class="ghost" id="sync-disable">Trennen</button></div>
-              <div class="row"><div class="lbl"><b>Alles vom Server löschen</b><small>Entfernt alle Sync-Daten dieses Schlüssels auf dem Server</small></div>
+              <div class="row"><div class="lbl"><b>Server leeren</b><small>Entfernt alle Sync-Daten dieses Schlüssels auf dem Server</small></div>
                 <button class="ghost" id="sync-wipe">Löschen</button></div>
             </div>
           </section>
 
-          <section id="s-start" data-page="start">
-            <h3>Startseite</h3>
-            <p class="lede">Erscheint, wenn kein Tab offen ist. Zusätzliche Widgets platzierst du im Layout-Modus.</p>
-            <div class="row"><div class="lbl"><b>Hintergrund</b><small id="start-msg">Farbverlauf oder eigenes Bild</small></div>
-              <div class="chips" id="start-bg" role="group" aria-label="Hintergrund"></div></div>
-            <div class="row"><div class="lbl"><b>Eigenes Bild</b><small>Wird verkleinert und nur lokal gespeichert</small></div>
-              <div class="inline"><button class="ghost" id="start-pick"><svg class="ico"><use href="#i-image"/></svg>Bild wählen</button><button class="ghost" id="start-clear" hidden>Entfernen</button></div></div>
-            <div class="row"><div class="lbl"><b>Uhr</b></div>
-              <button class="switch" role="switch" aria-checked="false" aria-label="Uhr" data-set="start.clock" data-bool></button></div>
-            <div class="row"><div class="lbl"><b>Regal</b><small>„Für später“ (Leseliste, die am längsten wartende zuerst) und „Zuletzt geschlossen“ unter den Schnellzugriffen</small></div>
-              <button class="switch" role="switch" aria-checked="true" aria-label="Regal" data-set="start.shelf" data-bool></button></div>
-            <div class="row"><div class="lbl"><b>Schnellzugriffe</b><small>Aus den Lesezeichen, eigene Liste oder keine</small></div>
-              <div class="seg" role="group" aria-label="Schnellzugriffe" data-set="start.links">
-                <button data-v="bookmarks">Lesezeichen</button><button data-v="custom">Eigene</button><button data-v="off">Aus</button></div></div>
-            <div id="start-links-edit" hidden>
-              <div id="start-links-list"></div>
-              <div class="row stack"><div class="lbl"><b>Neuer Schnellzugriff</b><small id="start-link-msg">Name und Adresse, höchstens 12</small></div>
-                <div class="inline"><input class="field" id="start-link-name" type="text" maxlength="24" placeholder="Name" aria-label="Name" autocomplete="off"><input class="field" id="start-link-url" type="text" placeholder="https://…" aria-label="Adresse" spellcheck="false" autocomplete="off"><button class="ghost solid" id="start-link-add">Hinzufügen</button></div></div>
-            </div>
+          <section id="s-erweiterungen" data-page="erweiterungen">
+            <h3>Erweiterungen</h3>
+            <div class="row"><div class="lbl"><b>Installieren</b><small id="ext-msg"></small></div>
+              <div class="inline"><input class="field" id="ext-input" type="text" spellcheck="false" autocomplete="off" placeholder="ID oder Web-Store-Adresse" aria-label="Erweiterungs-ID oder Adresse" title="Chrome-Erweiterung (Manifest V3). Installieren lädt von Google, sonst gibt es keinen Kontakt und keine Updates"><button class="ghost solid" id="ext-install">Installieren</button></div></div>
+            <div id="ext-list"></div>
           </section>
 
           <section id="s-api" data-page="api">
             <h3>KI und Skripte</h3>
-            <p class="lede">Für KI-Agenten, Skripte und Bastler. Ein lokaler Server (nur dieser Rechner) bietet REST und MCP. Jede Anfrage braucht den Schlüssel unten. Private Tabs bleiben unsichtbar.</p>
-            <div class="row"><div class="lbl"><b>Lokale Schnittstelle</b><small>Nur auf 127.0.0.1, mit Schlüssel</small></div>
+            <div class="row"><div class="lbl"><b>Lokale Schnittstelle</b><small>REST und MCP, nur auf 127.0.0.1 und mit Schlüssel. Private Tabs bleiben unsichtbar</small></div>
               <button class="switch" role="switch" aria-checked="false" aria-label="Lokale Schnittstelle" data-set="api.enabled" data-bool></button></div>
             <div id="api-on" hidden>
               <div class="row"><div class="lbl"><b>Steuern erlauben</b><small>Klicken, Tippen und JavaScript auf Seiten. Wer den Schlüssel hat, kann dann deine eingeloggten Seiten bedienen</small></div>
                 <button class="switch" role="switch" aria-checked="false" aria-label="Steuern erlauben" data-set="api.allow_control" data-bool></button></div>
               <div class="row"><div class="lbl"><b>Chrome-DevTools-Port</b><small>Für Puppeteer und Playwright. Nach dem Ändern neu starten. Dieser Port hat keinen Schlüssel</small></div>
                 <button class="switch" role="switch" aria-checked="false" aria-label="DevTools-Port" data-set="api.remote_debugging" data-bool></button></div>
-              <div class="row stack"><div class="lbl"><b>Adressen</b><small id="api-msg">MCP-Adresse in KI-Programme eintragen, den Schlüssel als Bearer-Token</small></div>
+              <div class="row stack"><div class="lbl"><b>Adressen</b><small id="api-msg">MCP-Adresse in KI-Programme eintragen, Schlüssel als Bearer-Token</small></div>
                 <pre class="api-box" id="api-box" tabindex="0"></pre>
-                <div class="inline"><button class="ghost" id="api-copy-mcp"><svg class="ico"><use href="#i-copy"/></svg>MCP-Adresse kopieren</button><button class="ghost" id="api-copy-token"><svg class="ico"><use href="#i-key"/></svg>Schlüssel kopieren</button><button class="ghost" id="api-rotate">Neuen Schlüssel erzeugen</button></div></div>
+                <div class="inline"><button class="ghost" id="api-copy-mcp"><svg class="ico"><use href="#i-copy"/></svg>MCP-Adresse</button><button class="ghost" id="api-copy-token"><svg class="ico"><use href="#i-key"/></svg>Schlüssel</button><button class="ghost" id="api-rotate">Neuer Schlüssel</button></div></div>
             </div>
           </section>
 
-          <section id="s-datenschutz" data-page="datenschutz">
-            <h3>Datenschutz</h3>
-            <p class="lede">Verlauf und Lesezeichen bleiben auf diesem Gerät. Gusearch sendet keine Telemetrie.</p>
-            <div class="row"><div class="lbl"><b>Verschlüsselte Verbindung bevorzugen</b><small>Macht aus http:// in der Adressleiste automatisch https://. Gilt nicht für Links auf Seiten und nicht für lokale Adressen</small></div>
-              <button class="switch" role="switch" aria-checked="false" aria-label="http zu https aufwerten" data-set="privacy.https_upgrade" data-bool></button></div>
-            <div class="row"><div class="lbl"><b>Werbung und Tracker blockieren</b><small>Filterlisten liegen lokal, es gibt keinen Abruf im Hintergrund</small></div>
-              <button class="switch" role="switch" aria-checked="false" aria-label="Werbung und Tracker blockieren" data-set="privacy.blocker" data-bool></button></div>
-            <div class="row"><div class="lbl"><b>Tracking-Parameter aus Links entfernen</b><small>Entfernt utm_*, fbclid, gclid und ähnliche Anhängsel beim Öffnen</small></div>
-              <button class="switch" role="switch" aria-checked="false" aria-label="Tracking-Parameter entfernen" data-set="privacy.clean_links" data-bool></button></div>
-            <div class="row"><div class="lbl"><b>Ungefragte Pop-ups blockieren</b><small>Erlaubt neue Fenster nur direkt nach einem Klick oder Tastendruck</small></div>
-              <button class="switch" role="switch" aria-checked="false" aria-label="Pop-ups blockieren" data-set="privacy.block_popups" data-bool></button></div>
-            <div class="row"><div class="lbl"><b>Websites bitten, keine Daten zu verkaufen</b><small>Sendet das Signal „Global Privacy Control“ (Sec-GPC) an jede Website</small></div>
-              <button class="switch" role="switch" aria-checked="false" aria-label="Global Privacy Control" data-set="privacy.send_gpc" data-bool></button></div>
-            <div class="row"><div class="lbl"><b>Cookies von Fremdseiten blockieren</b><small>Cookies gehen nur an die Seite in der Adressleiste, nicht an eingebettete Dienste. Kann Logins in Einbettungen brechen</small></div>
-              <button class="switch" role="switch" aria-checked="false" aria-label="Drittanbieter-Cookies blockieren" data-set="privacy.block_third_party_cookies" data-bool></button></div>
-            <div class="row"><div class="lbl"><b>Cookies beim Beenden löschen</b><small>Meldet dich bei allen Websites ab</small></div>
-              <button class="switch" role="switch" aria-checked="false" aria-label="Cookies beim Beenden löschen" data-set="privacy.clear_on_exit" data-bool></button></div>
-            <div class="row stack"><label class="lbl" for="proxy-url"><b>Proxy</b><small id="proxy-msg">Leer = System-Proxy, sonst http/https/socks4/socks5://host:port</small></label>
-              <input class="field" id="proxy-url" type="text" spellcheck="false" autocomplete="off" placeholder="socks5://127.0.0.1:9050" data-set="privacy.proxy" data-msg="proxy-msg"></div>
-            <div class="row"><div class="lbl"><b>VPN (Tor)</b><small id="vpn-msg">Gratis, ohne Konto. Leitet nur diesen Browser über das Tor-Netz, nicht den ganzen Rechner. Langsamer als normal</small>
-              <div class="prog-bar" id="vpn-bar" role="progressbar" aria-label="VPN wird geladen" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div></div>
-              <button class="switch" role="switch" aria-checked="false" aria-label="VPN" data-set="privacy.vpn" data-bool></button></div>
-            <div class="row"><label class="lbl" for="vpn-country"><b>VPN-Ausgang</b><small>Land, in dem du auftauchst. „Automatisch“ ist schneller</small></label>
-              <select class="field pick" id="vpn-country" aria-label="VPN-Ausgang"></select></div>
-            <div id="perm-list"></div>
-            <div class="row"><div class="lbl"><b>Verlauf löschen</b><small id="hist-msg"></small></div>
-              <button class="ghost" id="hist-clear"><svg class="ico"><use href="#i-trash"/></svg>Löschen</button></div>
+          <section id="s-anpassen" data-page="erweitert">
+            <h3>Erweitert</h3>
+            <div class="row"><div class="lbl"><b>custom.css</b><small>Eigenes CSS, wird nach dem Theme geladen und überschreibt alles. Regeln pro Website stehen in <code>config.toml</code> unter <code>[[sites]]</code></small></div>
+              <button class="ghost" id="css-open">Bearbeiten</button></div>
+            <div class="row stack"><label class="lbl" for="theme-css"><b>Theme-Datei</b><small id="theme-msg"></small></label>
+              <input class="field" id="theme-css" type="text" spellcheck="false" autocomplete="off" data-set="appearance.theme_css" data-msg="theme-msg"></div>
+            <div class="row"><div class="lbl"><b>config.toml zeigen</b><small>Zeigt die Datei live neben den Einstellungen. Bei Fehlern erscheint sie von selbst</small></div>
+              <button class="switch" role="switch" aria-checked="false" aria-label="config.toml anzeigen" id="code-toggle"></button></div>
+            <div class="row"><div class="lbl"><b>Profilordner</b><small>Konfiguration, Verlauf, Lesezeichen, Themes</small></div>
+              <button class="ghost" id="profile-open">Öffnen</button></div>
+          </section>
+
+          <section id="s-ueber" data-page="ueber">
+            <h3>Über Gusearch</h3>
+            <div class="row"><div class="lbl"><b>Gusearch</b><small id="about-version">Version wird geladen …</small></div>
+              <button class="ghost" id="update-check">Nach Updates suchen</button></div>
+            <div class="row"><div class="lbl"><b>Update</b><small id="update-msg">Noch nicht geprüft</small>
+                <div class="prog-bar" id="update-bar" role="progressbar" aria-label="Update wird geladen" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div></div>
+              <div class="inline"><button class="ghost solid" id="update-install" hidden>Neu starten und installieren</button></div></div>
+            <div class="row stack" id="update-notes-row" hidden><div class="lbl"><b>Das ist neu</b><small class="upd-notes" id="update-notes"></small></div></div>
+            <div class="row"><div class="lbl"><b>Automatisch nach Updates suchen</b><small>Täglich eine kurze Anfrage an GitHub. Geladen wird nur eine neue Version, nie ungefragt neu gestartet. Release-Builds sind signiert, prüfen mit <code>scripts/verify-signature.ps1</code></small></div>
+              <button class="switch" role="switch" aria-checked="true" aria-label="Im Hintergrund nach Updates suchen" data-set="update.check" data-bool></button></div>
+            <div class="row"><div class="lbl"><b>Standardbrowser</b><small id="default-msg">Status wird geprüft …</small></div>
+              <button class="ghost" id="default-open">Windows-Einstellungen</button></div>
           </section>
           <p class="lib-empty" id="s-none" hidden>Nichts gefunden. Versuch ein anderes Wort, zum Beispiel „Cookies“, „Farbe“ oder „Tabs“.</p>
         </div>
@@ -619,13 +596,13 @@
         <span class="si-badge" id="si-sec"></span>
       </div>
       <div class="si-stat" id="si-blocked"></div>
-      <p class="lede">Die Liste zeigt häufig blockierte Anfrage-Hosts, nicht die einzelne Filterregel. Der Blocker-Schalter gilt browserweit; eine temporäre Ausnahme nur für diese Website ist derzeit nicht verfügbar.</p>
+      <p class="lede">Die Liste zeigt häufig blockierte Anfrage-Hosts, nicht die einzelne Filterregel. Der Blocker-Schalter hier gilt nur für diese Website und lädt sie neu. Für alle Websites lässt sich der Blocker in den Einstellungen ausschalten.</p>
       <div class="si-hosts" id="si-hosts" hidden></div>
       <div class="pop-actions">
         <div class="row"><label class="si-lbl" for="si-zoom"><svg class="ico"><use href="#i-zoom-in"/></svg>Zoom für diese Website</label><select class="field pick si-zoom" id="si-zoom" aria-label="Zoom für diese Website"><option value="80">80 %</option><option value="90">90 %</option><option value="100">100 %</option><option value="110">110 %</option><option value="125">125 %</option><option value="150">150 %</option><option value="175">175 %</option><option value="200">200 %</option></select></div>
         <div class="row"><span class="si-lbl"><svg class="ico"><use href="#i-sleep"/></svg>Auf dieser Website nie schlafen</span><button class="switch" role="switch" aria-checked="false" aria-label="Auf dieser Website nie schlafen" id="si-awake"></button></div>
         <div class="row"><span class="si-lbl"><svg class="ico"><use href="#i-moon"/></svg>Seite abdunkeln</span><button class="switch" role="switch" aria-checked="false" aria-label="Seite abdunkeln" id="si-dusk"></button></div>
-        <div class="row"><span class="si-lbl"><svg class="ico"><use href="#i-shield"/></svg>Tracker und Werbung (überall)</span><button class="switch" role="switch" aria-checked="true" aria-label="Tracker und Werbung überall blockieren" id="si-blocker"></button></div>
+        <div class="row"><span class="si-lbl"><svg class="ico"><use href="#i-shield"/></svg>Tracker und Werbung blockieren</span><button class="switch" role="switch" aria-checked="true" aria-label="Tracker und Werbung auf dieser Website blockieren" id="si-blocker"></button></div>
         <div class="row"><span class="si-lbl"><svg class="ico"><use href="#i-code"/></svg>JavaScript erlauben</span><button class="switch" role="switch" aria-checked="true" aria-label="JavaScript erlauben" id="si-js"></button></div>
         <div class="row"><span class="si-lbl"><svg class="ico"><use href="#i-clock"/></svg>Im Verlauf speichern</span><button class="switch" role="switch" aria-checked="true" aria-label="Im Verlauf speichern" id="si-history"></button></div>
         <div class="row"><span class="si-lbl"><svg class="ico"><use href="#i-eye-off"/></svg>Seitenelemente</span><button class="ghost" id="si-hide">Ausblenden …</button><button class="ghost" id="si-reset-hidden" hidden>Zurücksetzen</button></div>

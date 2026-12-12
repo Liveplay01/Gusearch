@@ -19,11 +19,11 @@ export { ACTIONS, type ActionName }
 
 export type Config = {
   appearance: { theme: 'light' | 'dark' | 'system' | 'schedule'; dark_from: string; dark_until: string; style: 'solid' | 'aero' | 'mica' | 'acrylic' | 'glass'; accent: string; accent_from_page: boolean; sidebar_tint: 'off' | 'soft' | 'bold'; icon: 'accent' | 'white' | 'black'; tab_radius: string | number; layout: 'left' | 'right' | 'compact' | 'top'; density: 'compact' | 'normal' | 'roomy'; ui_scale: number; sidebar_width: number; shortcut_hints: boolean; theme_css: string; fast_mode: boolean; liquid: boolean; hide_controls: boolean }
-  start: { background: 'none' | 'dawn' | 'ocean' | 'forest' | 'dusk' | 'graphite' | 'image'; links: 'bookmarks' | 'custom' | 'off'; clock: boolean; shelf: boolean }
+  start: { background: 'none' | 'dawn' | 'ocean' | 'forest' | 'dusk' | 'graphite' | 'image'; links: 'bookmarks' | 'custom' | 'off'; clock: boolean; shelf: boolean; recent: boolean }
   api: { enabled: boolean; port: number; allow_control: boolean; remote_debugging: boolean; debug_port: number }
   search: { engine: string; mail: string; translate: string; builtin_keywords: boolean }
   tabs: { sleep_after_minutes: number; max_awake: number; restore_session: boolean; close_after_hours: number; auto_pip: boolean; mouse_gestures: boolean; home: string; tidy_after_hours: number; pin_links: 'tab' | 'peek'; share_site_process: boolean }
-  privacy: { https_upgrade: boolean; blocker: boolean; clean_links: boolean; block_popups: boolean; proxy: string; vpn: boolean; vpn_country: string; send_gpc: boolean; block_third_party_cookies: boolean; clear_on_exit: boolean; screen_time: boolean; preconnect: boolean }
+  privacy: { https_upgrade: boolean; blocker: boolean; clean_links: boolean; block_popups: boolean; proxy: string; vpn: boolean; vpn_country: string; send_gpc: boolean; fingerprint_shield: boolean; block_third_party_cookies: boolean; clear_on_exit: boolean; screen_time: boolean; preconnect: boolean }
   web: { spellcheck: string }
   downloads: { dir: string; ask: boolean; sort: boolean }
   update: { check: boolean; repo: string }
@@ -108,6 +108,7 @@ const SCHEMA: Record<string, Record<string, Rule>> = {
     vpn: { t: 'bool', def: true },
     vpn_country: { t: 'country', def: '' },
     send_gpc: { t: 'bool', def: true },
+    fingerprint_shield: { t: 'bool', def: false },
     block_third_party_cookies: { t: 'bool', def: false },
     clear_on_exit: { t: 'bool', def: false },
     screen_time: { t: 'bool', def: true },
@@ -118,6 +119,7 @@ const SCHEMA: Record<string, Record<string, Rule>> = {
     links: { t: 'enum', values: ['bookmarks', 'custom', 'off'], def: 'bookmarks' },
     clock: { t: 'bool', def: false },
     shelf: { t: 'bool', def: true },
+    recent: { t: 'bool', def: true },
   },
   focus: {
     minutes: { t: 'int', min: 5, max: 240, def: 25 },

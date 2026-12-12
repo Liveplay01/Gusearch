@@ -96,7 +96,7 @@ test('the words of a switch flip it; Escape in an empty search leaves the field 
   assert.equal(await h.screen(), 'settings', 'first Escape only leaves the search field')
   assert.notEqual(await activeId(), 's-search')
   await h.ui.click('[data-page-go="tabs"]')
-  const spaces = () => ev(() => document.querySelectorAll('#space-list .row input.field').length)
+  const spaces = () => ev(() => document.querySelectorAll('#space-list input[aria-label^="Name von"]').length) // each space also has a search-engine field
   const n = await spaces()
   await h.ui.click('#space-add') // empty: focus goes to the field, nothing is added
   assert.equal(await activeId(), 'space-new')

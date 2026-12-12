@@ -9,6 +9,7 @@ import { offersArchive } from '../core/errors.ts'
 import { PARTS, allowedIn, partById, type Zone } from '../core/layout.ts'
 import type { TabGroup } from '../core/groups.ts'
 import { mountExtras } from './extras.ts'
+import { mountMenus } from './menu.ts'
 import type { BlockInfo, CollectedRow, SyncStatus, ConfigState, FindState, NotesPayload, ProfileState, Screen, ScreenEvent, SiteInfoState, Suggestion, TabInfo, TabsState, Toast } from '../shared/types.ts'
 
 type Gus = { invoke: <T = unknown>(ch: string, ...a: unknown[]) => Promise<T>; on: (ch: string, cb: (p: never) => void) => () => void }
@@ -138,6 +139,7 @@ function paintFav(el: HTMLElement, url: string, letter: string): void {
 }
 
 // Settings pages, start page, API panel, tooltips, sidebar resizing and pinned extensions live in extras.ts.
+mountMenus(gus)
 const extras = mountExtras({ gus, getCfg: () => cfg, getScreen: () => screen, syncSegs, paintFav, setShown: (el, shown) => setShown(el, shown), motionOn })
 
 // ───── tabs ─────
@@ -783,17 +785,19 @@ window.addEventListener('keydown', (e) => {
 
 // The command bar is the address bar itself: its field opens exactly where the pill sits and the suggestions drop from there.
 function placeCommand(): void {
+  const EDGE = 16 // the field never touches the window edge
   const r = $('site').getBoundingClientRect()
-  const w = Math.min(640, Math.max(320, r.width), window.innerWidth - 24)
-  const cx = Math.min(Math.max(r.x + r.width / 2, w / 2 + 12), window.innerWidth - w / 2 - 12)
+  const w = Math.min(640, Math.max(320, r.width), window.innerWidth - 2 * EDGE)
+  const cx = Math.min(Math.max(r.x + r.width / 2, w / 2 + EDGE), window.innerWidth - w / 2 - EDGE)
   const cmd = overlay.querySelector<HTMLElement>('.cmd')!
   const mid = r.y + r.height / 2
   const up = mid > window.innerHeight * 0.55 // the address bar was dragged to the bottom: the suggestions open upwards
+  const top = Math.min(Math.max(mid - 20, EDGE), window.innerHeight - 40 - EDGE) // the field is 40px high, centred on the bar row
   cmd.toggleAttribute('data-up', up)
   cmd.style.setProperty('--cmd-x', `${cx}px`)
-  cmd.style.setProperty('--cmd-y', `${mid - 20}px`) // the field is 40px high, centred on the bar row
-  cmd.style.setProperty('--cmd-b', `${window.innerHeight - (mid + 20)}px`)
-  cmd.style.setProperty('--cmd-room', `${Math.max(160, up ? mid - 44 : window.innerHeight - mid - 80)}px`)
+  cmd.style.setProperty('--cmd-y', `${top}px`)
+  cmd.style.setProperty('--cmd-b', `${window.innerHeight - (top + 40)}px`)
+  cmd.style.setProperty('--cmd-room', `${Math.max(160, up ? top - EDGE : window.innerHeight - top - 40 - EDGE - 24)}px`)
   cmd.style.setProperty('--cmd-w', `${w}px`)
 }
 window.addEventListener('resize', () => { if (screen === 'command') placeCommand() })
@@ -876,7 +880,7 @@ function renderSettings(): void {
     li.dataset.level = i.level
     return li
   }))
-  $('hist-msg').textContent = 'Lokal gespeichert, wird nie synchronisiert'
+  $('hist-msg').textContent = 'Bleibt auf diesem Gerät'
   renderVpn()
   renderBlocker()
   void renderExtensions()
@@ -912,7 +916,7 @@ function renderVpn(): void {
   const vb = $('btn-vpn')
   vb.dataset.state = v.phase
   vb.setAttribute('aria-label', v.phase === 'on' ? 'VPN verbunden. Klick schaltet es aus' : v.phase === 'installing' ? `VPN wird geladen … ${v.percent} %. Klick bricht ab` : v.phase === 'connecting' ? `VPN verbindet … ${v.percent} %. Klick bricht ab` : v.phase === 'error' ? `VPN-Fehler: ${v.message}` : 'VPN aus. Klick schaltet es an')
-  msg.textContent = v.phase === 'installing' ? `Tor wird einmalig geladen … ${v.percent} %` : v.phase === 'connecting' ? `Verbindet … ${v.percent} %` : v.phase === 'on' ? 'Verbunden. Dieser Browser läuft über das Tor-Netz' : v.phase === 'error' ? v.message : 'Gratis, ohne Konto. Leitet nur diesen Browser über das Tor-Netz, nicht den ganzen Rechner. Langsamer als normal'
+  msg.textContent = v.phase === 'installing' ? `Tor wird einmalig geladen … ${v.percent} %` : v.phase === 'connecting' ? `Verbindet … ${v.percent} %` : v.phase === 'on' ? 'Verbunden. Dieser Browser läuft über das Tor-Netz' : v.phase === 'error' ? v.message : 'Gratis, ohne Konto. Nur dieser Browser, langsamer'
 }
 
 $('settings').addEventListener('click', async (e) => {
@@ -1724,7 +1728,10 @@ function renderSiteInfo(s: SiteInfoState | null): void {
   if (exact) zoom.value = String(s.zoom)
   else { zoom.value = '100'; zoom.title = `Aktuell ${s.zoom} %; wähle einen Wert zum Speichern` }
   $('si-dusk').setAttribute('aria-checked', String(s.dusk))
-  $('si-blocker').setAttribute('aria-checked', String(!s.blockerOff))
+  const blockerBtn = $<HTMLButtonElement>('si-blocker')
+  blockerBtn.setAttribute('aria-checked', String(!s.blockerOff && !s.blockerSiteOff))
+  blockerBtn.disabled = s.blockerOff // off for everyone: the site switch has nothing to add
+  blockerBtn.title = s.blockerOff ? 'Der Blocker ist in den Einstellungen für alle Websites ausgeschaltet' : ''
   $('si-js').setAttribute('aria-checked', String(!s.jsOff))
   $('si-awake').setAttribute('aria-checked', String(s.keepAwake))
   $('si-history').setAttribute('aria-checked', String(!s.noHistory))
