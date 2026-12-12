@@ -51,6 +51,19 @@ test('library lists, filters and removes bookmarks; start page shows them', asyn
   await until(() => h.ui.evaluate(() => document.querySelectorAll('#lib-list .lib-row').length === 0), 'removed')
 })
 
+test('Gesammelt is a visible, searchable view of saved notes', async () => {
+  await h.ui.evaluate(() => window.gus.invoke('notes:save', 'https://research.example/plan', 'Wichtiger Forschungsbegriff', ''))
+  await h.ui.evaluate(() => window.gus.invoke('screen:set', 'settings'))
+  await h.ui.click('[data-page-go="daten"]')
+  await h.ui.click('#lib-kind [data-v="collected"]')
+  await until(() => h.ui.evaluate(() => document.querySelector('#lib-list .lib-open b')?.textContent.includes('research.example') === true), 'saved note appears in Gesammelt')
+  assert.match(await h.ui.locator('#lib-list').innerText(), /Seitennotiz/)
+  await h.ui.fill('#lib-q', 'Forschungsbegriff')
+  await until(() => h.ui.evaluate(() => document.querySelectorAll('#lib-list .lib-row').length === 1), 'collection search finds note text')
+  await h.ui.fill('#lib-q', 'does-not-match')
+  await until(() => h.ui.evaluate(() => document.querySelectorAll('#lib-list .lib-row').length === 0), 'collection search filters unrelated text')
+})
+
 
 test('closing a tab offers to undo it', async () => {
   await h.ui.evaluate(() => window.gus.invoke('screen:set', 'browse'))

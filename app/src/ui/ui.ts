@@ -9,7 +9,7 @@ import { offersArchive } from '../core/errors.ts'
 import { PARTS, allowedIn, partById, type Zone } from '../core/layout.ts'
 import type { TabGroup } from '../core/groups.ts'
 import { mountExtras } from './extras.ts'
-import type { BlockInfo, SyncStatus, ConfigState, FindState, NotesPayload, ProfileState, Screen, ScreenEvent, SiteInfoState, Suggestion, TabInfo, TabsState, Toast } from '../shared/types.ts'
+import type { BlockInfo, CollectedRow, SyncStatus, ConfigState, FindState, NotesPayload, ProfileState, Screen, ScreenEvent, SiteInfoState, Suggestion, TabInfo, TabsState, Toast } from '../shared/types.ts'
 
 type Gus = { invoke: <T = unknown>(ch: string, ...a: unknown[]) => Promise<T>; on: (ch: string, cb: (p: never) => void) => () => void }
 declare global { interface Window { gus: Gus } }
@@ -915,6 +915,7 @@ function renderSpaceSettings(): void {
   const list = $('space-list')
   if (list.contains(document.activeElement) && document.activeElement instanceof HTMLInputElement) return // do not rebuild under the cursor
   list.replaceChildren(...tabsState.spaces.map((s) => {
+    const entry = document.createElement('div')
     const row = document.createElement('div')
     row.className = 'row'
     const input = Object.assign(document.createElement('input'), { className: 'field', value: s.name, maxLength: 24 })
@@ -934,7 +935,22 @@ function renderSpaceSettings(): void {
     const clr = Object.assign(document.createElement('button'), { className: 'ghost', textContent: 'Standard', hidden: !s.color, title: 'Akzentfarbe des Spaces zurücksetzen' })
     clr.addEventListener('click', () => void gus.invoke('space:color', s.id, ''))
     row.append(input, col, clr, iso, rm)
-    return row
+    const sleepRow = document.createElement('div')
+    sleepRow.className = 'row'
+    const sleepLabel = Object.assign(document.createElement('span'), { className: 'si-lbl', textContent: 'Tabs automatisch schlafen legen' })
+    const sleep = document.createElement('select')
+    sleep.className = 'field pick'
+    sleep.setAttribute('aria-label', `Schlafregel für ${s.name}`)
+    const base = cfg?.config.tabs.sleep_after_minutes ?? 0
+    sleep.append(new Option(base ? `Allgemein (${base} Min.)` : 'Allgemein (nie)', ''))
+    for (const minutes of [5, 10, 15, 30, 60]) sleep.append(new Option(`Nach ${minutes} Min.`, String(minutes)))
+    sleep.append(new Option('Nie automatisch', '0'))
+    sleep.value = s.sleepAfterMinutes === undefined ? '' : String(s.sleepAfterMinutes)
+    sleep.title = 'Der globale Speicherschutz kann bei hohem RAM-Verbrauch trotzdem Tabs schlafen legen.'
+    sleep.addEventListener('change', () => void gus.invoke('space:sleep-after', s.id, sleep.value === '' ? null : Number(sleep.value)))
+    sleepRow.append(sleepLabel, sleep)
+    entry.append(row, sleepRow)
+    return entry
   }))
 }
 $('space-add').addEventListener('click', async () => {
@@ -1222,10 +1238,11 @@ function libX(label: string): HTMLButtonElement {
   b.append(svg('i-x'))
   return b
 }
-let libKind: 'bookmark' | 'history' | 'download' | 'snapshot' = 'bookmark'
+let libKind: 'bookmark' | 'history' | 'download' | 'snapshot' | 'collected' = 'bookmark'
 async function renderLibrary(fresh = false): Promise<void> {
   const q = $<HTMLInputElement>('lib-q').value
   $('snap-bar').hidden = libKind !== 'snapshot'
+  $('snap-hint').hidden = libKind !== 'snapshot'
   const list = $('lib-list')
   list.toggleAttribute('data-fresh', fresh) // a new list runs in; typing in the filter or deleting a row redraws without it
   if (libKind === 'snapshot') {
@@ -1237,14 +1254,41 @@ async function renderLibrary(fresh = false): Promise<void> {
       row.className = 'lib-row'
       const open = document.createElement('button')
       open.className = 'lib-open'
+      const sample = s.tabs.slice(0, 3).map((t) => t.title || displayUrl(t.url)).join(' · ')
       open.append(
         Object.assign(document.createElement('b'), { textContent: s.name }),
         Object.assign(document.createElement('small'), { textContent: `${s.tabs.length} Tabs · ${new Date(s.ts).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}` }),
       )
+      if (sample) open.append(Object.assign(document.createElement('small'), { textContent: sample, title: sample }))
       open.addEventListener('click', () => void gus.invoke('snap:open', s.id))
       const rm = libX(`${s.name} entfernen`)
       rm.addEventListener('click', () => void dismiss(row, async () => { await gus.invoke('snap:remove', s.id); void renderLibrary() }))
       row.append(open, rm)
+      return row
+    }))
+    return
+  }
+  if (libKind === 'collected') {
+    const rows = await gus.invoke<CollectedRow[]>('collected:list', q)
+    if (!rows.length) {
+      list.replaceChildren(Object.assign(document.createElement('p'), { className: 'lib-empty', textContent: q ? 'Nichts gefunden.' : 'Noch nichts gesammelt. Seitennotizen und Markierungen erscheinen hier; Links kannst du zur Leseliste hinzufügen.' }))
+      return
+    }
+    list.replaceChildren(...rows.map((r) => {
+      const row = document.createElement('div')
+      row.className = 'lib-row'
+      const open = document.createElement('button')
+      open.className = 'lib-open'
+      const kind = r.kind === 'read' ? 'Leseliste' : r.kind === 'note' ? 'Seitennotiz' : 'Markierung'
+      const date = new Date(r.ts).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })
+      const description = r.text || displayUrl(r.url)
+      open.append(
+        Object.assign(document.createElement('b'), { textContent: r.title || displayUrl(r.url) }),
+        Object.assign(document.createElement('small'), { textContent: `${kind} · ${date}` }),
+        Object.assign(document.createElement('small'), { textContent: description, title: description }),
+      )
+      open.addEventListener('click', () => void gus.invoke('nav:go', r.url, true))
+      row.append(open)
       return row
     }))
     return
@@ -1567,6 +1611,9 @@ function renderSiteInfo(s: SiteInfoState | null): void {
     row.append(Object.assign(document.createElement('span'), { textContent: h.host }), Object.assign(document.createElement('b'), { textContent: String(h.count) }))
     return row
   }))
+  const resetHidden = $('si-reset-hidden')
+  resetHidden.hidden = s.hiddenElements === 0
+  resetHidden.textContent = s.hiddenElements ? `Zurücksetzen (${s.hiddenElements})` : 'Zurücksetzen'
   const zoom = $<HTMLSelectElement>('si-zoom')
   const exact = [...zoom.options].some((o) => Number(o.value) === s.zoom)
   if (exact) zoom.value = String(s.zoom)
@@ -1604,6 +1651,12 @@ $('si-js').addEventListener('click', () => void gus.invoke<SiteInfoState | null>
 $<HTMLSelectElement>('si-zoom').addEventListener('change', (e) => void gus.invoke<SiteInfoState | null>('site:set-zoom', Number((e.target as HTMLSelectElement).value)).then(renderSiteInfo))
 $('si-awake').addEventListener('click', () => void gus.invoke<SiteInfoState | null>('site:toggle-awake').then(renderSiteInfo))
 $('si-history').addEventListener('click', () => void gus.invoke<SiteInfoState | null>('site:toggle-history').then(renderSiteInfo))
+const runSiteCommand = (id: string) => {
+  closeSiteInfo()
+  window.setTimeout(() => void gus.invoke('cmd:run', id), motionOn() ? EXIT_MS + 50 : 0)
+}
+$('si-hide').addEventListener('click', () => runSiteCommand('hide_element'))
+$('si-reset-hidden').addEventListener('click', () => runSiteCommand('reset_hidden'))
 $('si-clear-perms').addEventListener('click', () => void gus.invoke<SiteInfoState | null>('site:clear-permissions').then(renderSiteInfo))
 $('si-clear').addEventListener('click', () => { closeSiteInfo(); void gus.invoke('site:clear') })
 $('si-qr').addEventListener('click', () => { closeSiteInfo(); void gus.invoke<{ url: string; title: string; svg: string } | null>('qr:get').then((q) => { if (q) showQr(q) }) })
@@ -1707,7 +1760,7 @@ gus.on('window', (s: { maximized: boolean; fullscreen: boolean }) => {
   b.setAttribute('aria-label', s.maximized ? 'Verkleinern' : 'Maximieren')
   b.firstElementChild!.firstElementChild!.setAttribute('href', s.maximized ? '#i-win-restore' : '#i-win-max')
 })
-gus.on('library', (kind: 'bookmark' | 'history' | 'download' | 'snapshot') => { extras.showPage('daten'); libKind = kind; $('lib-kind').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.v === kind))); void renderLibrary(true) })
+gus.on('library', (kind: 'bookmark' | 'history' | 'download' | 'snapshot' | 'collected') => { extras.showPage('daten'); libKind = kind; $('lib-kind').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.v === kind))); void renderLibrary(true) })
 gus.on('sync', (s: SyncStatus) => { lastSync = s; renderSync(s) })
 void gus.invoke<SyncStatus>('sync:status').then((s) => { lastSync = s; renderSync(s) })
 

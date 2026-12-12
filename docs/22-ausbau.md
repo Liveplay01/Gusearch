@@ -62,4 +62,13 @@ Alle neuen reinen Module haben Unit-Tests (`test/unit/`). Die Fenster-Ebene (Ove
 
 ## Neue Einstellungen
 
-`start.shelf`, `tabs.pin_links`, `tabs.tidy_after_hours`, `[focus] minutes/block`, `[ai] …`, `[gestures]`. Neue Tastenkürzel: `Strg+Umschalt+F` (Fokus), `Alt+F` (Link-Hints). Neue Befehle (`Strg+L`, dann `>`): Aufräumen, Fokus-Timer, Zusammenfassen, Look exportieren und importieren, Gesammelt exportieren, Split als Pin, Suchkürzel hinzufügen.
+`start.shelf`, `tabs.pin_links`, `tabs.tidy_after_hours`, `[focus] minutes/block`, `[ai] …`, `[gestures]`, `Space.sleepAfterMinutes`. Neue Tastenkürzel: `Strg+Umschalt+F` (Fokus), `Alt+F` (Link-Hints). Neue Befehle (`Strg+L`, dann `>`): Aufräumen, Fokus-Timer, Zusammenfassen, Look exportieren und importieren, Gesammelt exportieren, Split als Pin, Suchkürzel hinzufügen.
+
+## Nachtrag: Ablage, Wiedereinstieg und sichere Grenzen
+
+- **Gesammelt** ist jetzt zusätzlich als durchsuchbare Ansicht unter Einstellungen > Ablage erreichbar. Sie vereint Seitennotizen, Markierungen und Leseliste; die Adresssuche und der Markdown-Export bleiben verfügbar.
+- **Sitzungen** zeigen eine Vorschau der gespeicherten Webseiten und lassen sich direkt aus dem Hauptmenü öffnen. Eine Sitzung speichert nur eine wiederöffnbare Seitenliste für den aktuellen Space, keine Cookies oder Verlaufseinträge.
+- **Spaces** können die automatische Schlafzeit ihrer Tabs überschreiben oder den Leerlauf-Timer ausschalten. Der globale RAM-Schutz kann weiterhin Tabs schlafen legen.
+- **Arc-Import** fragt vor der Übernahme nach und weist darauf hin, dass offene Arc-Tabs als Lesezeichen gespeichert, aber nicht geöffnet werden.
+- **Blocker**: Website-Info erklärt, dass Hosts und Zähler keine konkrete Filterregel identifizieren. Die Regeln hängen an gemeinsam genutzten Browser-Sessions; ein temporärer Website-Bypass ist nicht sicher isolierbar und wird nicht angeboten.
+- **Website-Anpassung** bleibt bei hostbezogenem Element-Ausblenden und CSS-Regeln. Element-Ausblenden wirkt direkt auf der Seite und kann über die Website-Info oder „Mehr“ zurückgesetzt werden; beliebige Skript-Mods und eine Sandbox gibt es nicht.

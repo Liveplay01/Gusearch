@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseArcSidebar } from '../../src/core/arcimport.ts'
+import { parseArcSidebar, summarizeArcImport } from '../../src/core/arcimport.ts'
 
 const tab = (id: string, parentID: string, url: string, title = '') => ({ id, parentID, title, data: { tab: { savedURL: url, savedTitle: title } } })
 const sidebar = (spaces: unknown[], items: unknown[]) => JSON.stringify({ sidebar: { containers: [{ global: {} }, { spaces, items }] } })
@@ -49,4 +49,12 @@ test('applyArc reuses a space by name, adds new ones, skips pins that exist', ()
   assert.equal(r.pins, 2)
   assert.equal(r.w.spaces.length, 2)
   assert.deepEqual(r.open.map((o) => o.url), ['https://o.example.com/'])
+})
+
+test('Arc import preview summarizes only the parsed spaces, pins, and open tabs', () => {
+  const summary = summarizeArcImport([
+    { name: 'Arbeit', pinned: [{ url: 'https://a.example/', title: 'A' }], open: [{ url: 'https://b.example/', title: 'B' }, { url: 'https://c.example/', title: 'C' }] },
+    { name: 'Privat', pinned: [], open: [] },
+  ])
+  assert.deepEqual(summary, { spaces: 2, pins: 1, openTabs: 2 })
 })

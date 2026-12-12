@@ -157,7 +157,7 @@
 
       <button class="icon-btn" id="btn-notes" aria-label="Notizen zu dieser Seite" aria-pressed="false"><svg class="ico"><use href="#i-note"/></svg></button>
       <button class="icon-btn" id="btn-star" aria-label="Lesezeichen setzen" aria-pressed="false"><svg class="ico"><use href="#i-star"/></svg></button>
-      <button class="icon-btn" id="btn-menu" aria-label="Menü: Verlauf, Downloads, Zoom, Drucken …" aria-haspopup="menu"><svg class="ico"><use href="#i-more"/></svg></button>
+      <button class="icon-btn" id="btn-menu" aria-label="Menü: Verlauf, Downloads und weitere Aktionen" aria-haspopup="menu"><svg class="ico"><use href="#i-more"/></svg></button>
       </div>
       <span class="caption-gap" aria-hidden="true"></span>
       <span class="loadbar" id="loadbar" hidden aria-hidden="true"></span>
@@ -215,7 +215,7 @@
           <a href="#p-start" data-page-go="start"><svg class="ico" aria-hidden="true"><use href="#i-home"/></svg>Startseite</a>
           <a href="#p-tabs" data-page-go="tabs"><svg class="ico" aria-hidden="true"><use href="#i-tabs"/></svg>Tabs und Spaces</a>
           <a href="#p-profil" data-page-go="profil"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg>Profile</a>
-          <a href="#p-daten" data-page-go="daten"><svg class="ico" aria-hidden="true"><use href="#i-bookmark"/></svg>Lesezeichen und Verlauf</a>
+          <a href="#p-daten" data-page-go="daten"><svg class="ico" aria-hidden="true"><use href="#i-bookmark"/></svg>Ablage</a>
           <h3 class="s-grp">Aussehen und Bedienung</h3>
           <a href="#p-aussehen" data-page-go="aussehen"><svg class="ico" aria-hidden="true"><use href="#i-brush"/></svg>Aussehen und Layout</a>
           <a href="#p-tasten" data-page-go="tasten"><svg class="ico" aria-hidden="true"><use href="#i-keyboard"/></svg>Tastenkürzel</a>
@@ -260,16 +260,17 @@
                 <button data-v="bookmarks">Lesezeichen</button><button data-v="custom">Eigene</button><button data-v="off">Aus</button></div></div>
           </section>
           <section id="s-bibliothek" data-page="daten">
-            <h3>Lesezeichen und Verlauf</h3>
-            <p class="lede">Nur auf diesem Gerät. Ein Klick öffnet den Eintrag in einem neuen Tab. Neue Lesezeichen setzt du mit dem Stern oben rechts.</p>
+            <h3>Ablage</h3>
+            <p class="lede">Lesezeichen, Verlauf, Sitzungen und Gesammelt bleiben auf diesem Gerät. Ein Klick öffnet einen Eintrag in einem neuen Tab; Gesammelt enthält Seitennotizen, Markierungen und die Leseliste.</p>
             <div class="inline lib-bar">
-              <div class="seg" role="group" aria-label="Liste" id="lib-kind"><button data-v="bookmark" aria-pressed="true">Lesezeichen</button><button data-v="history" aria-pressed="false">Verlauf</button><button data-v="download" aria-pressed="false">Downloads</button><button data-v="snapshot" aria-pressed="false">Sitzungen</button></div>
+              <div class="seg" role="group" aria-label="Ablage" id="lib-kind"><button data-v="bookmark" aria-pressed="true">Lesezeichen</button><button data-v="history" aria-pressed="false">Verlauf</button><button data-v="download" aria-pressed="false">Downloads</button><button data-v="snapshot" aria-pressed="false">Sitzungen</button><button data-v="collected" aria-pressed="false">Gesammelt</button></div>
               <input class="field" id="lib-q" type="search" spellcheck="false" autocomplete="off" placeholder="Filtern" aria-label="Liste filtern">
             </div>
             <div class="inline lib-bar" id="snap-bar" hidden>
               <input class="field" id="snap-name" type="text" maxlength="60" spellcheck="false" autocomplete="off" placeholder="Name der Sitzung (z. B. Recherche)">
               <button class="ghost solid" id="snap-save">Aktuellen Space speichern</button>
             </div>
+            <p class="lede" id="snap-hint" hidden>Eine Sitzung speichert die Webseiten des aktuellen Spaces als wiederöffnbare Liste, nicht Cookies oder den bisherigen Browserverlauf. Beim Öffnen kommen die Seiten als neue Tabs in den aktuellen Space.</p>
             <div id="lib-list"></div>
           </section>
 
@@ -346,7 +347,7 @@
 
           <section id="s-spaces" data-page="tabs">
             <h3>Spaces</h3>
-            <p class="lede">Spaces trennen Tabs und Pins nach Thema. Ein leerer Space kostet keinen Speicher.</p>
+            <p class="lede">Ein Space ist ein Arbeitsbereich mit eigenen Tabs und Pins. Gruppen klappen Tabs innerhalb eines Spaces zusammen; Pins sind gespeicherte Seiten, keine laufenden Tabs. Sitzungen speichern eine wiederöffnbare Liste. Beim Start kann Gusearch zusätzlich die zuletzt offenen Tabs wiederherstellen.</p>
             <div id="space-list"></div>
             <div class="row stack"><label class="lbl" for="space-new"><b>Neuer Space</b><small>Name, höchstens 24 Zeichen</small></label>
               <div class="inline"><input class="field" id="space-new" type="text" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Zum Beispiel Schule"><button class="ghost solid" id="space-add">Anlegen</button></div></div>
@@ -615,14 +616,17 @@
         <span class="si-badge" id="si-sec"></span>
       </div>
       <div class="si-stat" id="si-blocked"></div>
+      <p class="lede">Die Liste zeigt häufig blockierte Anfrage-Hosts, nicht die einzelne Filterregel. Der Blocker-Schalter gilt browserweit; eine temporäre Ausnahme nur für diese Website ist derzeit nicht verfügbar.</p>
       <div class="si-hosts" id="si-hosts" hidden></div>
       <div class="pop-actions">
         <div class="row"><label class="si-lbl" for="si-zoom"><svg class="ico"><use href="#i-zoom-in"/></svg>Zoom für diese Website</label><select class="field pick si-zoom" id="si-zoom" aria-label="Zoom für diese Website"><option value="80">80 %</option><option value="90">90 %</option><option value="100">100 %</option><option value="110">110 %</option><option value="125">125 %</option><option value="150">150 %</option><option value="175">175 %</option><option value="200">200 %</option></select></div>
         <div class="row"><span class="si-lbl"><svg class="ico"><use href="#i-sleep"/></svg>Auf dieser Website nie schlafen</span><button class="switch" role="switch" aria-checked="false" aria-label="Auf dieser Website nie schlafen" id="si-awake"></button></div>
         <div class="row"><span class="si-lbl"><svg class="ico"><use href="#i-moon"/></svg>Seite abdunkeln</span><button class="switch" role="switch" aria-checked="false" aria-label="Seite abdunkeln" id="si-dusk"></button></div>
-        <div class="row"><span class="si-lbl"><svg class="ico"><use href="#i-shield"/></svg>Tracker und Werbung blockieren</span><button class="switch" role="switch" aria-checked="true" aria-label="Tracker und Werbung blockieren" id="si-blocker"></button></div>
+        <div class="row"><span class="si-lbl"><svg class="ico"><use href="#i-shield"/></svg>Tracker und Werbung (überall)</span><button class="switch" role="switch" aria-checked="true" aria-label="Tracker und Werbung überall blockieren" id="si-blocker"></button></div>
         <div class="row"><span class="si-lbl"><svg class="ico"><use href="#i-code"/></svg>JavaScript erlauben</span><button class="switch" role="switch" aria-checked="true" aria-label="JavaScript erlauben" id="si-js"></button></div>
         <div class="row"><span class="si-lbl"><svg class="ico"><use href="#i-clock"/></svg>Im Verlauf speichern</span><button class="switch" role="switch" aria-checked="true" aria-label="Im Verlauf speichern" id="si-history"></button></div>
+        <div class="row"><span class="si-lbl"><svg class="ico"><use href="#i-eye-off"/></svg>Seitenelemente</span><button class="ghost" id="si-hide">Ausblenden …</button><button class="ghost" id="si-reset-hidden" hidden>Zurücksetzen</button></div>
+        <p class="lede">Das Ausblenden wirkt sofort und wird nur für diese Website gespeichert. Zurücksetzen entfernt alle ausgeblendeten Elemente hier. Es werden keine Mod-Skripte installiert.</p>
       </div>
       <div class="si-permissions" id="si-permissions" hidden></div>
       <div class="pop-foot">

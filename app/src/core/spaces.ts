@@ -1,6 +1,6 @@
 // Spaces and pins as plain data. Pure; persistence is main's job. Shaped for sync later: flat records with ids.
 import { isAccent } from './color.ts'
-export type Space = { id: string; name: string; isolated?: boolean; color?: string } // color: preset name or #RRGGBB, overrides the accent while this space is open
+export type Space = { id: string; name: string; isolated?: boolean; color?: string; sleepAfterMinutes?: number } // color: preset name or #RRGGBB, overrides the accent while this space is open; sleepAfterMinutes: 0 disables idle sleeping, absent inherits the global rule
 export type Pin = { id: string; spaceId: string; url: string; title: string; url2?: string; essential?: boolean } // url2: a pin of two pages: opens as a split view; essential: shown in every space
 export type Workspace = { spaces: Space[]; pins: Pin[] }
 
@@ -35,6 +35,18 @@ export function toggleSpaceIsolation(w: Workspace, id: string): Workspace {
 export function setSpaceColor(w: Workspace, id: string, color: string): Workspace {
   if (color !== '' && !isAccent(color)) return w
   return { ...w, spaces: w.spaces.map((s) => { if (s.id !== id) return s; const { color: _old, ...rest } = s; return color ? { ...rest, color } : rest }) }
+}
+
+export function setSpaceSleepAfter(w: Workspace, id: string, minutes: number | null): Workspace {
+  if (!w.spaces.some((s) => s.id === id) || (minutes !== null && (!Number.isInteger(minutes) || minutes < 0 || minutes > 1440))) return w
+  return {
+    ...w,
+    spaces: w.spaces.map((s) => {
+      if (s.id !== id) return s
+      const { sleepAfterMinutes: _old, ...rest } = s
+      return minutes === null ? rest : { ...rest, sleepAfterMinutes: minutes }
+    }),
+  }
 }
 
 // The last space cannot be removed. Its pins move to the first remaining space.
@@ -91,7 +103,13 @@ export function neighbourSpace(w: Workspace, current: string, dir: 1 | -1): stri
 export function parseWorkspace(raw: unknown): Workspace {
   const o = (raw && typeof raw === 'object' ? raw : {}) as { spaces?: unknown; pins?: unknown }
   const spaces = (Array.isArray(o.spaces) ? o.spaces : []).flatMap((s: Partial<Space>) =>
-    typeof s?.id === 'string' && typeof s?.name === 'string' && cleanName(s.name) ? [{ id: s.id, name: cleanName(s.name), ...(s.isolated ? { isolated: true } : {}), ...(isAccent(s.color) ? { color: s.color } : {}) }] : [])
+    typeof s?.id === 'string' && typeof s?.name === 'string' && cleanName(s.name) ? [{
+      id: s.id,
+      name: cleanName(s.name),
+      ...(s.isolated ? { isolated: true } : {}),
+      ...(isAccent(s.color) ? { color: s.color } : {}),
+      ...(typeof s.sleepAfterMinutes === 'number' && Number.isInteger(s.sleepAfterMinutes) && s.sleepAfterMinutes >= 0 && s.sleepAfterMinutes <= 1440 ? { sleepAfterMinutes: s.sleepAfterMinutes } : {}),
+    }] : [])
   if (!spaces.length) return emptyWorkspace()
   const ids = new Set(spaces.map((s) => s.id))
   const pins = (Array.isArray(o.pins) ? o.pins : []).flatMap((p: Partial<Pin>) =>

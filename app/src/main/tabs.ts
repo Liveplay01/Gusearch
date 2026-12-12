@@ -67,7 +67,7 @@ export type TabHost = {
   onOpenCommand?: () => void
   onContextHighlight?: (wc: WebContents, text: string) => void
   onPopupBlocked?: () => void
-  sleepAfterMinutes: () => number
+  sleepAfterMinutes: (spaceId: string) => number
   keepAwakeFor?: (url: string) => boolean // persistent website exception, in addition to the one-tab switch
   maxAwake?: () => number // cap on tabs with a live renderer; 0 or missing = no cap
   memoryPressure?: () => boolean // the system is short of RAM: shorter sleep time, lower cap
@@ -469,6 +469,9 @@ export class TabManager {
         { label: 'Drucken …', click: () => wc.print() },
       ],
       'page-more': () => [
+        { label: 'Element auf dieser Website ausblenden …', click: cmd('hide_element') },
+        { label: 'Ausgeblendete Elemente zurücksetzen', click: cmd('reset_hidden') },
+        sep,
         { label: 'Leseansicht', click: cmd('reader') },
         { label: 'Seite übersetzen', click: cmd('translate') },
         { label: 'QR-Code dieser Seite', click: cmd('qr_code') },
@@ -492,9 +495,18 @@ export class TabManager {
     let folded = false
     for (const s of plan.sections) {
       if (plan.pageInSubmenu && pageGroup.includes(s)) {
-        if (!folded) { folded = true; push([{ label: 'Seite', submenu: join(pageGroup.filter((n) => plan.sections.includes(n))) }]) }
+        if (!folded) {
+          folded = true
+          const pageItems = join(pageGroup.filter((n) => n !== 'page-more' && plan.sections.includes(n)))
+          if (plan.sections.includes('page-more')) {
+            if (pageItems.length) pageItems.push(sep)
+            pageItems.push({ label: 'Mehr', submenu: sections['page-more']() })
+          }
+          push([{ label: 'Seite', submenu: pageItems }])
+        }
         continue
       }
+      if (s === 'page-more') { push([{ label: 'Mehr', submenu: sections[s]() }]); continue }
       push(sections[s]())
     }
     Menu.buildFromTemplate(items).popup()
@@ -745,8 +757,9 @@ export class TabManager {
   // Called once a minute. shortcut: fixed one-minute scan, not event-driven; fine until timers show up in profiling.
   sleepIdle(now = Date.now()): number {
     let n = 0
-    const minutes = sleepMinutesFor(this.h.sleepAfterMinutes(), !!this.h.memoryPressure?.())
+    const pressure = !!this.h.memoryPressure?.()
     for (const t of this.tabs.values()) {
+      const minutes = sleepMinutesFor(this.h.sleepAfterMinutes(t.spaceId), pressure)
       // awake = has a renderer (only those can be put to sleep); keepAwake = the person or a site exception wants it awake.
       const keep = !!t.keepAwake || !!this.h.keepAwakeFor?.(t.url)
       if (shouldSleep({ active: t.id === this.active || !!this.pair?.includes(t.id), audible: t.audible, loading: t.loading, lastActive: t.lastActive, awake: !!t.view, keepAwake: keep }, now, minutes)) {
