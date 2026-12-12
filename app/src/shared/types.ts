@@ -44,7 +44,7 @@ export type Suggestion = {
 
 export type BlockInfo = { id: string; name: string; description: string; slot: string; type: string; label: string; category: string; icon: string; url: string; command: string; order: number; builtin: boolean; enabled: boolean; error?: string }
 
-export type ConfigState = { config: Config; issues: Issue[]; text: string; path: string; dark: boolean; platform: string; blocks: BlockInfo[]; glass: boolean; vpn: VpnState } // glass: the window really is see-through (style = glass and the system can do it)
+export type ConfigState = { config: Config; issues: Issue[]; text: string; path: string; dark: boolean; platform: string; blocks: BlockInfo[]; glass: boolean; glassStyle: 'solid' | 'aero' | 'mica' | 'acrylic'; vpn: VpnState } // glassStyle: the active native glass mode
 
 export type { StartLink }
 export type StartData = { links: StartLink[]; bg: string | null } // bg: data URL of the chosen background picture

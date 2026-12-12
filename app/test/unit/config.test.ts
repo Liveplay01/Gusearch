@@ -20,6 +20,13 @@ test('valid values apply', () => {
   assert.equal(r.config.keys.new_tab, 'Ctrl+Alt+N')
   assert.deepEqual(r.issues, [])
 })
+test('window glass styles accept native modes and the legacy alias', () => {
+  for (const style of ['solid', 'aero', 'mica', 'acrylic', 'glass']) {
+    const r = loadConfig(`[appearance]\nstyle = "${style}"\n`)
+    assert.equal(r.config.appearance.style, style)
+    assert.deepEqual(r.issues, [])
+  }
+})
 test('a bad value falls back for that key only and reports its line', () => {
   const r = loadConfig('[appearance]\ntheme = "dark"\naccent = "pink"\n')
   assert.equal(r.config.appearance.theme, 'dark')

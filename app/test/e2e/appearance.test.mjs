@@ -13,7 +13,7 @@ before(async () => {
 after(() => h?.close())
 
 const set = (s, k, v) => h.ui.evaluate(([a, b, c]) => window.gus.invoke('config:set', a, b, c), [s, k, v])
-const root = (f) => h.ui.evaluate(f)
+const root = (f, ...args) => h.ui.evaluate(f, args.length ? args : undefined)
 const accentVar = () => root(() => document.documentElement.style.getPropertyValue('--accent').toUpperCase())
 
 test('schedule theme: dark inside the window, light outside', async () => {
@@ -36,6 +36,17 @@ test('tab radius takes any pixel value, the slider writes a number', async () =>
   await until(() => root(() => document.documentElement.style.getPropertyValue('--radius-tab') === '6px'), 'slider 6px')
   assert.equal((await set('appearance', 'tab_radius', 'pill')).ok, true)
   await until(() => root(() => document.documentElement.style.getPropertyValue('--radius-tab') === '999px'), 'pill')
+})
+
+test('window glass styles switch their rendered material', async () => {
+  for (const style of ['aero', 'mica', 'acrylic']) {
+    assert.equal((await set('appearance', 'style', style)).ok, true)
+    await until(() => root((v) => document.documentElement.dataset.style === v, style), style)
+  }
+  assert.equal((await set('appearance', 'style', 'glass')).ok, true)
+  await until(() => root(() => document.documentElement.dataset.style === 'acrylic'), 'legacy glass alias')
+  assert.equal((await set('appearance', 'style', 'solid')).ok, true)
+  await until(() => root(() => document.documentElement.dataset.style === 'solid'), 'solid')
 })
 
 test('sidebar tint switches the attribute and paints a gradient', async () => {
