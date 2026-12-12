@@ -1,5 +1,6 @@
 // Downloads the filter lists into lists/. Run `npm run lists`. The app never fetches lists on its own.
-import { writeFileSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
+import { writeFileSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 
 const LISTS = {
   'easylist.txt': 'https://easylist.to/easylist/easylist.txt',
@@ -8,25 +9,11 @@ const LISTS = {
   'ublock-privacy.txt': 'https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/privacy.txt',
   'ublock-cookies.txt': 'https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/annoyances-cookies.txt', // cookie banners; takes effect after the next npm run lists
 }
-// CI runners sometimes get a connection cut mid-response (undici then throws an AssertionError): try again before failing.
-async function download(url) {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      const res = await fetch(url)
-      if (!res.ok) throw new Error(`${url}: ${res.status}`)
-      return await res.text()
-    } catch (e) {
-      if (attempt === 4) throw e
-      console.warn(`${url}: ${e instanceof Error ? e.message.split('\n')[0] : e}, retry ${attempt}`)
-      await new Promise((r) => setTimeout(r, attempt * 2000))
-    }
-  }
-}
 mkdirSync('lists', { recursive: true })
 for (const [file, url] of Object.entries(LISTS)) {
-  const text = await download(url)
-  writeFileSync(`lists/${file}`, text)
-  console.log(file, Math.round(text.length / 1024), 'KB')
+  // curl, not fetch: Node 22's built-in fetch (undici) throws an uncatchable AssertionError when a CI connection is cut mid-response.
+  execFileSync('curl', ['-fsSL', '--retry', '4', '--retry-all-errors', '-o', `lists/${file}`, url], { stdio: 'inherit' })
+  console.log(file, Math.round(statSync(`lists/${file}`).size / 1024), 'KB')
 }
 
 // Parse once here (seconds), so the app only deserialises (milliseconds) at start. Same order and join as src/main/blocker.ts.
