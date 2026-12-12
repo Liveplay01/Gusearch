@@ -18,7 +18,16 @@ test('ad and tracker requests are blocked and counted; the engine is loaded befo
   assert.ok(n >= 1)
 })
 
+test('the toolbar icon switches the blocker off and on', async () => {
+  const icon = h.ui.locator('#btn-blocker')
+  await until(() => icon.getAttribute('data-state').then((v) => v === 'on'), 'icon starts on')
+  await icon.click()
+  await until(() => icon.getAttribute('data-state').then((v) => v === 'off'), 'icon off')
+  await icon.click()
+  await until(() => icon.getAttribute('data-state').then((v) => v === 'on'), 'icon on again')
+})
+
 test('the blocker switch in settings follows the config value', async () => {
   await h.ui.evaluate(() => window.gus.invoke('config:set', 'privacy', 'blocker', false))
-  await until(() => h.ui.locator('[data-set="privacy.blocker"]').getAttribute('aria-checked').then((v) => v === 'false'), 'switch off')
+  await until(() => h.ui.locator('[data-set="privacy.blocker"]').first().getAttribute('aria-checked').then((v) => v === 'false'), 'switch off')
 })

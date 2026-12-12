@@ -130,7 +130,7 @@ export const INVOKE_CHANNELS = [
   'menu:tab', 'menu:pin', 'menu:address', 'keys:capture', 'custom:open', 'profile:open',
   'ext:list', 'ext:install', 'ext:remove',
   'menu:main', 'menu:shell', 'start:get', 'start:shelf', 'tab:card', 'stats:get', 'import:detect', 'import:run', 'welcome:state', 'welcome:done', 'start:links-set', 'start:pick-image', 'start:clear-image', 'api:info', 'api:rotate', 'peek:open',
-  'qr:get', 'notes:get', 'notes:save', 'notes:highlight-rm', 'notes:scroll', 'collected:list',
+  'qr:get', 'phone:stop', 'notes:get', 'notes:save', 'notes:highlight-rm', 'notes:scroll', 'collected:list',
   'site:info', 'site:toggle-blocker', 'site:toggle-dusk', 'site:toggle-js', 'site:set-zoom', 'site:toggle-awake', 'site:toggle-history', 'site:clear-permissions', 'site:clear',
   'profile:state', 'profile:menu', 'profile:create', 'profile:rename', 'profile:color', 'profile:switch', 'profile:remove',
   'update:state', 'update:check', 'update:install', 'default:status', 'default:open',

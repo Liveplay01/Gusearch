@@ -12,7 +12,7 @@ const pages = {
 }
 
 let h
-before(async () => { h = await launch({ port: 9355, pages }) })
+before(async () => { h = await launch({ port: 9355, pages, env: { GUS_PHONE_HOST: '127.0.0.1' } }) }) // loopback: no firewall prompt
 after(() => h?.close())
 
 test('command bar calculator and color converter show offline results', async () => {
@@ -120,4 +120,29 @@ test('split view shows draggable handle and session snapshot saves tabs', async 
   await until(() => h.ui.evaluate(() => !document.getElementById('snap-hint').hidden && document.querySelector('#lib-list .lib-open b')?.textContent === 'Test-Sitzung'), 'session preview is available in the archive')
   assert.match(await h.ui.locator('#lib-list').innerText(), /Tabs/)
   assert.deepEqual(h.errors, [])
+})
+
+test('connect a phone: QR dialog, page lists tabs without private ones, a sent link arrives', async () => {
+  await h.ui.evaluate(() => window.gus.invoke('tab:new-private'))
+  await until(async () => (await h.screen()) === 'command', 'command open')
+  await h.ui.fill('#cmd-input', `http://${h.origin}/page-b?geheim`)
+  await h.ui.keyboard.press('Enter')
+  await until(() => h.page('?geheim'), 'private tab loaded')
+
+  await h.ui.evaluate(() => window.gus.invoke('cmd:run', 'phone'))
+  await until(() => h.ui.evaluate(() => !document.getElementById('qr-overlay').hidden && !document.getElementById('qr-phone').hidden), 'phone dialog')
+  const url = await h.ui.evaluate(() => document.getElementById('qr-url').textContent)
+  assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/[\w-]{22}$/)
+
+  const page = await (await fetch(url)).text()
+  assert.match(page, /Mein Arbeits-Tab/) // the renamed tab under its own name
+  assert.doesNotMatch(page, /geheim/) // the private tab stays on the PC
+
+  const before = (await h.tabs()).length
+  const res = await fetch(url, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ url: `http://${h.origin}/page-b` }) })
+  assert.equal(res.status, 303)
+  await until(async () => (await h.tabs()).length === before + 1, 'tab from phone')
+
+  await h.ui.click('#qr-stop')
+  await until(() => fetch(url).then(() => false, () => true), 'server stopped')
 })

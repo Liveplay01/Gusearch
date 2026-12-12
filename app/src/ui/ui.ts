@@ -825,6 +825,7 @@ function renderSettings(): void {
   }))
   $('hist-msg').textContent = 'Lokal gespeichert, wird nie synchronisiert'
   renderVpn()
+  renderBlocker()
   void renderExtensions()
   void renderPerms()
   if (screen === 'settings') void renderLibrary()
@@ -836,6 +837,15 @@ const vpnCountry = $<HTMLSelectElement>('vpn-country')
 vpnCountry.replaceChildren(new Option('Automatisch', ''), ...Object.entries(VPN_COUNTRIES).map(([code, name]) => new Option(name, code)))
 $('btn-vpn').addEventListener('click', () => void gus.invoke('config:set', 'privacy', 'vpn', !cfg?.config.privacy.vpn))
 vpnCountry.addEventListener('change', () => void gus.invoke('config:set', 'privacy', 'vpn_country', vpnCountry.value))
+// Same kind of switch for the ad blocker, right next to it. It applies to the whole browser and to requests from now on.
+$('btn-blocker').addEventListener('click', () => void gus.invoke('config:set', 'privacy', 'blocker', !cfg?.config.privacy.blocker))
+function renderBlocker(): void {
+  if (!cfg) return
+  const on = cfg.config.privacy.blocker
+  const bb = $('btn-blocker')
+  bb.dataset.state = on ? 'on' : 'off'
+  bb.setAttribute('aria-label', on ? 'Werbeblocker an. Klick schaltet ihn aus' : 'Werbeblocker aus. Klick schaltet ihn an')
+}
 function renderVpn(): void {
   if (!cfg) return
   const v = cfg.vpn
@@ -1664,8 +1674,9 @@ $('si-qr').addEventListener('click', () => { closeSiteInfo(); void gus.invoke<{ 
 // ───── QR code modal ─────
 const qrOverlay = $('qr-overlay')
 let qrUrl = ''
-function showQr(q: { url: string; title: string; svg: string }): void {
+function showQr(q: { url: string; title: string; svg: string; phone?: boolean }): void {
   qrUrl = q.url
+  $('qr-phone').hidden = $('qr-stop').hidden = !q.phone
   $('qr-title').textContent = q.title
   $('qr-url').textContent = q.url
   const doc = new DOMParser().parseFromString(q.svg, 'image/svg+xml')
@@ -1676,6 +1687,7 @@ function showQr(q: { url: string; title: string; svg: string }): void {
 const closeQr = () => closeModal(qrOverlay)
 gus.on('qr', showQr)
 $('qr-close').addEventListener('click', closeQr)
+$('qr-stop').addEventListener('click', () => { void gus.invoke('phone:stop'); closeQr() })
 qrOverlay.addEventListener('mousedown', (e) => { if (e.target === qrOverlay) closeQr() })
 $('qr-copy').addEventListener('click', () => { if (qrUrl) void gus.invoke('clipboard:copy', qrUrl) })
 

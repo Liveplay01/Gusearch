@@ -102,3 +102,18 @@ test('sites: js and ua presets resolve properly', () => {
   assert.equal(r.js, false)
   assert.match(r.ua ?? '', /Mobile/)
 })
+
+// Scanners read the mask from these 15 bits first: in the wrong place the whole code is unreadable.
+test('qr: both copies of the format information sit where a scanner looks', () => {
+  const valid = [0x77c4, 0x72f3, 0x7daa, 0x789d, 0x662f, 0x6318, 0x6c41, 0x6976] // level L, masks 0 to 7
+  for (const text of ['https://example.org/hello', 'http://192.168.178.23:54321/AbCdEfGhIjKlMnOpQrStUv', 'https://example.org/' + 'x'.repeat(200)]) {
+    const svg = qrSvg(text)!
+    const dark = new Set([...svg.matchAll(/M(\d+),(\d+)h1v1h-1z/g)].map((m) => `${Number(m[2]) - 4},${Number(m[1]) - 4}`))
+    const n = Number(/viewBox="0 0 (\d+)/.exec(svg)![1]) - 8
+    const read = (cells: [number, number][]) => cells.reduce((v, [r, c], i) => v | (dark.has(`${r},${c}`) ? 1 << i : 0), 0)
+    const first: [number, number][] = [[0, 8], [1, 8], [2, 8], [3, 8], [4, 8], [5, 8], [7, 8], [8, 8], [8, 7], [8, 5], [8, 4], [8, 3], [8, 2], [8, 1], [8, 0]]
+    const second: [number, number][] = Array.from({ length: 15 }, (_, i) => (i < 8 ? [8, n - 1 - i] : [n - 15 + i, 8]))
+    assert.ok(valid.includes(read(first)), text)
+    assert.equal(read(second), read(first), text)
+  }
+})

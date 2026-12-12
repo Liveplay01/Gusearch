@@ -183,10 +183,13 @@ function buildMatrix(ver: number, codewords: Uint8Array): boolean[][] {
     let rem = data << 10
     for (let i = 4; i >= 0; i--) if ((rem >> (i + 10)) & 1) rem ^= 0b10100110111 << i
     const fmt = ((data << 10) | rem) ^ 0x5412
-    for (let i = 0; i <= 5; i++) { const b = ((fmt >> i) & 1) === 1; g[8]![i] = b; g[n - 1 - i]![8] = b }
-    g[8]![7] = ((fmt >> 6) & 1) === 1; g[n - 7]![8] = ((fmt >> 6) & 1) === 1
-    g[8]![8] = ((fmt >> 7) & 1) === 1; g[7]![8] = ((fmt >> 8) & 1) === 1
-    for (let i = 9; i < 15; i++) { const b = ((fmt >> i) & 1) === 1; g[14 - i]![8] = b; g[8]![n - 15 + i] = b }
+    // g[row][column]. First copy around the top left finder, second split between the other two (ISO 18004, 7.9).
+    const bit = (i: number): boolean => ((fmt >> i) & 1) === 1
+    for (let i = 0; i <= 5; i++) g[i]![8] = bit(i)
+    g[7]![8] = bit(6); g[8]![8] = bit(7); g[8]![7] = bit(8)
+    for (let i = 9; i < 15; i++) g[8]![14 - i] = bit(i)
+    for (let i = 0; i < 8; i++) g[8]![n - 1 - i] = bit(i)
+    for (let i = 8; i < 15; i++) g[n - 15 + i]![8] = bit(i)
     if (ver >= 7) {
       let v = ver << 12
       for (let i = 5; i >= 0; i--) if ((v >> (i + 12)) & 1) v ^= 0b1111100100101 << i
@@ -239,7 +242,7 @@ export function qrSvg(text: string): string | null {
   const codewords = interleave(data, spec)
   const grid = buildMatrix(ver, codewords)
   const n = grid.length
-  const pad = 2
+  const pad = 4 // the quiet zone the standard asks for
   const paths: string[] = []
   for (let r = 0; r < n; r++) {
     for (let c = 0; c < n; c++) {
