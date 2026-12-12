@@ -2,7 +2,10 @@
 import { ElectronBlocker } from '@ghostery/adblocker-electron'
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Session } from 'electron'
+import { ipcMain, type Session } from 'electron'
+
+const COSMETIC = '@ghostery/adblocker/inject-cosmetic-filters'
+const MUTATION = '@ghostery/adblocker/is-mutation-observer-enabled'
 
 export class Blocker {
   private engine: ElectronBlocker | null = null
@@ -59,7 +62,7 @@ export class Blocker {
       } catch { /* not a URL: counted, not listed */ }
       this.onCount()
     })
-    if (this.on) for (const s of this.sessions) engine.enableBlockingInSession(s)
+    if (this.on) for (const s of this.sessions) this.enable(s)
     return { rules: engine.getFilters().networkFilters.length, fromCache }
   }
 
@@ -67,16 +70,31 @@ export class Blocker {
     if (on === this.on) return
     this.on = on
     if (!this.engine) return
-    for (const s of this.sessions) {
-      if (on) this.engine.enableBlockingInSession(s)
-      else this.engine.disableBlockingInSession(s)
+    for (const s of this.sessions) { if (on) this.enable(s); else this.disable(s) }
+  }
+
+  // The library registers its two ipcMain handlers per session, but Electron allows one handler per channel and the handlers are
+  // identical for one engine. So: replace before enabling, and put them back after a disable while another session still blocks.
+  private enable(s: Session): void {
+    const e = this.engine!
+    if (e.isBlockingEnabled(s)) return
+    ipcMain.removeHandler(COSMETIC); ipcMain.removeHandler(MUTATION)
+    e.enableBlockingInSession(s)
+  }
+
+  private disable(s: Session): void {
+    const e = this.engine!
+    if (!e.isBlockingEnabled(s)) return
+    e.disableBlockingInSession(s)
+    if (this.sessions.some((o) => e.isBlockingEnabled(o))) {
+      ipcMain.handle(COSMETIC, e.onInjectCosmeticFilters); ipcMain.handle(MUTATION, e.onIsMutationObserverEnabled)
     }
   }
 
   addSession(s: Session): void {
     if (this.sessions.includes(s)) return
     this.sessions.push(s)
-    if (this.on && this.engine) this.engine.enableBlockingInSession(s)
+    if (this.on && this.engine) this.enable(s)
   }
 
   get ready(): boolean { return this.engine !== null }

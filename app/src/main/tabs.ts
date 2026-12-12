@@ -12,7 +12,7 @@ import { popupAllowed } from '../core/popups.ts'
 import { mailUrl } from '../core/mail.ts'
 import type { Keyword } from '../core/keywords.ts'
 import { isAccent } from '../core/color.ts'
-import { cleanGroupName, groupAfterDrop, nextGroupColor, nextGroupId, parseGroups, placeInGroup, type TabGroup } from '../core/groups.ts'
+import { cleanGroupName, groupAfterDrop, moveRun, nextGroupColor, nextGroupId, parseGroups, placeInGroup, type TabGroup } from '../core/groups.ts'
 import { friendlyError } from '../core/errors.ts'
 import { AUTO_PIP_ENTER, AUTO_PIP_EXIT, EXTRACT_TEXT, PIP, linkStatusScript } from './pagescripts.ts'
 import type { TabInfo, TabsState, FindState } from '../shared/types.ts'
@@ -52,7 +52,7 @@ export type TabHost = {
   onPrivateEmpty?: () => void
   onClosed?: (title: string) => void // a normal tab was closed: the shell offers to undo
   ui: WebContentsView
-  engine: () => { template: string; httpsUpgrade: boolean; keywords?: Keyword[] }
+  engine: (spaceId?: string) => { template: string; httpsUpgrade: boolean; keywords?: Keyword[] }
   cleanLinks?: () => boolean // strip tracking parameters from links
   rewrites?: () => Rewrite[] // [[rewrites]]: a website that always opens as another one
   blockPopups?: () => boolean // pages may open a window only right after a click or key press
@@ -428,8 +428,9 @@ export class TabManager {
         else if (kind === 'email') out.push({ label: 'E-Mail schreiben', click: () => this.openMail(`mailto:${sel}`) })
         else if (kind === 'phone') out.push({ label: 'Nummer kopieren (ohne Leerzeichen)', click: () => clipboard.writeText(sel.replace(/[^\d+]/g, '')) })
         if (kind !== 'url') {
-          out.push({ label: `„${short}“ suchen`, click: () => this.create(this.h.engine().template.replace('%s', encodeURIComponent(sel)), false, '', { afterTabId: parentId, priv }) })
-          if (!priv) out.push({ label: `„${short}“ privat suchen`, click: () => this.create(this.h.engine().template.replace('%s', encodeURIComponent(sel)), false, '', { priv: true }) })
+          const searchSpace = parentId === undefined ? this.currentSpace(this.h.spaceId()) : (this.tabs.get(parentId)?.spaceId ?? this.currentSpace(this.h.spaceId()))
+          out.push({ label: `"${short}" suchen`, click: () => this.create(this.h.engine(searchSpace).template.replace('%s', encodeURIComponent(sel)), false, '', { afterTabId: parentId, priv }) })
+          if (!priv) out.push({ label: `"${short}" privat suchen`, click: () => this.create(this.h.engine(searchSpace).template.replace('%s', encodeURIComponent(sel)), false, '', { priv: true }) })
         }
         if (page) out.push(sep, { label: 'Textstelle markieren', click: () => this.h.onContextHighlight?.(wc, sel) }, { label: 'Link zu dieser Textstelle kopieren', click: () => { const l = textFragmentUrl(url, sel); if (l) clipboard.writeText(l) } })
         return out
@@ -520,7 +521,7 @@ export class TabManager {
     if (after?.groupId && after.spaceId === t.spaceId && !t.priv && !o.pinId) t.groupId = after.groupId // a link opened from a grouped tab stays in the group
     if (afterIdx >= 0) this.order.splice(afterIdx + 1, 0, t.id)
     else this.order.push(t.id)
-    if (input !== BLANK) t.url = this.resolve(input)
+    if (input !== BLANK) t.url = this.resolve(input, t.spaceId)
     if (focus) this.activate(t.id)
     else this.h.onChange()
     return t.id
@@ -637,8 +638,8 @@ export class TabManager {
   activateByWc(wc: WebContents): void { const id = this.idByWc(wc); if (id !== undefined) this.activate(id) }
   closeByWc(wc: WebContents): void { const id = this.idByWc(wc); if (id !== undefined) this.close(id) }
 
-  private resolve(input: string): string {
-    const e = this.h.engine()
+  private resolve(input: string, spaceId?: string): string {
+    const e = this.h.engine(spaceId)
     const url = resolveInput(input, e.template, e.httpsUpgrade, e.keywords)?.url ?? BLANK
     return this.clean(url)
   }
@@ -697,7 +698,7 @@ export class TabManager {
   navigate(input: string, id: number | null = this.active): void {
     const t = id === null ? undefined : this.tabs.get(id)
     if (!t) { this.create(input, true); return }
-    const url = this.resolve(input)
+    const url = this.resolve(input, t.spaceId)
     if (url === BLANK) return
     if (t.url === SETTINGS_URL) t.title = '' // the tab turns into a normal page
     t.url = url
@@ -974,6 +975,17 @@ export class TabManager {
   setGroupColor(groupId: string, color: string): void {
     const g = this.groups.find((x) => x.id === groupId)
     if (g && isAccent(color)) { g.color = color; this.h.onChange() }
+  }
+
+  // The group's run of tabs moves one step up (-1) or down (+1) in its space. Returns false at the edge.
+  moveGroup(groupId: string, dir: -1 | 1): boolean {
+    const g = this.groups.find((x) => x.id === groupId)
+    if (!g) return false
+    const next = moveRun(this.order, this.membersOf(groupId), dir, (x) => this.tabs.get(x)!.groupId, (x) => { const t = this.tabs.get(x)!; return t.spaceId === g.spaceId && !t.pinId && !t.priv })
+    if (next === this.order) return false
+    this.order = next
+    this.h.onChange()
+    return true
   }
 
   toggleGroup(groupId: string): void {

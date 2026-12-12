@@ -5,6 +5,7 @@ import { createRequire } from 'node:module'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { chromium } from 'playwright-core'
 
 const electron = createRequire(import.meta.url)('electron')
@@ -18,6 +19,31 @@ export async function until(fn, what, ms = 8000) {
     if (Date.now() - t > ms) throw new Error('timeout: ' + what)
     await wait(80)
   }
+}
+
+// Test windows open on the second monitor, never on the one the person works on (decision of the user, 2026-12-12).
+// GUS_TEST_DISPLAY="x,y,w,h" picks the area by hand, "off" leaves the window where Electron puts it. Default: the largest non-primary monitor.
+let screenArea
+function secondScreen() {
+  if (screenArea !== undefined) return screenArea
+  screenArea = null
+  const env = process.env.GUS_TEST_DISPLAY
+  if (env === 'off') return screenArea
+  if (env) { const [x, y, w, h] = env.split(',').map(Number); return (screenArea = { x, y, w, h }) }
+  try {
+    const ps = "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Screen]::AllScreens | Where-Object { -not $_.Primary } | ForEach-Object { '{0},{1},{2},{3}' -f $_.Bounds.X, $_.Bounds.Y, $_.Bounds.Width, $_.Bounds.Height }"
+    const areas = execFileSync('powershell', ['-NoProfile', '-Command', ps], { encoding: 'utf8' }).trim().split(/\r?\n/).filter(Boolean).map((l) => { const [x, y, w, h] = l.split(',').map(Number); return { x, y, w, h } })
+    screenArea = areas.sort((a, b) => b.w * b.h - a.w * a.h)[0] ?? null
+  } catch { /* no PowerShell: the window stays where it is */ }
+  return screenArea
+}
+function toSecondScreen(pid) {
+  const a = secondScreen()
+  if (!a) return
+  const w = Math.min(1280, a.w - 80), hgt = Math.min(800, a.h - 80)
+  // Win32 does the move: the DevTools protocol cannot place an Electron window. ShowWindow 9 = restore (a maximised window ignores SetWindowPos).
+  const ps = `Add-Type 'using System; using System.Runtime.InteropServices; public class W { [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int cx, int cy, uint f); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); }'; $h = (Get-Process -Id ${pid}).MainWindowHandle; if ($h -ne 0) { [W]::ShowWindow($h, 9) | Out-Null; [W]::SetWindowPos($h, [IntPtr]::Zero, ${a.x + 40}, ${a.y + 40}, ${w}, ${hgt}, 0x0044) | Out-Null }`
+  try { execFileSync('powershell', ['-NoProfile', '-Command', ps], { stdio: 'ignore' }) } catch { /* the window stays where it is */ }
 }
 
 export async function launch({ port, env = {}, pages = {}, args = [], config = '', vpn = false }) {
@@ -41,6 +67,7 @@ export async function launch({ port, env = {}, pages = {}, args = [], config = '
     server.close()
     throw e
   }
+  toSecondScreen(proc.pid)
   const errors = []
   ui.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
   ui.on('pageerror', (e) => errors.push(String(e)))
@@ -48,6 +75,12 @@ export async function launch({ port, env = {}, pages = {}, args = [], config = '
   await until(() => ui.evaluate(() => !!document.querySelector('.new-tab') && !!document.body.dataset.screen), 'shell ready')
   await ui.evaluate(() => window.gus.invoke('test:blank-tab'))
   await until(() => ui.evaluate(() => document.querySelectorAll('.tab:not([data-closing])').length === 1), 'first tab')
+
+  // The VPN (default on) would send the fixture pages through Tor. The harness switches it off; a test only gets it on with vpn: true. Checked, not assumed.
+  if (!vpn && await ui.evaluate(() => document.getElementById('btn-vpn')?.dataset.state) !== 'off') {
+    proc.kill(); server.close()
+    throw new Error('VPN is not off at test start (btn-vpn data-state); tests must run without VPN')
+  }
 
   const h = {
     ui, browser, origin, profile, errors, pid: proc.pid,

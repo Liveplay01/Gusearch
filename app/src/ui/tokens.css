@@ -1,5 +1,6 @@
 /* Gusearch shell tokens. Values taken from gustaff.dev main.css (see docs/03-designsprache.md).
-   Every colour is a light/dark pair; nothing else in the UI hard-codes a colour. */
+   Every colour is a light/dark pair; nothing else in the UI hard-codes a colour.
+   What each colour MEANS (accent moving = loading, accent steady = on, ink = selected, ...) is fixed in docs/25-farb-und-sprachregeln.md. */
 /* Everything lives in one layer so custom.css and themes win at equal specificity, whatever the load order. */
 @layer base {
 @font-face {
@@ -99,4 +100,10 @@
 [data-theme='dark'][data-accent='green']  { --accent-text: #6AD39C; --accent-pale: #11261B; }
 [data-theme='dark'][data-accent='violet'] { --accent-text: #B79BF2; --accent-pale: #221A38; }
 [data-theme='dark'][data-accent='rose']   { --accent-text: #F39AB9; --accent-pale: #3A1621; }
+
+/* Windows "more contrast": hairlines and quiet text step up; the palette keeps its roles. */
+@media (prefers-contrast: more) {
+  :root:not([data-theme='dark']) { --line: rgba(0, 0, 0, .5); --line-soft: rgba(0, 0, 0, .32); --text-muted: #3F3F44; --text-subtle: #4A4A50; }
+  [data-theme='dark'] { --line: rgba(237, 232, 224, .55); --line-soft: rgba(237, 232, 224, .34); --text-muted: #CFC7BC; --text-subtle: #BDB3A8; }
+}
 }

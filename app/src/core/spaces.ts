@@ -1,6 +1,6 @@
 // Spaces and pins as plain data. Pure; persistence is main's job. Shaped for sync later: flat records with ids.
 import { isAccent } from './color.ts'
-export type Space = { id: string; name: string; isolated?: boolean; color?: string; sleepAfterMinutes?: number } // color: preset name or #RRGGBB, overrides the accent while this space is open; sleepAfterMinutes: 0 disables idle sleeping, absent inherits the global rule
+export type Space = { id: string; name: string; isolated?: boolean; color?: string; sleepAfterMinutes?: number; searchEngine?: string } // color: preset name or #RRGGBB, overrides the accent while this space is open; sleepAfterMinutes: 0 disables idle sleeping, absent inherits the global rule; searchEngine: optional URL template (%s) used instead of the global search engine
 export type Pin = { id: string; spaceId: string; url: string; title: string; url2?: string; essential?: boolean } // url2: a pin of two pages: opens as a split view; essential: shown in every space
 export type Workspace = { spaces: Space[]; pins: Pin[] }
 
@@ -13,6 +13,11 @@ export function emptyWorkspace(): Workspace {
 
 const cleanName = (n: string) => n.trim().replace(/\s+/g, ' ').slice(0, MAX_NAME)
 const nextId = (prefix: string, ids: string[]) => prefix + (Math.max(0, ...ids.map((i) => Number(i.slice(prefix.length)) || 0)) + 1)
+const cleanEngine = (v: string) => {
+  const s = v.trim().slice(0, 512)
+  if (!s) return ''
+  try { const u = new URL(s.includes('%s') ? s.replace('%s', 'test') : s); return /^https?:$/.test(u.protocol) ? s : '' } catch { return '' }
+}
 
 export function addSpace(w: Workspace, name: string): { w: Workspace; id: string } | null {
   const n = cleanName(name)
@@ -35,6 +40,17 @@ export function toggleSpaceIsolation(w: Workspace, id: string): Workspace {
 export function setSpaceColor(w: Workspace, id: string, color: string): Workspace {
   if (color !== '' && !isAccent(color)) return w
   return { ...w, spaces: w.spaces.map((s) => { if (s.id !== id) return s; const { color: _old, ...rest } = s; return color ? { ...rest, color } : rest }) }
+}
+
+// Empty string clears the per-space search engine and falls back to the global one.
+export function setSpaceSearchEngine(w: Workspace, id: string, engine: string): Workspace {
+  const v = engine.trim() ? cleanEngine(engine) : ''
+  if (engine.trim() && !v) return w
+  return { ...w, spaces: w.spaces.map((s) => {
+    if (s.id !== id) return s
+    const { searchEngine: _old, ...rest } = s
+    return v ? { ...rest, searchEngine: v } : rest
+  }) }
 }
 
 export function setSpaceSleepAfter(w: Workspace, id: string, minutes: number | null): Workspace {
@@ -109,6 +125,7 @@ export function parseWorkspace(raw: unknown): Workspace {
       ...(s.isolated ? { isolated: true } : {}),
       ...(isAccent(s.color) ? { color: s.color } : {}),
       ...(typeof s.sleepAfterMinutes === 'number' && Number.isInteger(s.sleepAfterMinutes) && s.sleepAfterMinutes >= 0 && s.sleepAfterMinutes <= 1440 ? { sleepAfterMinutes: s.sleepAfterMinutes } : {}),
+      ...(typeof s.searchEngine === 'string' && cleanEngine(s.searchEngine) ? { searchEngine: cleanEngine(s.searchEngine) } : {}),
     }] : [])
   if (!spaces.length) return emptyWorkspace()
   const ids = new Set(spaces.map((s) => s.id))

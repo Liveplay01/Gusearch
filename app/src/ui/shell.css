@@ -1,4 +1,4 @@
-/* Gusearch shell. Operate mode: familiar, dense, quiet. Black and white carry the interface; the accent (orange by default) is rare and marks only special things: logo, loading, saved, awake, playing.
+/* Gusearch shell. Operate mode: familiar, dense, quiet. Black and white carry the interface; the accent (orange by default) has two jobs: moving = loading (bars, pulses, downloads), steady = on / active (VPN, switch, saved, awake, playing). Rules: docs/25-farb-und-sprachregeln.md.
    Stable hooks for user CSS: [data-hook], [data-screen], [data-layout], [data-state] and the variables in tokens.css. */
 /* Everything lives in one layer so custom.css and themes win at equal specificity, whatever the load order. */
 @layer base {
@@ -104,7 +104,7 @@ code, .mono { font-family: var(--mono); font-size: .92em; }
 .toast { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); padding: var(--s2) var(--s3); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-sm); color: var(--text-secondary); }
 .toast-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--text); }
 .toast-bar { flex-basis: 100%; height: 3px; border-radius: 3px; background: var(--soft-strong); overflow: hidden; }
-.toast-bar span { display: block; height: 100%; width: 100%; background: var(--text); transform-origin: left; transform: scaleX(var(--p, 0)); transition: transform var(--dur-base) var(--ease-out); }
+.toast-bar span { display: block; height: 100%; width: 100%; background: var(--accent); transform-origin: left; transform: scaleX(var(--p, 0)); transition: transform var(--dur-base) var(--ease-out); }
 
 [data-layout='compact'] .spaces, [data-layout='compact'] .pins { display: none; }
 [data-layout='compact'] .tab .title, [data-layout='compact'] .tab .state, [data-layout='compact'] .tab .close,
@@ -342,12 +342,12 @@ browser-action-list { display: flex; align-items: center; -webkit-app-region: no
 .row .lbl b { display: block; font-weight: 500; }
 .row .lbl small { display: block; color: var(--text-muted); font-size: var(--t-sm); }
 .row .lbl small.bad, .lbl small.bad { color: var(--destructive); }
-/* update download: a thin bar under the status text; release notes keep their line breaks */
-.upd-bar { height: 4px; margin-top: var(--s2); border-radius: var(--radius-pill); background: var(--soft); overflow: hidden; }
-.upd-bar[hidden] { display: none; }
-.upd-bar i { display: block; height: 100%; width: 100%; border-radius: inherit; background: var(--accent); transform: scaleX(0); transform-origin: left; transition: transform var(--dur-base) var(--ease-out); }
+/* progress bar (update, VPN download): a thin accent bar under the status text. Accent that moves means loading, see docs/25. Release notes keep their line breaks */
+.prog-bar { height: 4px; margin-top: var(--s2); border-radius: var(--radius-pill); background: var(--soft); overflow: hidden; }
+.prog-bar[hidden] { display: none; }
+.prog-bar i { display: block; height: 100%; width: 100%; border-radius: inherit; background: var(--accent); transform: scaleX(0); transform-origin: left; transition: transform var(--dur-base) var(--ease-out); }
 .upd-notes { white-space: pre-line; line-height: 1.5; }
-@media (prefers-reduced-motion: reduce) { .upd-bar i { transition: none; } } /* the bar still fills, it just does not glide */
+@media (prefers-reduced-motion: reduce) { .prog-bar i { transition: none; } } /* the bar still fills, it just does not glide */
 .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: var(--radius-pill); background: var(--soft); flex: none; }
 .seg button { min-height: 30px; padding: 0 var(--s3); border-radius: var(--radius-pill); font-size: var(--t-sm); font-weight: 500; color: var(--text-secondary); transition: background-color var(--dur-fast), color var(--dur-fast), transform var(--dur-fast) var(--ease-out); }
 .seg button:active { transform: scale(.98); }
@@ -388,7 +388,7 @@ browser-action-list { display: flex; align-items: center; -webkit-app-region: no
 .wheel-side .field { width: 9.5rem; font-family: var(--mono); text-transform: uppercase; }
 .switch { position: relative; width: 44px; height: 26px; flex: none; border-radius: var(--radius-pill); background: var(--soft-strong); transition: background-color var(--dur-fast); }
 .switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--surface); box-shadow: var(--shadow-sm); transition: translate var(--dur-base) var(--ease-spring); }
-.switch[aria-checked='true'] { background: var(--text); }
+.switch[aria-checked='true'] { background: var(--accent); }
 .switch[aria-checked='true']::after { translate: 18px 0; }
 .field { width: 100%; min-height: 40px; padding: 0 var(--s4); border-radius: var(--radius-pill); border: 1px solid var(--line); background: var(--chrome); color: var(--text); font-family: var(--mono); font-size: var(--t-sm); }
 .field:focus-visible { outline-offset: 0; border-color: var(--text); }
@@ -415,7 +415,7 @@ browser-action-list { display: flex; align-items: center; -webkit-app-region: no
   .settings { grid-template-columns: 180px minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition-property: background-color, color, border-color, opacity !important; }
+  *, *::before, *::after { animation: none !important; transition-property: background-color, color, border-color, opacity !important; scroll-behavior: auto !important; }
 }
 
 /* ───── blocks (user and built-in widgets) ───── */
@@ -591,10 +591,10 @@ form.block input { width: 140px; min-width: 0; height: 30px; border: 0; outline:
 .pill-info-btn[data-state='insecure'] { color: var(--destructive); }
 .vpn-btn { flex: none; color: var(--text-subtle); }
 .vpn-btn[data-state='on'] { color: var(--accent); }
-.vpn-btn[data-state='connecting'] { color: var(--text-secondary); animation: vpn-pulse 1.2s ease-in-out infinite; }
+.vpn-btn[data-state='connecting'], .vpn-btn[data-state='installing'] { color: var(--accent); animation: vpn-pulse 1.2s ease-in-out infinite; }
 .vpn-btn[data-state='error'] { color: var(--destructive); }
 @keyframes vpn-pulse { 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .vpn-btn[data-state='connecting'] { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .vpn-btn[data-state='connecting'], .vpn-btn[data-state='installing'] { animation: none; } }
 /* A page is open: the lock sits inside the bar where the search icon was. Wrap and pill look like one pill; the lock stays its own button. */
 .pill-wrap:has(.pill-info-btn:not([hidden])) { gap: 0; min-height: var(--field-h, 30px); padding-left: var(--s1); border-radius: var(--radius-pill); background: var(--soft); transition: background-color var(--dur-fast); }
 .pill-wrap:has(.pill-info-btn:not([hidden])):hover { background: var(--soft-strong); }
@@ -699,7 +699,7 @@ body[data-resizing] { cursor: col-resize; }
 .tab-card .meta { display: grid; gap: 1px; padding: var(--s2) var(--s3); }
 .tab-card b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 var(--t-sm)/1.35 var(--font); color: var(--text); }
 .tab-card span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-xs); color: var(--text-muted); }
-.tab-card .mem { color: var(--accent-text); }
+.tab-card .mem { color: var(--text-muted); }
 .tip { position: fixed; z-index: 30; max-width: 260px; padding: 4px 8px; border-radius: 8px; background: var(--text); color: var(--surface); font-size: var(--t-xs); font-weight: 500; line-height: 1.3; pointer-events: none; box-shadow: var(--shadow-sm); animation: fade-in var(--dur-fast) linear; }
 .tip kbd { margin-left: 6px; padding: 2px 5px; background: color-mix(in srgb, var(--surface) 22%, transparent); border-color: transparent; color: inherit; }
 
@@ -1032,7 +1032,7 @@ body[data-resizing] { cursor: col-resize; }
 .w-import button[aria-pressed='true'], .w-looks button[aria-pressed='true'] { background: var(--soft); box-shadow: 0 0 0 1px var(--text); color: var(--text); }
 .w-import button[disabled] { opacity: .6; }
 .w-msg { min-height: 1.4em; margin: var(--s3) 0 0; color: var(--text-muted); font-size: var(--t-sm); }
-.w-msg.bad { color: var(--danger, #c0392b); }
+.w-msg.bad { color: var(--destructive); }
 .w-tips { list-style: none; margin: var(--s4) 0 0; padding: 0; display: grid; gap: var(--s3); }
 .w-tips li { display: grid; grid-template-columns: 96px 1fr; gap: var(--s3); align-items: start; line-height: 1.45; color: var(--text-muted); }
 .w-tips li b { color: var(--text); font-weight: 600; }
@@ -1048,4 +1048,22 @@ body[data-resizing] { cursor: col-resize; }
   .icon-btn:hover:not(:disabled), .ghost:hover, .tab:hover, .shelf-item:hover { outline: 1px solid Highlight; }
   .switch[aria-checked='true'] { outline: 2px solid Highlight; }
   .stage::after, .tab-card, .tip, .popover-card { box-shadow: none; border: 1px solid CanvasText; }
+}
+
+/* ───── interaction polish ───── */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ghost[data-busy] { opacity: .6; cursor: progress; }
+.tabs[data-over] { border-radius: var(--radius-md); box-shadow: inset 0 0 0 1.5px var(--text-subtle); } /* a link is over the list: it will open as a new tab */
+.row:has(> .switch) > :is(.lbl, .si-lbl) { cursor: pointer; } /* the words of a switch are part of the switch */
+.row:has(> .switch) > .lbl label, .row:has(> .switch) > .lbl input { cursor: auto; }
+/* Touch: no double-tap zoom delay, no grey flash on tap, and the things that wait for a hover are there from the start. */
+body { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+@media (hover: none) {
+  .tab[aria-selected='true'] .close { display: grid; }
+  .lib-x, .chip-x { opacity: 1; }
+}
+@media (pointer: coarse) {
+  .icon-btn { width: 36px; height: 36px; }
+  .icon-btn.sm { width: 32px; height: 32px; }
+  .tab .close, .cmd-x { width: 32px; height: 32px; }
 }

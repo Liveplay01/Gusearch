@@ -23,6 +23,26 @@ export function effectiveProxy(userProxy: string, vpnOn: boolean, port: number):
   return port > 0 ? vpnProxy(port) : DEAD_PROXY
 }
 
+// The Tor Expert Bundle the browser downloads once when it is missing. Pinned: version and SHA-256 come from
+// https://dist.torproject.org/torbrowser/<version>/sha256sums-signed-build.txt; to update, change both. Also used by scripts/fetch-tor.mjs.
+export const TOR_VERSION = '16.0.4'
+export const TOR_SUMS: Record<string, string> = {
+  'windows-x86_64': 'a604c095282582fb7a466a47c945715f0ea148cbe8bbfe71a070970c702dbbd9',
+  'linux-x86_64': 'a5ac5838df392c793e98170ff86b4de01d85e9ac11a6471e5c8b6b60c83fc6c7',
+  'macos-x86_64': 'ef8d2b4e251b4649816caccac4b1006c0b44aa1d61ee7f08f3e10bb7724a6fd0',
+  'macos-aarch64': 'cad68d130daeaa24a10a6dd3c42174f5c20cbc0a91e84a9e0a88422fafebf0c8',
+  'linux-aarch64': 'e0d3c391e5e94a9052e2a88c3d37548923b6f4a1b6011645d399a0ee7932ce98',
+}
+export function torBundle(platform: string, arch: string): { key: string; name: string; url: string; sha256: string } | null {
+  const os = ({ win32: 'windows', linux: 'linux', darwin: 'macos' } as Record<string, string>)[platform]
+  const cpu = ({ x64: 'x86_64', arm64: 'aarch64' } as Record<string, string>)[arch]
+  const key = `${os}-${cpu}`
+  const sha256 = TOR_SUMS[key]
+  if (!os || !cpu || !sha256) return null
+  const name = `tor-expert-bundle-${key}-${TOR_VERSION}.tar.gz`
+  return { key, name, url: `https://dist.torproject.org/torbrowser/${TOR_VERSION}/${name}`, sha256 }
+}
+
 export function torrc(o: { port: number; dataDir: string; geoip?: string; geoip6?: string; country: string; ownerPid?: number }): string {
   const q = (p: string) => `"${p.replace(/\\/g, '/')}"` // forward slashes work on Windows too and need no escaping
   const lines = [
@@ -51,5 +71,5 @@ export function parseTorLine(line: string): TorEvent {
   return null
 }
 
-export type VpnState = { phase: 'off' | 'connecting' | 'on' | 'error'; percent: number; message: string; available: boolean }
+export type VpnState = { phase: 'off' | 'installing' | 'connecting' | 'on' | 'error'; percent: number; message: string; available: boolean }
 export const VPN_OFF: VpnState = { phase: 'off', percent: 0, message: '', available: true }
