@@ -8,6 +8,8 @@ permissions:
   contents: write
 jobs:
   windows:
+    # Nightly prerelease tags are built by nightly.yml, not by the stable release workflow.
+    if: ${{ !contains(github.ref_name, '-') }}
     runs-on: windows-latest
     env:
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}

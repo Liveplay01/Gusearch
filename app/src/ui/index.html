@@ -510,6 +510,8 @@
             <div class="row stack" id="update-notes-row" hidden><div class="lbl"><b>Das ist neu</b><small class="upd-notes" id="update-notes"></small></div></div>
             <div class="row"><div class="lbl"><b>Automatisch nach Updates suchen</b><small>Täglich eine kurze Anfrage an GitHub. Geladen wird nur eine neue Version, nie ungefragt neu gestartet. Release-Builds sind signiert, prüfen mit <code>scripts/verify-signature.ps1</code></small></div>
               <button class="switch" role="switch" aria-checked="true" aria-label="Im Hintergrund nach Updates suchen" data-set="update.check" data-bool></button></div>
+            <div class="row"><div class="lbl"><b>Nightly-Vorabversionen beziehen</b><small>Aktiviert frühe Builds von GitHub. Sie können unfertig sein; Updates werden wie andere Versionen im Hintergrund geladen.</small></div>
+              <button class="switch" role="switch" aria-checked="false" aria-label="Nightly-Vorabversionen beziehen" data-set="update.nightly" data-bool></button></div>
             <div class="row"><div class="lbl"><b>Standardbrowser</b><small id="default-msg">Status wird geprüft …</small></div>
               <button class="ghost" id="default-open">Windows-Einstellungen</button></div>
           </section>

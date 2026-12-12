@@ -1,0 +1,59 @@
+name: nightly
+# Build a prerelease for each push to main. Stable releases remain tag-triggered in release.yml.
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+      - name: Set unique nightly version
+        shell: pwsh
+        run: |
+          $stableVersion = node -p "require('./package.json').version"
+          if ($stableVersion -notmatch '^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)$') { throw "Expected a stable x.y.z package version, got $stableVersion" }
+          $nightlyVersion = "$($Matches.major).$($Matches.minor).$([int]$Matches.patch + 1)-nightly.$env:GITHUB_RUN_NUMBER.$env:GITHUB_RUN_ATTEMPT"
+          npm version $nightlyVersion --no-git-tag-version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "NIGHTLY_VERSION=$nightlyVersion" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - run: npm run check
+      - run: npm run lists # the filter lists are not in git: without this the installer ships no blocker
+      - name: Installer (unsigned)
+        if: ${{ env.AZURE_CLIENT_ID == '' }}
+        run: npm run installer
+      - name: Installer (signed with Azure Trusted Signing)
+        if: ${{ env.AZURE_CLIENT_ID != '' }}
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_PUBLISHER_NAME: ${{ secrets.AZURE_PUBLISHER_NAME }}
+          AZURE_ENDPOINT: ${{ secrets.AZURE_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          AZURE_CERT_PROFILE: ${{ secrets.AZURE_CERT_PROFILE }}
+        run: npm run installer:azure
+      - uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v${{ env.NIGHTLY_VERSION }}
+          target_commitish: ${{ github.sha }}
+          name: Gusearch ${{ env.NIGHTLY_VERSION }}
+          prerelease: true
+          make_latest: false
+          files: |
+            app/release/*.exe
+            app/release/latest.yml
+            app/release/*.blockmap
+          generate_release_notes: true
