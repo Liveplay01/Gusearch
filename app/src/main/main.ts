@@ -73,6 +73,7 @@ import { addSplitPin, addPin, addSpace, emptyWorkspace, MAX_ESSENTIALS, neighbou
 import { newerRelease, releaseApi } from '../core/update.ts'
 import { defaultState, isGusearchDefault, parseUserChoice, PROGID, resetTrap } from '../core/defaultbrowser.ts'
 import { drmService } from '../core/drm.ts'
+import { SIGN_IN_UA, signInUa } from '../core/signin.ts'
 import { exemptHost, isExempt, MAX_EXEMPT, toggleExempt } from '../core/exempt.ts'
 import { underPressure } from '../core/tabs.ts'
 import { preconnectTarget } from '../core/preconnect.ts'
@@ -246,6 +247,7 @@ function applyWebRtc(): void {
 // The seed is new each run, so the noise a site sees changes between runs and cannot be used to recognise a returning visitor.
 const shieldSeed = randomBytes(4).readUInt32BE()
 const shieldIds = new Map<Electron.Session, string>()
+ipcMain.on('notify:undecided', (e) => { e.returnValue = decide('notifications', originOf(e.senderFrame?.url ?? ''), perms) === 'ask' })
 ipcMain.on('shield:seed', (e) => { e.returnValue = config.privacy.fingerprint_shield ? shieldSeed : null })
 function applyShield(): void {
   for (const s of configuredSessions) {
@@ -433,11 +435,26 @@ function applyShellCss(): void {
   if (css) void ui.webContents.insertCSS(css, { cssOrigin: 'author' }).then((k) => { shellCssKey = k }).catch(() => {}) // insertCSS is not subject to the page CSP
 }
 
+// Set once as the app default, so popups and workers never announce Electron either.
+app.userAgentFallback = app.userAgentFallback.replace(/\sElectron\/\S+/, '').replace(/\sgusearch\/\S+/i, '')
+const defaultUa = (): string => app.userAgentFallback
+
+// The sign-in identity has to be in place before the document exists, in tabs, previews and popups alike.
+app.on('web-contents-created', (_e, wc) => {
+  const swap = (d: { url: string; isMainFrame: boolean; isSameDocument: boolean }) => {
+    if (!d.isMainFrame || d.isSameDocument) return
+    const want = signInUa(d.url)
+    if (want) wc.setUserAgent(want)
+    else if (wc.getUserAgent() === SIGN_IN_UA) wc.setUserAgent(defaultUa())
+  }
+  wc.on('did-start-navigation', swap)
+  wc.on('did-redirect-navigation', swap)
+})
+
 function applySiteRules(wc: Electron.WebContents): void {
   const url = wc.getURL()
   const r = rulesFor(url, config.sites)
-  const defUa = app.userAgentFallback.replace(/\sElectron\/\S+/, '').replace(/\sgusearch\/\S+/i, '')
-  wc.setUserAgent(r.ua ?? defUa)
+  wc.setUserAgent(signInUa(url) ?? r.ua ?? defaultUa())
   const host = hostOf(url)
   // A config.toml rule is intentional and therefore wins over the quick site setting.
   // Reset explicitly on every navigation: WebContents otherwise keeps the previous site's zoom.
@@ -2245,7 +2262,8 @@ function createWindow(): void {
   const configureSession = (s: Electron.Session, priv: boolean): Electron.Session => {
     if (configuredSessions.has(s)) return s
     configuredSessions.add(s)
-    s.setUserAgent(app.userAgentFallback.replace(/\sElectron\/\S+/, '').replace(/\sgusearch\/\S+/i, ''))
+    s.setUserAgent(defaultUa())
+    s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, 'compat.js') })
     s.setPermissionRequestHandler((wc, p, cb, details) => (wc ? askPermission(wc, p, (details as { requestingUrl?: string }).requestingUrl ?? '', priv, cb) : cb(false)))
     s.setPermissionCheckHandler((_wc, p, origin) => decide(p, originOf(origin), perms) === 'allow')
     setupDownloads(s, (t) => { send('toast', t) }, (id, p) => revealable.set(id, p), recordDownload, { dir: () => config.downloads.dir, ask: () => config.downloads.ask, sort: () => config.downloads.sort, parent: () => win })
@@ -2311,6 +2329,7 @@ function createWindow(): void {
     onPrivateEmpty: () => { void privSes.clearStorageData(); void privSes.clearCache() },
     blockedCount: (id) => blocker.blocked(id),
     onMainNavigation: (id) => blocker.reset(id),
+    onLinkHover: (url, ses) => preconnectOrigin(url, undefined, ses),
     onPageReady: applySiteRules,
     onFavicon: (wc, urls, priv) => { if (!priv) { const h = hostOf(wc.getURL()); if (h) void favicons.fetchFor(h, urls, wc.session) } },
     onViewCreated: (wc) => { wc.setWebRTCIPHandlingPolicy(webRtcPolicy()); ext.api.addTab(wc, win as never) },
@@ -2329,7 +2348,6 @@ function createWindow(): void {
     translationUrl: (url, target) => translatedPageUrl(config.search.translate, url, target),
     closeAfterHours: () => config.tabs.close_after_hours,
     autoPip: () => config.tabs.auto_pip,
-    onLinkHover: (url, ses) => preconnectOrigin(url, undefined, ses),
     mouseGestures: () => config.tabs.mouse_gestures,
     onOpenCommand: () => setScreen('command', ''),
     onContextHighlight: (wc, text) => {
@@ -2453,6 +2471,7 @@ function createSecondWindow(): void {
     onClosed: (title) => { undoBatch = 0; send('toast', { id: 'closed2' + Date.now(), text: title ? `Geschlossen: ${title}` : 'Tab geschlossen', done: true, ok: false, undo: true }) },
     blockedCount: (id) => blocker.blocked(id),
     onMainNavigation: (id) => blocker.reset(id),
+    onLinkHover: (url, ses) => preconnectOrigin(url, undefined, ses),
     onPageReady: applySiteRules,
     onFavicon: (wc, urls, priv) => { if (!priv) { const h = hostOf(wc.getURL()); if (h) void favicons.fetchFor(h, urls, wc.session) } },
     onViewCreated: (wc) => { wc.setWebRTCIPHandlingPolicy(webRtcPolicy()); ext?.api.addTab(wc, w as never) },
@@ -2471,7 +2490,6 @@ function createSecondWindow(): void {
     translationUrl: (url, target) => translatedPageUrl(config.search.translate, url, target),
     closeAfterHours: () => config.tabs.close_after_hours,
     autoPip: () => config.tabs.auto_pip,
-    onLinkHover: (url, ses) => preconnectOrigin(url, undefined, ses),
     mouseGestures: () => config.tabs.mouse_gestures,
     onOpenCommand: () => setScreen('command', ''),
     sleepAfterMinutes: () => config.tabs.sleep_after_minutes,

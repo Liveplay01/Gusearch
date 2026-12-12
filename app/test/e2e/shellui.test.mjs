@@ -28,7 +28,7 @@ test('settings show one page at a time', async () => {
   await h.ui.click('#btn-settings')
   await until(async () => (await h.screen()) === 'settings', 'settings')
   const visible = () => h.ui.evaluate(() => [...document.querySelectorAll('#s-main > section')].filter((s) => s.offsetParent).map((s) => s.id))
-  assert.deepEqual(await visible(), ['s-suche'])
+  assert.deepEqual(await visible(), ['s-suche', 's-language'])
   await h.ui.click('[data-page-go="tabs"]')
   assert.deepEqual(await visible(), ['s-tabs', 's-spaces'])
   await h.ui.click('[data-page-go="api"]')

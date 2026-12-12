@@ -263,8 +263,29 @@ export class TabManager {
   }
 
   // ───── create / activate / close ─────
-  private makeView(t: Tab): void {
+  // A script popup (sign-in, payment) needs window.opener and window.close(): Chromium's own child becomes the tab.
+  private adoptPopup(opener: Tab, url: string, child?: WebContents): WebContents {
+    const id = this.create(BLANK, false, '', { priv: opener.priv, spaceId: opener.spaceId, afterTabId: opener.id })
+    const t = this.tabs.get(id)!
+    t.url = url
+    this.makeView(t, child)
+    const view = t.view!
+    const wc = view.webContents
+    wc.once('destroyed', () => {
+      if (t.view !== view) return // closed or put to sleep by us
+      this.h.win.contentView.removeChildView(view)
+      t.view = null
+      if (this.active === id && this.tabs.has(opener.id)) this.activate(opener.id)
+      this.close(id, true)
+    })
+    if (!child) wc.loadURL(url).catch(() => {}) // noopener: Chromium made no child to adopt
+    this.activate(id)
+    return wc
+  }
+
+  private makeView(t: Tab, popup?: WebContents): void {
     const view = new WebContentsView({
+      ...(popup ? { webContents: popup } : {}),
       // Electron lets pages play sound without a click by default. Chrome's rule (needs a click or key press first) keeps background tabs quiet and idle.
       webPreferences: { session: this.h.sessionFor(t.priv, t.spaceId, t.pinId), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true, autoplayPolicy: 'document-user-activation-required' }, // the session decides whether the checker runs at all
     })
@@ -305,12 +326,13 @@ export class TabManager {
         }
       }
     })
-    wc.setWindowOpenHandler(({ url }) => {
+    wc.setWindowOpenHandler(({ url, disposition }) => {
       if (/^mailto:/i.test(url)) { this.openMail(url); return { action: 'deny' } }
       if (!/^https?:/i.test(url)) { this.externalFrom(url, Math.max(t.lastInput ?? 0, t.prevInput ?? 0)); return { action: 'deny' } }
       if (Date.now() - (t.lastShift ?? 0) < 600) { t.lastShift = 0; this.peek(url); return { action: 'deny' } }
       if (this.h.blockPopups?.() && !popupAllowed(t.lastInput ?? 0, Date.now())) { this.h.onPopupBlocked?.(); return { action: 'deny' } }
       t.lastInput = 0 // one window per gesture
+      if (disposition === 'new-window') return { action: 'allow', createWindow: (o) => this.adoptPopup(t, url, (o as { webContents?: WebContents }).webContents) }
       if (t.pinId && this.h.pinLinksPeek?.() && siteOfUrl(url) !== siteOfUrl(t.url)) { this.peek(url); return { action: 'deny' } } // a pin stays where it is; strangers get a quiet preview
       this.create(this.clean(url), true, '', { afterTabId: t.id })
       return { action: 'deny' }

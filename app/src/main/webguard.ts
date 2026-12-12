@@ -1,5 +1,6 @@
 // Everything the shell does for a page that the engine does not: header policy, screen-share picker, login dialog.
 import { BaseWindow, Menu, WebContentsView, desktopCapturer, nativeTheme, type DesktopCapturerSource, type Session } from 'electron'
+import { SIGN_IN_UA, signInUa } from '../core/signin.ts'
 import { isThirdParty } from '../core/urltools.ts'
 
 type HeaderOpts = { gpc: () => boolean; blockThirdPartyCookies: () => boolean }
@@ -8,6 +9,11 @@ type HeaderOpts = { gpc: () => boolean; blockThirdPartyCookies: () => boolean }
 export function setupHeaders(s: Session, o: HeaderOpts): void {
   s.webRequest.onBeforeSendHeaders({ urls: ['http://*/*', 'https://*/*'] }, (d, cb) => {
     const h = d.requestHeaders
+    const ua = signInUa(d.url)
+    if (ua) {
+      for (const k of Object.keys(h)) if (/^(sec-ch-|user-agent$)/i.test(k)) delete h[k] // Firefox sends no client hints
+      h['User-Agent'] = ua
+    } else if (d.resourceType === 'mainFrame' && h['User-Agent'] === SIGN_IN_UA) h['User-Agent'] = s.getUserAgent() // leaving sign-in: this request was built before the swap back
     if (o.gpc()) h['Sec-GPC'] = '1' // Global Privacy Control: a legal opt-out signal in several jurisdictions
     // No cookies to a site other than the one in the address bar. Top-level navigations always carry theirs, so logins and redirects keep working.
     if (o.blockThirdPartyCookies() && d.resourceType !== 'mainFrame' && h.Cookie) {
