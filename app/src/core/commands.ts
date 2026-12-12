@@ -7,6 +7,9 @@ export type Command = { id: string; label: string; action?: ActionName }
 export const EXTRA_COMMANDS: Command[] = [
   { id: 'show_welcome', label: 'Willkommen: Import, Look und Tipps' },
   { id: 'import_bookmarks', label: 'Lesezeichen importieren …' },
+  { id: 'import_cookies_firefox', label: 'Cookies aus Firefox oder Zen importieren (angemeldet bleiben)' },
+  { id: 'import_cookies', label: 'Cookies aus Datei importieren …' },
+  { id: 'export_cookies', label: 'Cookies exportieren …' },
   { id: 'import_arc', label: 'Aus Arc importieren (Spaces, Pins, offene Tabs)' },
   { id: 'export_tabs', label: 'Offene Tabs exportieren …' },
   { id: 'open_config', label: 'config.toml öffnen' },

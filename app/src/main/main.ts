@@ -2,7 +2,7 @@
 import * as electron from 'electron'
 import { SETTINGS_URL } from '../core/address.ts'
 import { app, powerMonitor, screen as displays, clipboard, ClipboardItem, BaseWindow, Menu, dialog, nativeImage, WebContentsView, globalShortcut, ipcMain, nativeTheme, session, shell } from 'electron'
-import { watch, readFileSync, readdirSync, existsSync, writeFileSync, mkdirSync, rmSync, renameSync } from 'node:fs'
+import { watch, readFileSync, readdirSync, existsSync, writeFileSync, mkdirSync, rmSync, renameSync, statSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { networkInterfaces } from 'node:os'
@@ -68,6 +68,7 @@ import { parseArcSidebar, applyArc, summarizeArcImport } from '../core/arcimport
 import { findArcSidebar } from './arcfile.ts'
 import { bump, parseStats, roll, type Stats } from '../core/stats.ts'
 import * as browserImport from './browserimport.ts'
+import { parseCookies, toSetDetails, type Cookie } from '../core/cookiefile.ts'
 import { hostMatches, rulesFor } from '../core/sites.ts'
 import { addSplitPin, addPin, addSpace, emptyWorkspace, MAX_ESSENTIALS, neighbourSpace, parseWorkspace, removePin, removeSpace, renameSpace, setEssential, setPinUrl, setSpaceColor, setSpaceSearchEngine, setSpaceSleepAfter, toggleSpaceIsolation, type Workspace } from '../core/spaces.ts'
 import { newerRelease, releaseApi } from '../core/update.ts'
@@ -878,6 +879,23 @@ function connectTo(origin: string, spaceId?: string, own?: Electron.Session): vo
   const ses = own ?? (sp?.isolated ? session.fromPartition(`persist:space-${sp.id}`) : ui.webContents.session)
   ses.preconnect({ url: origin, numSockets: 1 })
 }
+// Cookies go to and come from the profile of the space in view, never the private one.
+function cookieSession(): Electron.Session {
+  const sp = ws.spaces.find((s) => s.id === tabs.currentSpace(ws.spaces[0]!.id))
+  return session.fromPartition(sp?.isolated ? `persist:space-${sp.id}` : 'persist:main')
+}
+async function importCookies(load: () => Cookie[], from?: string): Promise<void> {
+  try {
+    const ses = cookieSession()
+    const set = load().map((c) => toSetDetails(c, Date.now())).filter((d) => d !== null)
+    const done = await Promise.allSettled(set.map((d) => ses.cookies.set(d)))
+    await ses.cookies.flushStore()
+    const ok = done.filter((r) => r.status === 'fulfilled').length
+    toast({ id: 'ck' + Date.now(), text: `${ok} Cookies ${from ? `aus ${from} ` : ''}importiert${ok < set.length ? `, ${set.length - ok} abgelehnt` : ''}. Seite neu laden.`, done: true, ok: false })
+  } catch (e) {
+    toast({ id: 'ck' + Date.now(), text: `Cookie-Import fehlgeschlagen: ${e instanceof Error ? e.message : 'Datei nicht lesbar'}`, done: true, ok: false })
+  }
+}
 function wakeSnoozed(): void {
   const { due, rest } = takeDue(snoozed, Date.now())
   if (!due.length) return
@@ -1085,6 +1103,25 @@ async function runCommand(id: string): Promise<void> {
       } catch (e) {
         send('toast', { id: 'imp' + Date.now(), text: `Import fehlgeschlagen: ${e instanceof Error ? e.message : 'Datei nicht lesbar'}`, done: true, ok: false })
       }
+      return
+    }
+    case 'import_cookies_firefox': {
+      const src = browserImport.detect().find((x) => x.kind === 'firefox')
+      await importCookies(() => { if (!src) throw new Error('Kein Firefox oder Zen auf diesem PC gefunden'); return browserImport.readCookies(src) }, src?.name)
+      return
+    }
+    case 'import_cookies': {
+      const r = await dialog.showOpenDialog(win as never, { title: 'Cookies importieren', properties: ['openFile'], filters: [{ name: 'Cookies (JSON oder cookies.txt)', extensions: ['json', 'txt', '*'] }] })
+      const file = r.filePaths[0]
+      if (r.canceled || !file) return
+      await importCookies(() => { if (statSync(file).size > 20_000_000) throw new Error('Datei zu groß'); return parseCookies(readFileSync(file, 'utf8')) })
+      return
+    }
+    case 'export_cookies': {
+      const r = await dialog.showMessageBox(win as never, { type: 'warning', buttons: ['Abbrechen', 'Exportieren'], defaultId: 0, cancelId: 0, message: 'Cookies unverschlüsselt speichern?', detail: 'Wer die Datei hat, ist auf deinen Websites als du angemeldet. Gib sie nicht weiter und lösche sie nach dem Import.' })
+      if (r.response !== 1) return
+      const all = await cookieSession().cookies.get({})
+      await exportTo('Cookies exportieren', 'cookies.json', 'json', () => JSON.stringify(all, null, 1))
       return
     }
     case 'import_arc': {

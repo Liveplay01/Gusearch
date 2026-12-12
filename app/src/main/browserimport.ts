@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { parseChromeBookmarks } from '../core/importer.ts'
 import type { Bookmark, Visit } from '../core/history.ts'
+import type { Cookie } from '../core/cookiefile.ts'
 
 export type Source = { id: string; name: string; kind: 'chromium' | 'firefox'; dir: string }
 export type Imported = { bookmarks: Bookmark[]; history: Visit[] }
@@ -41,13 +42,15 @@ export function detect(env: NodeJS.ProcessEnv = process.env): Source[] {
     const best = dirs(b).filter((d) => existsSync(join(d, 'History')) || existsSync(join(d, 'Bookmarks'))).sort((x, y) => mtime(join(y, 'History')) - mtime(join(x, 'History')))[0]
     if (best) out.push({ id, name, kind: 'chromium', dir: best })
   }
+  const foxes: Source[] = []
   for (const [id, name, base] of FIREFOX) {
     const b = base(env)
     if (!b || !existsSync(b)) continue
     const best = dirs(b).filter((d) => existsSync(join(d, 'places.sqlite'))).sort((x, y) => mtime(join(y, 'places.sqlite')) - mtime(join(x, 'places.sqlite')))[0]
-    if (best) out.push({ id, name, kind: 'firefox', dir: best })
+    if (best) foxes.push({ id, name, kind: 'firefox', dir: best })
   }
-  return out
+  // Newest first: an old, unused Firefox must not win over the Zen someone works in.
+  return [...out, ...foxes.sort((x, y) => mtime(join(y.dir, 'places.sqlite')) - mtime(join(x.dir, 'places.sqlite')))]
 }
 
 /** Copies a database (and its write-ahead log) to a temp folder and queries the copy. Throws a readable message if the copy is locked. */
@@ -82,4 +85,15 @@ export function read(src: Source, now: number): Imported {
     for (const r of rows) if (web(r.url)) history.push({ u: r.url, t: r.title ?? '', ts: firefoxToMs(Number(r.last_visit_date)), n: Math.max(1, Number(r.visit_count)) })
   }
   return { bookmarks, history: history.filter((v) => v.ts > 0 && v.ts <= now + 86_400_000) }
+}
+
+/** Firefox and Zen only: Chrome-family browsers bind their cookie encryption to their own program. Container and partitioned cookies stay behind. */
+export function readCookies(src: Source): Cookie[] {
+  type Row = { host: string; name: string; value: string; path: string; expiry: number; isSecure: number; isHttpOnly: number; sameSite: number }
+  const rows = query<Row>(src.dir, 'cookies.sqlite', "SELECT host, name, value, path, expiry, isSecure, isHttpOnly, sameSite FROM moz_cookies WHERE originAttributes = ''")
+  return rows.map((r) => {
+    const same = r.sameSite === 2 ? 'strict' : r.sameSite === 1 ? 'lax' : r.sameSite === 0 && r.isSecure ? 'no_restriction' : undefined
+    const expiry = Number(r.expiry)
+    return { domain: r.host, name: r.name, value: r.value, path: r.path, secure: !!r.isSecure, httpOnly: !!r.isHttpOnly, ...(same && { sameSite: same }), expirationDate: expiry > 1e11 ? Math.floor(expiry / 1000) : expiry } // Firefox 142 moved from seconds to milliseconds
+  })
 }
