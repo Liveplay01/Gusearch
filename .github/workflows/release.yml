@@ -23,6 +23,7 @@ jobs:
           cache-dependency-path: app/package-lock.json
       - run: npm ci
       - run: npm run check
+      - run: npm run lists # the filter lists are not in git: without this the installer ships no blocker
       - name: Installer (unsigned)
         if: ${{ env.AZURE_CLIENT_ID == '' }}
         run: npm run installer

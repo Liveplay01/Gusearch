@@ -128,6 +128,7 @@
 
       <div class="site" id="site">
         <button class="icon-btn sm vpn-btn" id="btn-vpn" aria-label="VPN" data-state="off"><svg class="ico"><use href="#i-vpn"/></svg></button>
+        <button class="icon-btn sm vpn-btn" id="btn-blocker" aria-label="Werbeblocker" data-state="off"><svg class="ico"><use href="#i-shield"/></svg></button>
         <div class="pill-wrap">
           <button class="icon-btn sm pill-info-btn" id="btn-site-info" aria-label="Website-Info und Datenschutz" hidden><svg class="ico"><use href="#i-lock"/></svg></button>
           <button class="pill" id="pill" aria-label="Adresse oder Suche eingeben">
@@ -643,7 +644,8 @@
       <div class="pop-head"><b id="qr-title">QR-Code</b><button class="icon-btn sm" id="qr-close" aria-label="Schließen"><svg class="ico"><use href="#i-x"/></svg></button></div>
       <div class="qr-box" id="qr-box"></div>
       <small class="qr-url" id="qr-url"></small>
-      <div class="pop-foot"><button class="ghost" id="qr-copy"><svg class="ico"><use href="#i-copy"/></svg>Link kopieren</button></div>
+      <p class="lede" id="qr-phone" hidden>Mit der Handy-Kamera scannen. Handy und PC müssen im selben WLAN sein. Fragt Windows nach der Firewall, erlaube den Zugriff. Die Verbindung ist nicht verschlüsselt: nur im eigenen Netz nutzen. Sie endet nach 15 Minuten ohne Zugriff.</p>
+      <div class="pop-foot"><button class="ghost" id="qr-stop" hidden>Verbindung beenden</button><button class="ghost" id="qr-copy"><svg class="ico"><use href="#i-copy"/></svg>Link kopieren</button></div>
     </div>
   </div>
 </div>

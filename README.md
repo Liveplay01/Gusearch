@@ -12,6 +12,7 @@ Stand: Dezember 2026. **Produktcode ist vorhanden und wird aktiv weiterentwickel
 - Lokaler Werbe- und Trackerblocker mit Zählern und häufig blockierten Anfrage-Hosts. Die angezeigten Hosts enthalten keine genaue Filterregel; Ausnahmen pro Website sind nicht verfügbar und der Blocker-Schalter gilt browserweit.
 - Website-Regeln für Zoom und CSS sowie das hostbezogene Ausblenden von Seitenelementen. Das Ausblenden lässt sich zurücksetzen. Beliebige JavaScript-Mods und eine Mod-Sandbox gibt es nicht.
 - Anpassbare Oberfläche, Tastenkürzel, Profile, Erweiterungen und optionale Sync-Client-Funktionen. Sync benötigt einen eigenen Server; ein Server oder Docker-Setup ist nicht Teil dieses Repositorys.
+- Handy ohne eigene App: „Handy verbinden“ (Befehlsleiste oder Menü „Mehr“) zeigt einen QR-Code. Die Handy-Kamera öffnet eine kleine Seite mit offenen Tabs, Pins, Leseliste und Lesezeichen und kann Links an den PC senden. Kein Konto, kein Server im Internet. Grenzen: nur im selben WLAN bei laufendem Gusearch, unverschlüsselt (nur im eigenen Netz nutzen), Ende nach 15 Minuten ohne Zugriff. Private Tabs, Verlauf und Passwörter werden nicht gezeigt.
 - Gesten, eigene CSS-/TOML-Anpassungen und KI-Zusammenfassungen sind Zusatzfunktionen, keine Voraussetzung für normales Browsen. KI-Zusammenfassungen sind standardmäßig aus und werden nur ausdrücklich gestartet.
 
 Windows ist die primär unterstützte Plattform. Andere Systeme sind nicht gleichwertig validiert. Erweiterungs-APIs sind teilweise; insbesondere sind nicht alle Chrome-Funktionen verfügbar.

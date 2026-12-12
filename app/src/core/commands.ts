@@ -24,6 +24,7 @@ export const EXTRA_COMMANDS: Command[] = [
   { id: 'copy_url', label: 'Adresse kopieren' },
   { id: 'copy_markdown', label: 'Adresse als Markdown-Link kopieren' },
   { id: 'qr_code', label: 'QR-Code für diese Seite' },
+  { id: 'phone', label: 'Handy verbinden (Tabs und Lesezeichen am Handy, Links an den PC)' },
   { id: 'edit_layout', label: 'Layout anpassen (Module verschieben)' },
   { id: 'reader', label: 'Lesemodus ein/aus' },
   { id: 'split', label: 'Geteilte Ansicht ein/aus' },
@@ -92,7 +93,7 @@ const ALIASES: Record<string, string> = {
   tidy: 'Aufräumen', cleanup: 'Aufräumen', clean: 'Aufräumen', duplicate: 'duplizieren Doppelte', dark: 'Dunkle Seite erzwingen', night: 'Dunkle Seite erzwingen', reader: 'Lesemodus', zen: 'Fokus',
   focus: 'Fokus-Timer', timer: 'Fokus-Timer', pomodoro: 'Fokus-Timer', vpn: 'VPN', translate: 'übersetzen', print: 'drucken PDF', pdf: 'PDF', screenshot: 'Bild speichern Screenshot', password: 'Passwort',
   bookmark: 'Lesezeichen', bookmarks: 'Lesezeichen', history: 'Verlauf', cookies: 'Cookies Daten löschen', cache: 'Cache löschen', default: 'Standardbrowser', update: 'Updates', session: 'Sitzung', sleep: 'schlafen',
-  mute: 'stumm', snooze: 'zurückstellen Tab', later: 'zurückstellen', remind: 'zurückstellen', time: 'Bildschirmzeit', usage: 'Bildschirmzeit', screentime: 'Bildschirmzeit', split: 'Geteilte Ansicht', pip: 'Video schwebend', zoom: 'Zoom Vergrößern', copy: 'kopieren', link: 'Adresse Link', url: 'Adresse', qr: 'QR-Code',
+  mute: 'stumm', snooze: 'zurückstellen Tab', later: 'zurückstellen', remind: 'zurückstellen', time: 'Bildschirmzeit', usage: 'Bildschirmzeit', screentime: 'Bildschirmzeit', split: 'Geteilte Ansicht', pip: 'Video schwebend', zoom: 'Zoom Vergrößern', copy: 'kopieren', link: 'Adresse Link', url: 'Adresse', qr: 'QR-Code', mobil: 'Handy', smartphone: 'Handy', iphone: 'Handy', android: 'Handy', phone: 'Handy',
 }
 const hit = (label: string, w: string): boolean => foldIncludes(label, w) || (Object.hasOwn(ALIASES, w) ? ALIASES[w]! : '').split(' ').some((a) => a !== '' && foldIncludes(label, a))
 

@@ -5,9 +5,12 @@ import { app, powerMonitor, screen as displays, clipboard, ClipboardItem, BaseWi
 import { watch, readFileSync, readdirSync, existsSync, writeFileSync, mkdirSync, rmSync, renameSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
+import { networkInterfaces } from 'node:os'
 import { tokenFrom } from '../core/apiauth.ts'
 import { parseStartLinks, type StartLink } from '../core/start.ts'
 import { ApiServer } from './api.ts'
+import { PhoneServer } from './phone.ts'
+import { pickLanHost } from '../core/phone.ts'
 import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { hasKey, loadConfig, patchToml, type Config, type Issue } from '../core/config.ts'
@@ -1091,6 +1094,7 @@ async function runCommand(id: string): Promise<void> {
       send('qr', { url: t.url, title: t.customTitle || t.title || hostOf(t.url), svg })
       return
     }
+    case 'phone': return connectPhone()
     case 'screenshot_full': {
       if (!wc || !host) return
       let attachedHere = false
@@ -1389,6 +1393,7 @@ function mainMenu(): Menu {
       cmd('Leseansicht', 'reader'),
       cmd('Seite übersetzen', 'translate'),
       cmd('QR-Code dieser Seite', 'qr_code'),
+      cmd('Handy verbinden …', 'phone', true),
       cmd('Geteilte Ansicht', 'split', true),
       { type: 'separator' },
       item('Seitenquelltext anzeigen', 'view_source', web),
@@ -1453,6 +1458,31 @@ async function pickStartImage(): Promise<StartData> {
   writeFileSync(data.path('start-bg.jpg'), img.toJPEG(84))
   setConfigValue('start', 'background', 'image')
   return startData()
+}
+
+// ───── connect a phone: a page in the home network, opened by QR code ─────
+let phone: PhoneServer | undefined
+const makePhone = (): PhoneServer => new PhoneServer({
+  data: () => ({
+    tabs: tabs.list().filter((t) => !t.priv).map((t) => ({ url: t.url, title: t.customTitle || t.title })),
+    pins: ws.pins.map((p) => ({ url: p.url, title: p.title })),
+    later: readLater.map((r) => ({ url: r.u, title: r.t })),
+    bookmarks: data.bookmarks.all().map((b) => ({ url: b.u, title: b.t })),
+  }),
+  receive: (url) => { // not loaded until the user clicks it
+    tabs.create(url, false)
+    toast({ id: 'phone' + Date.now(), text: `Vom Handy empfangen: ${hostOf(url)}`, done: true, ok: false })
+  },
+})
+async function connectPhone(): Promise<void> {
+  const fail = (text: string): void => toast({ id: 'phone' + Date.now(), text, done: true, ok: false })
+  const address = (process.env.GUS_TEST_PORT && process.env.GUS_PHONE_HOST) || pickLanHost(networkInterfaces())
+  if (!address) return fail('Kein WLAN oder LAN gefunden')
+  phone ??= makePhone()
+  const url = await phone.start(address)
+  const svg = url && qrSvg(url)
+  if (!url || !svg) return fail('Verbindung fürs Handy konnte nicht starten')
+  send('qr', { url, title: 'Handy verbinden', svg, phone: true })
 }
 
 // ───── local API (REST and MCP) for scripts and AI tools ─────
@@ -1952,6 +1982,7 @@ function registerIpc(): void {
     const svg = qrSvg(t.url)
     return svg ? { url: t.url, title: t.customTitle || t.title || hostOf(t.url), svg } : null
   })
+  on('phone:stop', () => phone?.stop())
   on('notes:get', () => buildNotesPayload())
   on('notes:save', (url, pageNote, scratchpad) => {
     const u = str(url, 4096)
@@ -2455,7 +2486,7 @@ function updateJumpList(): void {
   try { app.setUserTasks(jumpTasks(ws.spaces, process.execPath)) } catch { /* the shell refused: no jump list */ }
 }
 app.on('window-all-closed', () => app.quit())
-app.on('will-quit', () => { globalShortcut.unregisterAll(); saveStats(); saveUsage(); void api?.stop(); vpn?.stop() })
+app.on('will-quit', () => { globalShortcut.unregisterAll(); saveStats(); saveUsage(); void api?.stop(); phone?.stop(); vpn?.stop() })
 
 // HTTP login prompts (basic auth). One window per server and realm, however many requests ask at once.
 const pendingAuth = new Map<string, Promise<{ username: string; password: string } | null>>()
