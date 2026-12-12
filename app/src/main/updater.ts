@@ -6,6 +6,7 @@ import type { UpdateState } from '../shared/types.ts'
 
 export type UpdaterHooks = {
   enabled: () => boolean
+  allowPrerelease: () => boolean
   onState: (s: UpdateState) => void
   onReady: (version: string) => void
   onManual: (text: string) => void
@@ -40,7 +41,6 @@ export class Updater {
     this.state = { phase: 'idle', current: app.getVersion(), version: '', percent: 0, message: '', notes: '', packaged: app.isPackaged, auto: hooks.enabled() }
     autoUpdater.autoDownload = false // the user sees the version first; download starts right after
     autoUpdater.autoInstallOnAppQuit = true // closing the app installs a finished download, never a forced restart
-    autoUpdater.allowPrerelease = false
     autoUpdater.on('checking-for-update', () => this.set({ phase: 'checking', message: 'Suche nach Updates …' }))
     autoUpdater.on('update-available', (info) => {
       this.set({ phase: 'available', version: info.version, percent: 0, notes: plainNotes(info.releaseNotes), message: `Version ${info.version} wird geladen …` })
@@ -81,6 +81,7 @@ export class Updater {
       if (manual) this.hooks.onManual('Nur die installierte Version kann sich selbst aktualisieren')
       return
     }
+    autoUpdater.allowPrerelease = this.hooks.allowPrerelease()
     try { await autoUpdater.checkForUpdates() } catch (e) { this.fail(e) }
   }
 

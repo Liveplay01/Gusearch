@@ -26,7 +26,7 @@ export type Config = {
   privacy: { https_upgrade: boolean; blocker: boolean; clean_links: boolean; block_popups: boolean; proxy: string; vpn: boolean; vpn_country: string; send_gpc: boolean; fingerprint_shield: boolean; block_third_party_cookies: boolean; clear_on_exit: boolean; screen_time: boolean; preconnect: boolean }
   web: { spellcheck: string }
   downloads: { dir: string; ask: boolean; sort: boolean }
-  update: { check: boolean; repo: string }
+  update: { check: boolean; nightly: boolean; repo: string }
   focus: { minutes: number; block: string }
   ai: { enabled: boolean; endpoint: string; model: string; key: string; language: 'de' | 'en' }
   window: { launcher_key: string }
@@ -143,7 +143,7 @@ const SCHEMA: Record<string, Record<string, Rule>> = {
   },
   web: { spellcheck: { t: 'langs', def: '' } },
   downloads: { dir: { t: 'dir', def: '' }, ask: { t: 'bool', def: false }, sort: { t: 'bool', def: false } },
-  update: { check: { t: 'bool', def: true }, repo: { t: 'repo', def: 'Liveplay01/Gusearch' } },
+  update: { check: { t: 'bool', def: true }, nightly: { t: 'bool', def: false }, repo: { t: 'repo', def: 'Liveplay01/Gusearch' } },
   window: { launcher_key: { t: 'accel', def: '' } },
   sync: { interval_minutes: { t: 'int', min: 0, max: 1440, def: 15 } },
 }

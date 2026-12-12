@@ -219,6 +219,8 @@ const EN: Record<string, string> = {
   'Neu starten und installieren': 'Restart and install',
   'Das ist neu': 'What’s new',
   'Automatisch nach Updates suchen': 'Check for updates automatically',
+  'Nightly-Vorabversionen beziehen': 'Get nightly prereleases',
+  'Aktiviert frühe Builds von GitHub. Sie können unfertig sein; Updates werden wie andere Versionen im Hintergrund geladen.': 'Enables early builds from GitHub. They may be incomplete; updates download in the background like other versions.',
   'Standardbrowser': 'Default browser',
   'Status wird geprüft …': 'Checking status …',
   'Windows-Einstellungen': 'Windows Settings',

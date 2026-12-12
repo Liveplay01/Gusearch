@@ -90,6 +90,7 @@ sort = false              # true = Downloads landen in Unterordnern nach Art: Bi
 
 [update]
 check = true              # beim Start und danach täglich bei GitHub nachsehen, ob eine neuere Version erschienen ist. Gesendet wird nur die Anfrage selbst, keine Daten von dir. Installiert wird nichts von allein: die Meldung öffnet die Download-Seite
+nightly = false           # true = auch Nightly-Vorabversionen beziehen (können unfertig sein)
 repo = "Liveplay01/Gusearch"   # GitHub-Projekt, dessen neueste Version geprüft wird (Besitzer/Name)
 
 [focus]

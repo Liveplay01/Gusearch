@@ -560,6 +560,7 @@ const toast = (t: Toast) => send('toast', t)
 // Auto-update: quiet checks, background download, install on restart. The menu entry stays as a manual check.
 const updater = new Updater({
   enabled: () => config?.update.check !== false,
+  allowPrerelease: () => config?.update.nightly === true,
   onState: (s) => send('update', s),
   onReady: (version) => {
     const id = 'upd' + version

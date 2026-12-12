@@ -13,6 +13,12 @@ test('shipped default file loads clean and equals the built-in defaults', () => 
 test('empty file gives defaults', () => {
   assert.deepEqual(loadConfig('').config, defaults())
 })
+test('nightly updates are opt-in and accept a boolean setting', () => {
+  assert.equal(defaults().update.nightly, false)
+  const r = loadConfig('[update]\nnightly = true\n')
+  assert.equal(r.config.update.nightly, true)
+  assert.deepEqual(r.issues, [])
+})
 test('valid values apply', () => {
   const r = loadConfig('[appearance]\naccent = "blue"\n[tabs]\nsleep_after_minutes = 5\n[keys]\nnew_tab = "Ctrl+Alt+N"')
   assert.equal(r.config.appearance.accent, 'blue')
