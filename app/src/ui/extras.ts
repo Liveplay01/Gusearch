@@ -24,7 +24,7 @@ export type Ctx = {
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}): HTMLElementTagNameMap[K] => Object.assign(document.createElement(tag), props)
 
-const PAGES = ['allgemein', 'aussehen', 'start', 'tabs', 'profil', 'tasten', 'erweiterungen', 'datenschutz', 'sync', 'api', 'daten', 'erweitert', 'ueber'] as const
+const PAGES = ['allgemein', 'aussehen', 'start', 'tabs', 'profil', 'tasten', 'erweiterungen', 'datenschutz', 'sync', 'api', 'daten', 'import', 'erweitert', 'ueber'] as const
 export type Page = (typeof PAGES)[number]
 
 // Which shortcut belongs to which control. The tooltip shows it only when appearance.shortcut_hints is on.
@@ -100,6 +100,7 @@ export function mountExtras(ctx: Ctx) {
     $('s-main').scrollTop = 0
     ctx.syncSegs()
     if (page === 'api') void renderApi()
+    if (page === 'import') void renderImport()
     if (page === 'start') void renderStartSettings()
     if (page === 'profil') renderProfiles()
     if (page === 'ueber') void loadAbout()
@@ -109,6 +110,32 @@ export function mountExtras(ctx: Ctx) {
     if (!a) return
     e.preventDefault()
     showPage(a.dataset.pageGo!)
+  })
+
+  // ───── import & export: one button per browser found on this PC, the rest runs the same commands as the menu ─────
+  async function renderImport(): Promise<void> {
+    const found = await gus.invoke<{ id: string; name: string }[]>('import:detect')
+    const msg = $('imp-msg')
+    $('imp-browsers').replaceChildren(...found.map((f) => {
+      const b = el('button', { type: 'button', className: 'ghost solid', textContent: f.name })
+      b.addEventListener('click', async () => {
+        b.disabled = true
+        msg.classList.remove('bad')
+        msg.textContent = 'Importiere …'
+        const r = await gus.invoke<{ ok: boolean; error?: string; bookmarks?: number; history?: number }>('import:run', f.id)
+        msg.textContent = r.ok ? `${r.bookmarks} Lesezeichen und ${r.history} Verlaufseinträge übernommen.` : r.error ?? 'Fehler'
+        msg.classList.toggle('bad', !r.ok)
+        b.disabled = false
+      })
+      return b
+    }))
+    if (!found.length) msg.textContent = 'Keinen anderen Browser auf diesem PC gefunden.'
+  }
+  $('s-import').addEventListener('click', async (e) => {
+    const id = (e.target as HTMLElement).closest<HTMLElement>('[data-cmd]')?.dataset.cmd
+    if (!id) return
+    await gus.invoke('cmd:run', id)
+    await gus.invoke('screen:set', 'settings') // a command leaves the settings; come back to where the button was
   })
 
   // ───── search engine: a pick list, "Eigene" reveals the address field ─────
