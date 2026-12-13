@@ -224,6 +224,7 @@
           <hr class="s-sep">
           <a href="#p-datenschutz" data-page-go="datenschutz"><svg class="ico" aria-hidden="true"><use href="#i-shield"/></svg>Datenschutz</a>
           <a href="#p-daten" data-page-go="daten"><svg class="ico" aria-hidden="true"><use href="#i-bookmark"/></svg>Ablage</a>
+          <a href="#p-import" data-page-go="import"><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg>Import &amp; Export</a>
           <a href="#p-profil" data-page-go="profil"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg>Profile</a>
           <a href="#p-sync" data-page-go="sync"><svg class="ico" aria-hidden="true"><use href="#i-sync"/></svg>Sync</a>
           <hr class="s-sep">
@@ -306,6 +307,24 @@
             <div id="profile-list"></div>
             <div class="row"><div class="lbl"><b>Neues Profil</b><small>Höchstens 24 Zeichen</small></div>
               <div class="inline"><input class="field" id="profile-new" type="text" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Name" aria-label="Name des neuen Profils"><button class="icon-btn sm" id="profile-add" aria-label="Profil anlegen" title="Profil anlegen"><svg class="ico"><use href="#i-plus"/></svg></button></div></div>
+          </section>
+
+          <section id="s-import" data-page="import">
+            <h3>Import &amp; Export</h3>
+            <div class="row stack"><div class="lbl"><b>Aus Browser übernehmen</b><small id="imp-msg">Lesezeichen und Verlauf von Chrome, Edge, Brave, Firefox und anderen auf diesem PC. Den anderen Browser vorher schließen</small></div>
+              <div class="inline" id="imp-browsers"></div></div>
+            <div class="row"><div class="lbl"><b>Lesezeichen</b><small>Datei aus Google Takeout oder aus einem anderen Browser (HTML)</small></div>
+              <div class="inline"><button class="ghost solid" data-cmd="import_bookmarks">Importieren</button><button class="ghost solid" data-cmd="export_bookmarks">Exportieren</button></div></div>
+            <div class="row"><div class="lbl"><b>Passwörter</b><small>Google: passwords.google.com, Einstellungen, „Passwörter exportieren“. Dann die CSV-Datei hier wählen und danach löschen</small></div>
+              <div class="inline"><button class="ghost solid" data-cmd="import_passwords">CSV importieren</button></div></div>
+            <div class="row"><div class="lbl"><b>Erweiterungen</b><small>Aus einem Browser auf diesem PC</small></div>
+              <div class="inline"><button class="ghost solid" data-cmd="import_extensions">Übernehmen</button></div></div>
+            <div class="row"><div class="lbl"><b>Cookies</b><small>Damit bleibst du angemeldet. Aus Chrome geht es nur über eine Cookie-Datei</small></div>
+              <div class="inline"><button class="ghost solid" data-cmd="import_cookies">Datei importieren</button><button class="ghost solid" data-cmd="import_cookies_firefox">Aus Firefox oder Zen</button><button class="ghost solid" data-cmd="export_cookies">Exportieren</button></div></div>
+            <div class="row"><div class="lbl"><b>Arc</b><small>Spaces, Pins und offene Tabs</small></div>
+              <div class="inline"><button class="ghost solid" data-cmd="import_arc">Importieren</button></div></div>
+            <div class="row"><div class="lbl"><b>Verlauf und offene Tabs</b></div>
+              <div class="inline"><button class="ghost solid" data-cmd="export_history">Verlauf exportieren</button><button class="ghost solid" data-cmd="export_tabs">Tabs exportieren</button></div></div>
           </section>
 
           <section id="s-bibliothek" data-page="daten">
