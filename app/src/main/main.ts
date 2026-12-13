@@ -2396,8 +2396,8 @@ function openWindow(state: SavedWindow, first: boolean): Shell {
     onLinkHover: (url, ses) => preconnectOrigin(url, undefined, ses),
     onPageReady: applySiteRules,
     onFavicon: (wc, urls, priv) => { if (!priv) { const h = hostOf(wc.getURL()); if (h) void favicons.fetchFor(h, urls, wc.session) } },
-    onViewCreated: (wc) => { wc.setWebRTCIPHandlingPolicy(webRtcPolicy()); ext.api.addTab(wc, w as never) },
-    onActivated: (wc) => { ext.api.selectTab(wc); denyPendingExcept(wc.id) },
+    onViewCreated: (wc) => { wc.setWebRTCIPHandlingPolicy(webRtcPolicy()); ext.addTab(wc, w) },
+    onActivated: (wc) => { ext.selectTab(wc); denyPendingExcept(wc.id) },
     engine: (spaceId) => {
       const sid = spaceId ?? tabs?.current?.()?.spaceId
       const space = sid ? ws.spaces.find((s) => s.id === sid) : undefined
@@ -2558,7 +2558,7 @@ function createWindow(): void {
     selectTab: (wc) => { const s = shellOf(wc); if (s) within(s, () => tabs.activateByWc(wc)) },
     removeTab: (wc) => { const s = shellOf(wc); if (s) within(s, () => tabs.closeByWc(wc)) },
   })
-  void ext.load().then(() => { loadBlocks(); sendConfig() }).catch((e) => console.error('extensions:', e)) // each extension with a button becomes an item of its own
+  void ext.load()?.then(() => { loadBlocks(); sendConfig() }).catch((e) => console.error('extensions:', e)) // each extension with a button becomes an item of its own
   T('blocker+ext')
 
   sessionFor = (priv, spaceId, pinId) => {
@@ -2572,7 +2572,7 @@ function createWindow(): void {
   api = makeApi()
   applyApi()
   openFromArgv(process.argv.slice(app.isPackaged ? 1 : 2))
-  updateJumpList()
+  setTimeout(updateJumpList, 3000).unref() // a blocking shell call; Windows keeps the list of the last run until then
   T('tabs-created')
   scheduleUpdateChecks()
   scheduleListUpdates()
@@ -2699,11 +2699,18 @@ app.on('before-quit', (e) => {
 // On stock Electron there is nothing to wait for. See docs/18-weiteres.md for how to switch the engine.
 type Components = { whenReady: () => Promise<void> }
 const widevine = (): Components | undefined => (electron as unknown as { components?: Components }).components
+// The window does not wait for the CDM: on a fresh profile it is a download, and the start stood still for 3 s (measured).
+// A streaming page that was opened before the CDM arrived is loaded once more.
+function loadWidevine(): void {
+  void (widevine()?.whenReady().then(() => true) ?? Promise.resolve(false)).catch(() => false).then((ok) => {
+    widevineOk = ok
+    widevineChecked = true
+    send('widevine', { available: ok })
+    if (ok) for (const wc of electron.webContents.getAllWebContents()) if (drmService(wc.getURL())) wc.reload()
+  })
+}
 app.whenReady().then(async () => {
-  const widevineReady = await widevine()?.whenReady().then(() => true).catch(() => false)
-  widevineOk = !!widevineReady
-  widevineChecked = true
-  send('widevine', { available: widevineOk })
+  loadWidevine()
   T('ready')
   data = new Data(app.getPath('userData'))
   if (!data.has('config.toml')) data.write('config.toml', readFileSync(join(__dirname, 'defaults', 'config.toml'), 'utf8'))
@@ -2729,7 +2736,6 @@ app.whenReady().then(async () => {
   try { perms = JSON.parse(data.read('permissions.json') ?? '{}') as Remembered } catch { perms = {} }
   favicons = new Favicons(data.dir, (host) => send('favicon', host))
   try { ws = parseWorkspace(JSON.parse(data.read('workspace.json') ?? 'null')) } catch { ws = emptyWorkspace() }
-  loadBlocks()
   // A process cannot start from inside the asar archive; electron-builder unpacks dist/tor next to it.
   vpn = new Vpn(join(__dirname, 'tor').replace(/app\.asar([\\/])/, 'app.asar.unpacked$1'), data.path('vpn'), () => { applyProxy(); sendConfig() })
   vpn.rebound = applyProxy
@@ -2778,6 +2784,8 @@ app.whenReady().then(async () => {
   registerIpc()
   createWindow()
   T('window-done')
+  // 60 block files are only needed by the shell, which asks after it has loaded: the first tab is already on its way then.
+  loadBlocks()
   sync.schedule()
   if (sync.status().enabled) setTimeout(() => void sync.now(), 3000).unref()
 })

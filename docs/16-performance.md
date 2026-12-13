@@ -165,4 +165,40 @@ Der Speicher des GPU-Prozesses ist der Preis für die 60 Hz auf dieser Grafik. E
 ### Wo noch etwas liegt
 
 - Speicherdruck-Signal auf Browser-Ebene (−74 MB GPU) braucht einen offenen Debug-Port; ein eigener Weg aus Electron fehlt.
-- **Netzwerkfilter-Abgleich (2026-12-13):** `onBeforeRequest` übergibt die nötigen Request-Daten an einen dauerhaften Worker; das Regel-Matching blockiert damit nicht mehr den Electron-Hauptprozess. Der Request wartet weiterhin auf die Antwort des Workers. Die E2E-Tests belegen, dass Blockieren und Zählen weiter funktionieren; eine Vorher/Nachher-Messung der UI-Reaktionszeit und Request-Latenz fehlt noch. Die GPC-Kopfzeilen und CSP-Prüfungen laufen weiterhin im Hauptprozess.
+- **Netzwerkfilter-Abgleich im Worker (2026-12-13):** gemessen und wieder entfernt, siehe Runde 5.
+
+## Runde 5 (2026-12-13): messbar gegen Chrome
+
+`npm run bench` startet Chrome und Gusearch mit frischem Profil auf denselben lokalen Seiten (`scripts/bench.mjs`). Einzelne Teile: `npm run bench -- start`, `load`, `ads`, `back`, `cpu`; `OFF=blocker` schaltet eine Einstellung im Wegwerf-Profil ab.
+
+Gemessen mit der **gepackten** App (`GUS_EXE=<pfad>`), Ryzen 3 5300U, 5,8 GB RAM. Der Rechner war nebenbei belastet, Einzelwerte streuen stark.
+
+| Messung (Median) | Chrome 158 | Gusearch |
+|---|---|---|
+| Erster Start, neues Profil | 1204 ms | 1288 ms |
+| Normaler Start | 1045 ms | 1182 ms |
+| Privater Speicher, 1 Tab (mehrere Läufe) | 258–358 MB | 250–298 MB |
+| 10 Tabs, Standardeinstellung (5 wach) | 851 MB | 494 MB |
+| 10 Tabs, alle wach (`ALLAWAKE=1`) | 860 MB | 796 MB |
+| Seite mit 340 Dateien | 1197 ms | 1048 ms |
+| Seite mit Werbung (200 ms je Werbeserver-Antwort) | 276 ms | 101 ms |
+| JavaScript und DOM | 1064 ms | 1111 ms |
+| Zurück aus dem Cache (bfcache) | ja | nein |
+
+Echte Websites (`npm run bench -- web`, 3 bis 6 Runden) schwanken von Lauf zu Lauf um Sekunden: bild.de, chip.de, theverge.com, Wikipedia und spiegel.de gleich oder schneller, wetter.com 0,2–0,4 s langsamer (auch ohne Blocker).
+
+Geändert:
+
+1. **Start wartet nicht mehr auf Widevine.** `await components.whenReady()` hielt auf einem frischen Profil alles rund 3 s auf.
+2. **Blocker ohne Regelzählung.** `getFilters()` packte bei jedem Start alle Regeln aus, nur für eine Zahl, die niemand las: 226 ms und 50 MB.
+3. **Blocker-Worker entfernt.** Direkt: 24 µs je Anfrage; über den Worker: 110 µs, dazu rund 27 MB für die zweite Engine.
+4. **Erst bei Bedarf:** `electron-updater` (rund 200 ms), Windows-Sprungliste (rund 200 ms, nur gepackt), Erweiterungs-Bibliotheken samt Preload (nur mit installierter Erweiterung), die Baustein-Dateien (nach dem ersten Tab, und nur noch einmal statt zweimal).
+5. **CSP-Prüfung nur noch für Dokumente**, nicht für jede Datei.
+
+Geprüft und verworfen: GPU-Schalter (`--force-gpu-mem-available-mb`, `--disable-direct-composition`, `--num-raster-threads`, alle im Rauschen); Renderer des ersten Tabs vorstarten (spart im Modell rund 90 ms, aber das `about:blank` kann Adresse und Verlauf des Tabs überschreiben).
+
+Der Rest beim Start ist Electron selbst und die Arbeit im Hauptprozess vor dem ersten Tab. Nacktes Electron mit zwei Ansichten lädt in 530 bis 700 ms, Preloads und Netzfilter kosten dabei nichts Messbares.
+
+Offen: **bfcache** schaltet Electron selbst ab (`BackForwardCacheDisabledForDelegate`, auch in nacktem Electron, `--enable-features=BackForwardCache` ändert nichts). Aus der App heraus nicht behebbar.
+
+Rust bringt hier nichts: Seiten rechnen in Blink und V8 (C++), bei uns wie in Chrome, und der einzige eigene heiße Pfad (Blocker) kostet 24 µs je Anfrage.

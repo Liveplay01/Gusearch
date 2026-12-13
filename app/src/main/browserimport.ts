@@ -76,7 +76,7 @@ export function read(src: Source, now: number): Imported {
   if (src.kind === 'chromium') {
     try { bookmarks.push(...parseChromeBookmarks(readFileSync(join(src.dir, 'Bookmarks'), 'utf8'), now)) } catch { /* no bookmarks file */ }
     if (existsSync(join(src.dir, 'History'))) {
-      const rows = query<{ url: string; title: string; visit_count: number; last_visit_time: number }>(src.dir, 'History', `SELECT url, title, visit_count, last_visit_time FROM urls WHERE hidden = 0 ORDER BY last_visit_time DESC LIMIT ${MAX_VISITS}`)
+      const rows = query<{ url: string; title: string; visit_count: number; last_visit_time: number }>(src.dir, 'History', `SELECT url, title, visit_count, CAST(last_visit_time AS REAL) AS last_visit_time FROM urls WHERE hidden = 0 ORDER BY last_visit_time DESC LIMIT ${MAX_VISITS}`)
       for (const r of rows) if (web(r.url)) history.push({ u: r.url, t: r.title ?? '', ts: webkitToMs(Number(r.last_visit_time)), n: Math.max(1, Number(r.visit_count)) })
     }
   } else {

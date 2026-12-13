@@ -4,6 +4,8 @@ Alle Installer liegen auf der [Release-Seite](https://github.com/Liveplay01/Guse
 
 ## Nächste Version
 
+- Viel schnellerer Start: Das Fenster wartet nicht mehr auf den Netflix-Baustein (Widevine); Update-Dienst, Windows-Sprungliste, Bausteine und Erweiterungs-System laden erst, wenn sie gebraucht werden.
+- Der Werbeblocker startet rund 0,2 s schneller, braucht rund 50 MB weniger Speicher und prüft Anfragen wieder direkt.
 - Passwörter speichern und ausfüllen, verschlüsselt mit dem Windows-Konto.
 - Neuer Installer im Gusearch-Design.
 

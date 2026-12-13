@@ -1,7 +1,6 @@
 // Auto-update through electron-updater: check and download quietly, install silently when the app exits.
 // Nothing here runs in development or in the test harness; main decides when to call check().
 import { app } from 'electron'
-import { autoUpdater } from 'electron-updater'
 import type { UpdateState } from '../shared/types.ts'
 
 export type UpdaterHooks = {
@@ -35,10 +34,18 @@ export class Updater {
   private state: UpdateState
   private manual = false
   private hooks: UpdaterHooks
+  private lib: typeof import('electron-updater').autoUpdater | undefined
 
   constructor(hooks: UpdaterHooks) {
     this.hooks = hooks
     this.state = { phase: 'idle', current: app.getVersion(), version: '', percent: 0, message: '', notes: '', packaged: app.isPackaged, auto: hooks.enabled() }
+  }
+
+  // electron-updater costs about 200 ms to load (measured), and the first check is 20 s after the start: load it then.
+  private updater() {
+    if (this.lib) return this.lib
+    const { autoUpdater } = require('electron-updater') as typeof import('electron-updater')
+    this.lib = autoUpdater
     autoUpdater.autoDownload = false // the user sees the version first; download starts right after
     autoUpdater.autoInstallOnAppQuit = true // a finished update installs on exit without interrupting the current session
     autoUpdater.on('checking-for-update', () => this.set({ phase: 'checking', message: 'Suche nach Updates …' }))
@@ -56,6 +63,7 @@ export class Updater {
       this.hooks.onReady(info.version)
     })
     autoUpdater.on('error', (e) => this.fail(e))
+    return autoUpdater
   }
 
   private set(patch: Partial<UpdateState>): void {
@@ -81,13 +89,16 @@ export class Updater {
       if (manual) this.hooks.onManual('Nur die installierte Version kann sich selbst aktualisieren')
       return
     }
-    autoUpdater.allowPrerelease = this.hooks.allowPrerelease()
-    try { await autoUpdater.checkForUpdates() } catch (e) { this.fail(e) }
+    try {
+      const updater = this.updater()
+      updater.allowPrerelease = this.hooks.allowPrerelease()
+      await updater.checkForUpdates()
+    } catch (e) { this.fail(e) }
   }
 
   install(): void {
     if (this.state.phase !== 'ready') return
     // Silent: no installer wizard between the click and the new version. forceRunAfter starts Gusearch again by itself.
-    setImmediate(() => autoUpdater.quitAndInstall(true, true))
+    setImmediate(() => this.updater().quitAndInstall(true, true))
   }
 }

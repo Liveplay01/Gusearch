@@ -38,3 +38,14 @@ test('read pulls bookmarks and history from a Firefox-style database', () => {
   assert.deepEqual(r.bookmarks.map((b) => [b.u, b.t]), [['https://example.org/a', 'Meine A']])
   assert.deepEqual(r.history.map((v) => [v.u, v.n, v.ts]), [['https://example.org/a', 3, now]])
 })
+
+test('read pulls history from a Chrome-style database, whose timestamps exceed the safe integer range', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gus-cr-'))
+  const db = new DatabaseSync(join(dir, 'History'))
+  db.exec('CREATE TABLE urls (url TEXT, title TEXT, visit_count INTEGER, last_visit_time INTEGER, hidden INTEGER DEFAULT 0)')
+  const now = Date.UTC(2026, 11, 11, 12)
+  db.prepare('INSERT INTO urls (url,title,visit_count,last_visit_time) VALUES (?,?,?,?)').run('https://example.org/c', 'C', 2, (BigInt(now) + 11_644_473_600_000n) * 1000n + 404n)
+  db.close()
+  const r = read({ id: 'chrome', name: 'Google Chrome', kind: 'chromium', dir }, now)
+  assert.deepEqual(r.history.map((v) => [v.u, v.n, v.ts]), [['https://example.org/c', 2, now]])
+})
