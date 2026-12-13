@@ -1,12 +1,12 @@
 // Registered as a frame preload on every session: two answers Chromium gets wrong that only the page's own world can fix.
 import { contextBridge, ipcRenderer } from 'electron'
-import { SIGN_IN_UA, signInUa } from '../core/signin.ts'
+import { signInUa } from '../core/signin.ts'
 
 // A sign-in popup is already loading before the app can swap its user agent. Tabs get the native swap and are left alone.
-if (signInUa(location.href)) {
+if (signInUa(location.href, navigator.userAgent)) { // only asks whether this is the sign-in host
   contextBridge.executeInMainWorld({
     func: (ua: string) => { if (navigator.userAgent !== ua) Object.defineProperty(Navigator.prototype, 'userAgent', { get: () => ua, configurable: true }) },
-    args: [SIGN_IN_UA],
+    args: [ipcRenderer.sendSync('signin:ua') as string],
   })
 }
 

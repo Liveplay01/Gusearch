@@ -1,0 +1,14 @@
+name: Wunsch äußern
+description: Etwas fehlt oder stört.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Was willst du tun, und was hindert dich?
+    validations:
+      required: true
+  - type: textarea
+    id: idee
+    attributes:
+      label: Wie könnte es aussehen?

@@ -69,9 +69,11 @@ jobs:
             if ($candidates.Count -ne 1) { throw "Expected one installer of $size bytes, found $($candidates.Count)" }
             Copy-Item -LiteralPath $candidates[0].FullName -Destination $target
           }
-      - name: Fixed-name copy for the permanent download link
-        shell: bash
-        run: cp release/Gusearch\ Setup\ *.exe release/Gusearch-Setup.exe # same bytes; latest.yml keeps pointing at the versioned file
+      - name: Verify the HTML installer for the permanent download link
+        shell: pwsh
+        run: |
+          $installer = 'release/Gusearch-Setup.exe'
+          if (!(Test-Path -LiteralPath $installer)) { throw "HTML installer missing: $installer" }
       - uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ env.RELEASE_VERSION }}

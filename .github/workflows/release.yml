@@ -1,5 +1,5 @@
 name: release
-# Builds the Windows installer when a version tag is pushed (git tag v0.2.0 && git push --tag).
+# Builds the Windows HTML setup and its NSIS payload for auto-updates when a version tag is pushed.
 # The installer is unsigned unless the Azure Trusted Signing secrets below exist. Without them Windows SmartScreen warns on first start.
 on:
   push:
@@ -62,9 +62,11 @@ jobs:
             if ($candidates.Count -ne 1) { throw "Expected one installer of $size bytes, found $($candidates.Count)" }
             Copy-Item -LiteralPath $candidates[0].FullName -Destination $target
           }
-      - name: Fixed-name copy for the permanent download link
-        shell: bash
-        run: cp release/Gusearch\ Setup\ *.exe release/Gusearch-Setup.exe # same bytes; latest.yml keeps pointing at the versioned file
+      - name: Verify the HTML installer for the permanent download link
+        shell: pwsh
+        run: |
+          $installer = 'release/Gusearch-Setup.exe'
+          if (!(Test-Path -LiteralPath $installer)) { throw "HTML installer missing: $installer" }
       - uses: softprops/action-gh-release@v3
         with:
           files: |

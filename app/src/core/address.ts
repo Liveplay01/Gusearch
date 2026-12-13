@@ -1,5 +1,5 @@
 // Turns what the user typed into a URL or a search. Pure, no Electron.
-import { expandKeyword, type Keyword } from './keywords.ts'
+import { expandBang, expandKeyword, type Keyword } from './keywords.ts'
 
 export type Resolved = { kind: 'url' | 'search'; url: string }
 
@@ -68,7 +68,7 @@ export function resolveInput(raw: string, engine: string = DEFAULT_ENGINE, https
   const port = PORT_ONLY.exec(s)
   if (port && Number(port[1]) <= 65535) { const href = parse(`http://localhost${s}`); if (href) return { kind: 'url', url: href } }
 
-  const kw = expandKeyword(s, keywords)
+  const kw = expandBang(s, keywords) ?? expandKeyword(s, keywords)
   if (kw) return { kind: 'search', url: kw }
 
   const scheme = SCHEME.exec(s)

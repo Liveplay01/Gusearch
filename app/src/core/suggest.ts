@@ -65,7 +65,7 @@ export function suggest(
   }
 
   // "! <query>": snoozed tabs, soonest first. Enter brings the page back now.
-  if (q.startsWith('!')) {
+  if (q.startsWith('!') && !/^![\w.-]+\s/.test(q)) { // "!w text" is a bang, not a look into the snoozed tabs
     const words = q.slice(1).toLowerCase().split(/\s+/).filter(Boolean)
     return (src.snoozed ?? [])
       .filter((r) => foldAll(`${r.title} ${r.url}`, words))

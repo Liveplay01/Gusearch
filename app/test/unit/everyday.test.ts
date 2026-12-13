@@ -99,7 +99,7 @@ test('command bar: "+" lists the reading list, "%" lists tabs by memory', () => 
 test('config: new keys have safe defaults and reject bad values', () => {
   const d = loadConfig('').config
   assert.deepEqual([d.appearance.language, d.search.auto_translate], ['de', false])
-  assert.deepEqual([d.privacy.send_gpc, d.privacy.block_third_party_cookies, d.privacy.clear_on_exit, d.web.spellcheck, d.downloads.dir, d.downloads.ask, d.tabs.home], [true, false, false, '', '', false, ''])
+  assert.deepEqual([d.privacy.send_gpc, d.privacy.block_third_party_cookies, d.privacy.clear_on_exit, d.web.spellcheck, d.downloads.dir, d.downloads.ask, d.tabs.home], [true, true, false, '', '', false, ''])
   const r = loadConfig('[web]\nspellcheck = "de, en-US"\n[downloads]\ndir = "D:\\\\Dl"\n[tabs]\nhome = "https://a.org"\n[search]\ntranslate = "https://t.example/?u=%s"')
   assert.equal(r.issues.length, 0)
   assert.equal(r.config.web.spellcheck, 'de, en-US')

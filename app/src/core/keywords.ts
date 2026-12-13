@@ -40,6 +40,19 @@ export function expandKeyword(input: string, keywords: Keyword[]): string | null
   return k ? k.url.replace('%s', encodeURIComponent(m[2]!.trim())) : null
 }
 
+// "!w katzen" or "katzen !w": DuckDuckGo's bang list (over 13,000 sites), whatever the default engine is. A keyword of
+// the same name is answered directly. "!w" alone and "! text" stay what they were (the snoozed tabs).
+export function expandBang(input: string, keywords: Keyword[]): string | null {
+  const s = input.trim()
+  const front = /^!([\w.-]{1,30})\s+(\S[\s\S]*)$/.exec(s)
+  const back = front ? null : /^([^!\s][\s\S]*?)\s+!([\w.-]{1,30})$/.exec(s)
+  if (!front && !back) return null
+  const bang = (front ? front[1]! : back![2]!).toLowerCase()
+  const query = (front ? front[2]! : back![1]!).trim()
+  const own = keywords.find((k) => k.key === bang)
+  return own ? own.url.replace('%s', encodeURIComponent(query)) : `https://duckduckgo.com/?q=${encodeURIComponent(`!${bang} ${query}`)}`
+}
+
 /** Keywords that work out of the box. Two or more letters and no everyday word, so a normal search never lands on one by accident. */
 export const BUILTIN_KEYWORDS: Keyword[] = [
   { key: 'yt', url: 'https://www.youtube.com/results?search_query=%s' },

@@ -1,6 +1,7 @@
 ﻿<#
 .SYNOPSIS
-  Prüft die Authenticode-Signatur und die Prüfsumme eines Gusearch-Installers.
+  Prüft die Authenticode-Signatur und die Prüfsumme der Gusearch-Installer.
+  Ohne Datei: den HTML-Installer und den NSIS-Installer aus latest.yml.
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts/verify-signature.ps1
@@ -13,10 +14,15 @@ param(
 $ErrorActionPreference = "Stop"
 
 if (-not $File) {
-  $found = Get-ChildItem -Path "release" -Filter "Gusearch Setup *.exe" -ErrorAction SilentlyContinue |
-    Sort-Object LastWriteTime -Descending | Select-Object -First 1
-  if (-not $found) { throw "Kein Installer in release\ gefunden. Erst 'npm run installer' ausführen." }
-  $File = $found.FullName
+  $manifest = "release\latest.yml"
+  if (-not (Test-Path -LiteralPath $manifest)) { throw "Kein Installer in release\ gefunden. Erst 'npm run installer' ausführen." }
+  $core = (Select-String -LiteralPath $manifest -Pattern "^\s*path:\s*(\S+)" | Select-Object -First 1).Matches[0].Groups[1].Value.Trim()
+  $failed = $false
+  foreach ($name in @("Gusearch-Setup.exe", $core)) {
+    & $PSCommandPath (Join-Path "release" $name)
+    if ($LASTEXITCODE -ne 0) { $failed = $true }
+  }
+  exit [int]$failed
 }
 if (-not (Test-Path -LiteralPath $File)) { throw "Datei nicht gefunden: $File" }
 $File = (Resolve-Path -LiteralPath $File).Path

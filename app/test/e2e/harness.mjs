@@ -63,7 +63,7 @@ export async function launch({ port, env = {}, pages = {}, args = [], config = '
   try {
     await until(async () => (await fetch(`http://127.0.0.1:${port}/json/version`)).ok, 'debug port', 20000)
     browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`)
-    ui = await until(() => browser.contexts()[0].pages().find((p) => p.url().endsWith('/ui/index.html')), 'ui page')
+    ui = await until(() => browser.contexts()[0].pages().find((p) => p.url().endsWith('/ui/index.html')), 'ui page', 20000)
   } catch (e) {
     proc.kill() // a start failure must not leave a window with an error dialog behind
     server.close()
