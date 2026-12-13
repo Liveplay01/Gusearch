@@ -65,14 +65,15 @@ test('Gesammelt is a visible, searchable view of saved notes', async () => {
 })
 
 
-test('closing a tab offers to undo it', async () => {
+test('closing a tab is silent and Ctrl+Shift+T brings it back', async () => {
   await h.ui.evaluate(() => window.gus.invoke('screen:set', 'browse'))
   await h.go(`${h.origin}/a`)
   await until(async () => (await titles()).includes('Seite A'), 'A open')
   const before = (await titles()).length
   await h.press('Ctrl+W')
-  await until(() => h.ui.evaluate(() => !document.getElementById('toast').hidden && document.getElementById('toast-reveal').textContent === 'Rückgängig'), 'undo offered')
-  await h.ui.click('#toast-reveal')
+  await until(async () => (await titles()).length === before - 1, 'closed')
+  assert.equal(await h.ui.evaluate(() => document.getElementById('toast').hidden || !/Geschlossen/.test(document.getElementById('toast-text').textContent)), true)
+  await h.press('Ctrl+Shift+T')
   await until(async () => (await titles()).length === before, 'tab is back')
 })
 

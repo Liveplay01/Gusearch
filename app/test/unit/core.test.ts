@@ -87,7 +87,7 @@ test('suggest: first row is what Enter does, duplicates collapse, tabs carry the
   assert.equal(rows.filter((r) => r.url === 'https://docs.example.org/').length, 2) // tab + bookmark; the history row is a duplicate and dropped
 })
 
-import { parseExtensionId } from '../../src/core/extid.ts'
+import { parseExtensionId, storeExtension } from '../../src/core/extid.ts'
 test('extension id parsing', () => {
   const id = 'nngceckbapebfimnlniiiahkandclblb'
   assert.equal(parseExtensionId(id), id)
@@ -135,4 +135,17 @@ test('site rules accept local addresses', () => {
 test('a tab marked keep-awake never sleeps', () => {
   const t = { active: false, audible: false, loading: false, lastActive: 0, awake: true, keepAwake: true }
   assert.equal(shouldSleep(t, 99e9, 20), false)
+})
+
+test('storeExtension: only a Web Store detail page offers an install', () => {
+  const id = 'nngceckbapebfimnlniiiahkandclblb'
+  assert.equal(storeExtension(`https://chromewebstore.google.com/detail/bitwarden-password-manage/${id}?hl=de`), id)
+  assert.equal(storeExtension(`https://chrome.google.com/webstore/detail/${id}`), id)
+  assert.equal(storeExtension('https://chromewebstore.google.com/category/extensions'), null)
+  assert.equal(storeExtension(`https://evil.example/detail/x/${id}`), null)
+})
+
+test('copied note text keeps its list markers', async () => {
+  const { parse, plainText } = await import('../../src/core/richtext.ts')
+  assert.equal(plainText(parse('# Liste\n- **a**\n  - b\n1. c\n2. d\n- [x] e')), 'Liste\n• a\n  • b\n1. c\n2. d\n[x] e')
 })

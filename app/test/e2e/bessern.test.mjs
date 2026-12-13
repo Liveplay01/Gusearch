@@ -15,7 +15,7 @@ const fp = `<title>FP</title><script>
   window.__fp = { changed, cores: navigator.hardwareConcurrency }
 </script>`
 let h
-before(async () => { h = await launch({ port: 9341, pages: { '/ads': ads, '/fp': fp } }) })
+before(async () => { h = await launch({ env: { GUS_NO_UBO: '1' }, port: 9341, pages: { '/ads': ads, '/fp': fp } }) })
 after(() => h?.close())
 
 const info = () => h.ui.evaluate(() => window.gus.invoke('site:info'))

@@ -147,6 +147,7 @@
           <button class="icon-btn sm" id="peek-close" aria-label="Vorschau schließen"><svg class="ico"><use href="#i-x"/></svg></button>
         </div>
         <div class="perm" id="perm" hidden role="alertdialog" aria-label="Berechtigung angefragt">
+          <svg class="ico" id="perm-ico" aria-hidden="true" hidden><use href="#i-puzzle"/></svg>
           <span class="perm-text" id="perm-text"></span>
           <button class="ghost solid" id="perm-allow">Erlauben</button>
           <button class="ghost" id="perm-deny">Blockieren</button>
@@ -493,8 +494,10 @@
 
           <section id="s-datenschutz" data-page="datenschutz">
             <h3>Datenschutz</h3>
-            <div class="row"><div class="lbl"><b>Werbung und Tracker blockieren</b><small>Gefiltert wird auf diesem PC. Gusearch sendet keine Telemetrie</small></div>
-              <button class="switch" role="switch" aria-checked="false" aria-label="Werbung und Tracker blockieren" data-set="privacy.blocker" data-bool></button></div>
+            <div class="row"><div class="lbl"><b>Werbung blockieren</b><small>Gefiltert wird auf diesem PC mit uBlock Origin. Gusearch sendet keine Telemetrie</small></div>
+              <button class="switch" role="switch" aria-checked="false" aria-label="Werbung blockieren" data-set="privacy.blocker" data-bool></button></div>
+            <div class="row"><div class="lbl"><b>Tracker blockieren</b><small>Hält Dienste auf, die dir über Websites hinweg folgen</small></div>
+              <button class="switch" role="switch" aria-checked="false" aria-label="Tracker blockieren" data-set="privacy.tracker_blocker" data-bool></button></div>
             <div class="row"><div class="lbl"><b>Filterlisten aktuell halten</b><small>Lädt alle zwei Tage neue Listen von easylist.to und GitHub</small></div>
               <button class="switch" role="switch" aria-checked="false" aria-label="Filterlisten aktuell halten" data-set="privacy.update_lists" data-bool></button></div>
             <div class="row"><div class="lbl"><b>Cookies von Fremdseiten blockieren</b><small>Cookies gehen nur an die Seite in der Adressleiste, nicht an eingebettete Dienste. Kann Logins in Einbettungen brechen</small></div>

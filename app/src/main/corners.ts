@@ -49,7 +49,7 @@ export function paintCorners(win: BaseWindow, r: Rect, side: CornerSide, color: 
   c.list.forEach((p, i) => {
     const [x, y, at] = spots[i]!
     p.view.setBounds({ x, y, width: R, height: R })
-    win.contentView.addChildView(p.view)
+    if (!c.full) win.contentView.addChildView(p.view) // a layout pass during fullscreen must not bring them back
     const background = `radial-gradient(circle at ${at}, transparent ${R - 0.5}px, ${color} ${R}px)`
     void p.ready.then(() => p.view.webContents.executeJavaScript(`Object.assign(document.documentElement.style, { height: '100%', background: ${JSON.stringify(background)} })`)).catch(() => {})
   })

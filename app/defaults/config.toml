@@ -52,7 +52,8 @@ mouse_gestures = true      # Rechtsklick-Mausgesten (← Zurück, → Vor, ↓ N
 
 [privacy]
 https_upgrade = true       # http:// aus der Adressleiste wird https://
-blocker = true             # Werbung und Tracker blockieren
+blocker = true             # Werbung blockieren (uBlock Origin)
+tracker_blocker = true     # Tracker blockieren
 update_lists = true   # Filterlisten alle zwei Tage neu laden (easylist.to und GitHub)
 clean_links = true         # utm_*, fbclid, gclid und ähnliche Tracking-Anhängsel aus Adressen und Links entfernen
 block_popups = true        # neue Fenster nur direkt nach einem Klick oder Tastendruck erlauben

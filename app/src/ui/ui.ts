@@ -13,7 +13,7 @@ import { float } from './float.ts'
 import { mountMenus } from './menu.ts'
 import { setLanguage } from './i18n.ts'
 import { mountNotes } from './notes.ts'
-import type { BlockInfo, CollectedRow, SyncStatus, ConfigState, FindState, ProfileState, Screen, ScreenEvent, SiteInfoState, Suggestion, TabInfo, TabsState, Toast } from '../shared/types.ts'
+import type { BlockInfo, PermissionPrompt, CollectedRow, SyncStatus, ConfigState, FindState, ProfileState, Screen, ScreenEvent, SiteInfoState, Suggestion, TabInfo, TabsState, Toast } from '../shared/types.ts'
 
 type Gus = { invoke: <T = unknown>(ch: string, ...a: unknown[]) => Promise<T>; on: (ch: string, cb: (p: never) => void) => () => void }
 declare global { interface Window { gus: Gus } }
@@ -346,7 +346,8 @@ function renderTabs(): void {
     else paintFav(fav!, t.url, initial(t))
     if (!title!.querySelector('input')) title!.textContent = t.customTitle || t.title || displayUrl(t.url) || 'Neuer Tab'
     el.title = t.customTitle ? `${t.customTitle} (${t.title || t.url})` : (t.title || t.url)
-    state!.replaceChildren(...(st === 'private' ? [svg('i-private')] : st === 'audio' ? [svg(t.muted ? 'i-mute' : 'i-sound')] : st === 'split' ? [svg('i-split')] : st === 'sleeping' ? [svg('i-sleep')] : []))
+    state!.replaceChildren(...(st === 'private' ? [svg('i-private')] : st === 'audio' ? [svg(t.muted ? 'i-mute' : 'i-sound')] : st === 'split' ? [svg('i-split')] : []))
+    if (st === 'sleeping') el.setAttribute('aria-description', 'Tab schläft'); else el.removeAttribute('aria-description')
     state!.title = st === 'private' ? 'Privater Tab: Verlauf und Cookies werden nicht gespeichert' : st === 'audio' ? (t.muted ? 'Tab ist stumm. Klick schaltet den Ton wieder an' : 'Tab spielt Ton. Klick schaltet ihn stumm') : st === 'split' ? 'Teil der geteilten Ansicht' : st === 'sleeping' ? 'Tab schläft und braucht keinen Speicher. Klick weckt ihn' : ''
     place(el)
   }
@@ -356,11 +357,6 @@ function renderTabs(): void {
   else if (hadFocus && document.activeElement === document.body) tabEls.get(tabsState.active ?? -1)?.focus()
   if (tabsState.active !== lastActive) { lastActive = tabsState.active; tabEls.get(lastActive ?? -1)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) } // Ctrl+Tab in a long list must not leave the new tab out of sight
 
-  const sleeping = tabsState.tabs.filter((t) => t.sleeping).length
-  const stat = $('stat')
-  stat.replaceChildren(
-    ...(sleeping ? [Object.assign(document.createElement('span'), { textContent: `${sleeping} schlafen`, title: `${sleeping} ${sleeping === 1 ? 'Tab schläft' : 'Tabs schlafen'} und ${sleeping === 1 ? 'braucht' : 'brauchen'} keinen Speicher` })] : []),
-  ) // quiet when there is nothing to report
 }
 
 // ───── tab card: rest the pointer on a tab, see a small picture, the address and the memory it uses ─────
@@ -628,10 +624,14 @@ $('find-close').addEventListener('click', () => void gus.invoke('find:stop'))
 
 // ───── permission prompt (in the topbar: the page covers anything below it) ─────
 let permId = 0
-function showPermission(p: { id: number; origin: string; text: string }): void {
+function showPermission(p: PermissionPrompt): void {
   if (!p.origin) { if (p.id === permId) { permId = 0; renderTopRow() } return }
   permId = p.id
-  $('perm-text').textContent = `${p.origin.replace(/^https?:\/\//, '')} möchte ${p.text}`
+  $('perm-text').textContent = p.install ? p.text : `${p.origin.replace(/^https?:\/\//, '')} möchte ${p.text}`
+  $('perm-ico').toggleAttribute('hidden', !p.install)
+  $('perm').setAttribute('aria-label', p.install ? 'Erweiterung installieren' : 'Berechtigung angefragt')
+  $('perm-allow').textContent = p.install ? 'Installieren' : 'Erlauben'
+  $('perm-deny').textContent = p.install ? 'Nicht jetzt' : 'Blockieren'
   renderTopRow()
   $('perm-deny').focus() // the safe answer is the one under a stray Enter or Space; granting takes a deliberate move
 }
@@ -741,7 +741,7 @@ async function refresh(): Promise<void> {
   const n = ++seq
   const typed = cmdInput.value
   const untouched = pristine !== '' && typed === pristine
-  const r = (await gus.invoke<Suggestion[]>('suggest', untouched ? '' : typed)).filter((x) => !(untouched && x.kind === 'history' && x.url === pristine))
+  const r = (await gus.invoke<Suggestion[]>('suggest', untouched ? '' : typed)).filter((x) => !(untouched && x.kind === 'history' && x.url === pristine) && (completing || !x.fill))
   if (n !== seq) return // a newer keystroke already asked
   settled = n
   rows = r
@@ -1104,7 +1104,7 @@ function updateLive(): void {
     const text = t === 'clock' ? now.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
       : t === 'date' ? now.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })
       : t === 'greeting' ? (h < 5 ? 'Gute Nacht' : h < 11 ? 'Guten Morgen' : h < 17 ? 'Guten Tag' : 'Guten Abend')
-      : t === 'tabcount' ? `${tabsState.tabs.length} ${tabsState.tabs.length === 1 ? 'Tab' : 'Tabs'} · ${tabsState.tabs.filter((x) => x.sleeping).length} schlafen`
+      : t === 'tabcount' ? `${tabsState.tabs.length} ${tabsState.tabs.length === 1 ? 'Tab' : 'Tabs'}`
       : `${tabsState.blocked} blockiert`
     el.querySelector('.block-label')!.textContent = text
   })
@@ -1817,6 +1817,7 @@ function renderSiteInfo(s: SiteInfoState | null): void {
   const badge = $('si-sec')
   badge.textContent = s.secure ? 'Verschlüsselt' : s.local ? 'Lokal' : 'Nicht verschlüsselt'
   badge.dataset.sec = s.secure ? 'secure' : s.local ? 'local' : 'insecure'
+  $('si-blocked').hidden = s.blocked < 0
   $('si-blocked').textContent = s.blocked === 0 ? 'Bisher nichts blockiert' : `${s.blocked} Tracker und Werbeanfragen blockiert`
   const hostBox = $('si-hosts')
   hostBox.hidden = s.blockedHosts.length === 0
@@ -1997,7 +1998,6 @@ function renderTabOverlay(): void {
       : st === 'sleeping' ? 'Tab schläft und braucht keinen Speicher. Klick weckt ihn' : ''
     if (st === 'private') state.append(svg('i-private'))
     else if (st === 'audio') state.append(svg(t.muted ? 'i-mute' : 'i-sound'))
-    else if (st === 'sleeping') state.append(svg('i-sleep'))
     const close = document.createElement('button')
     close.className = 'close'
     close.setAttribute('aria-label', `Tab schließen: ${title.textContent}`)
@@ -2034,7 +2034,6 @@ twoStep($('tab-overlay-close-all'), 'Wirklich alle schließen?', () => {
   const toClose = [...tabsState.tabs].filter((t) => !t.sleeping)
   for (const t of toClose) void gus.invoke('tab:close', t.id)
   closeTabOverlay()
-  if (toClose.length) showToast({ id: 'closeall' + Date.now(), text: `${toClose.length} ${toClose.length === 1 ? 'Tab' : 'Tabs'} geschlossen`, done: true, ok: false })
 })
 
 $('tab-overlay-focus').addEventListener('click', () => {

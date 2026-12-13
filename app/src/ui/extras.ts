@@ -612,7 +612,7 @@ export function mountExtras(ctx: Ctx) {
     host.setAttribute('alignment', 'bottom right')
     try {
       const sheet = new CSSStyleSheet()
-      sheet.replaceSync(`.action:not([id="${CSS.escape(extId)}.action"]) { display: none !important; }`) // this list shows only its own extension
+      sheet.replaceSync(`.action:not([id="${CSS.escape(extId)}"]) { display: none !important; }`) // this list shows only its own extension
       host.shadowRoot?.adoptedStyleSheets.push(sheet)
     } catch { /* the list then shows every extension */ }
     extEls.set(extId, host)

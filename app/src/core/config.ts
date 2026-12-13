@@ -23,7 +23,7 @@ export type Config = {
   api: { enabled: boolean; port: number; allow_control: boolean; remote_debugging: boolean; debug_port: number }
   search: { engine: string; mail: string; translate: string; auto_translate: boolean; builtin_keywords: boolean }
   tabs: { sleep_after_minutes: number; max_awake: number; restore_session: boolean; close_after_hours: number; auto_pip: boolean; mouse_gestures: boolean; home: string; tidy_after_hours: number; pin_links: 'tab' | 'peek'; share_site_process: boolean }
-  privacy: { https_upgrade: boolean; blocker: boolean; clean_links: boolean; block_popups: boolean; proxy: string; update_lists: boolean; vpn: boolean; vpn_country: string; send_gpc: boolean; fingerprint_shield: boolean; block_third_party_cookies: boolean; clear_on_exit: boolean; screen_time: boolean; preconnect: boolean }
+  privacy: { https_upgrade: boolean; blocker: boolean; tracker_blocker: boolean; clean_links: boolean; block_popups: boolean; proxy: string; update_lists: boolean; vpn: boolean; vpn_country: string; send_gpc: boolean; fingerprint_shield: boolean; block_third_party_cookies: boolean; clear_on_exit: boolean; screen_time: boolean; preconnect: boolean }
   web: { spellcheck: string }
   downloads: { dir: string; ask: boolean; sort: boolean }
   update: { check: boolean; nightly: boolean; repo: string }
@@ -104,6 +104,7 @@ const SCHEMA: Record<string, Record<string, Rule>> = {
   privacy: {
     https_upgrade: { t: 'bool', def: true },
     blocker: { t: 'bool', def: true },
+    tracker_blocker: { t: 'bool', def: true },
     update_lists: { t: 'bool', def: true },
     clean_links: { t: 'bool', def: true },
     block_popups: { t: 'bool', def: true },

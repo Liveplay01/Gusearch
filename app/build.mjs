@@ -13,6 +13,7 @@ await build({ ...common, entryPoints: ['src/main/listworker.ts'], outfile: 'dist
 await build({ ...common, entryPoints: ['src/preload/preload.ts'], outfile: 'dist/preload.js', platform: 'node', format: 'cjs', external: ['electron'] })
 await build({ ...common, entryPoints: ['src/preload/compat.ts'], outfile: 'dist/compat.js', platform: 'node', format: 'cjs', external: ['electron'] })
 await build({ ...common, entryPoints: ['src/preload/passwords.ts'], outfile: 'dist/passwords.js', platform: 'node', format: 'cjs', external: ['electron'] })
+await build({ ...common, entryPoints: ['src/preload/claude.ts'], outfile: 'dist/claude.js', platform: 'node', format: 'cjs', external: ['electron'] })
 await build({ ...common, entryPoints: ['src/preload/shield.ts'], outfile: 'dist/shield.js', platform: 'node', format: 'cjs', external: ['electron'] })
 await build({ ...common, entryPoints: ['src/ui/ui.ts'], outfile: 'dist/ui/ui.js', platform: 'browser', format: 'iife', target: 'chrome140' })
 await build({ ...common, entryPoints: ['src/ui/lib.ts'], outfile: 'dist/ui/lib.js', platform: 'browser', format: 'iife', target: 'chrome140' })
@@ -35,6 +36,11 @@ cpSync('chrome-export', 'dist/chrome-export', { recursive: true }) // the extens
 // the relay-operator tool tor-gencert, the docs and the IPv6 country table (geoip6, 17 MB; torrc only passes it when present) stay out.
 const torSkip = /[\\/](pluggable_transports|docs)([\\/]|$)|tor-gencert|geoip6$/
 if (existsSync('vendor/tor')) cpSync('vendor/tor', 'dist/tor', { recursive: true, filter: (p) => !torSkip.test(p) })
+// uBlock Origin; `npm run ubo` fetches it. Without it the built-in blocker covers every tab.
+if (existsSync('vendor/ubo')) {
+  cpSync('vendor/ubo', 'dist/ubo', { recursive: true })
+  await build({ ...common, entryPoints: ['src/preload/ubo-control.ts'], outfile: 'dist/ubo/js/gusearch.js', platform: 'browser', format: 'esm', target: 'chrome140', external: ['./background.js', './broadcast.js'] })
+}
 // With a prebuilt engine the text lists stay out of the app (4 MB less, nothing to parse at start).
 const prebuilt = existsSync('lists/engine.bin')
 if (existsSync('lists')) cpSync('lists', 'dist/lists', { recursive: true, filter: (p) => !p.endsWith('.gitkeep') && !(prebuilt && p.endsWith('.txt')) })

@@ -35,7 +35,7 @@ function make(b: BlockInfo): HTMLElement {
   }
   const ico = Object.assign(document.createElement('span'), { className: 'lib-ico' })
   ico.setAttribute('aria-hidden', 'true')
-  ico.append(svg(`i-${iconFor(b)}`))
+  ico.append(b.type === 'extension' ? Object.assign(new Image(18, 18), { src: `crx://extension-icon/${b.id.slice(4)}/32/2`, alt: '' }) : svg(`i-${iconFor(b)}`))
   const lbl = Object.assign(document.createElement('div'), { className: 'lbl' })
   const sub = b.error ? `Fehler: ${b.error}` : `${b.description || b.label}${b.builtin ? '' : ' · eigener Baustein'}`
   const small = Object.assign(document.createElement('small'), { textContent: sub, title: sub })
