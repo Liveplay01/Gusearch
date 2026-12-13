@@ -79,7 +79,7 @@ test('the command bar keeps its distance from the window edge', async () => {
   await h.press('Ctrl+L')
   await until(async () => (await h.screen()) === 'command', 'command bar')
   const r = await h.ui.evaluate(() => { const f = document.querySelector('.cmd-field').getBoundingClientRect(); return { top: f.top, left: f.left, right: innerWidth - f.right } })
-  assert.ok(r.top >= 16 && r.left >= 16 && r.right >= 16, JSON.stringify(r))
+  assert.ok(r.top >= 2 && r.left >= 16 && r.right >= 16, JSON.stringify(r)) // on top it grows out of the slim address bar, so it may sit close to that edge
 })
 
 test('the start page setting hides recently visited sites', async () => {

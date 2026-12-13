@@ -52,7 +52,7 @@ test('library lists, filters and removes bookmarks; start page shows them', asyn
 })
 
 test('Gesammelt is a visible, searchable view of saved notes', async () => {
-  await h.ui.evaluate(() => window.gus.invoke('notes:save', 'https://research.example/plan', 'Wichtiger Forschungsbegriff', ''))
+  await h.ui.evaluate(() => window.gus.invoke('notes:put', { id: 'nresearch', url: 'https://research.example/plan', text: 'Wichtiger Forschungsbegriff' }))
   await h.ui.evaluate(() => window.gus.invoke('screen:set', 'settings'))
   await h.ui.click('[data-page-go="daten"]')
   await h.ui.click('#lib-kind [data-v="collected"]')

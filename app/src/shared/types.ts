@@ -7,6 +7,9 @@ import type { VpnState } from '../core/vpn.ts'
 import type { Profile } from '../core/profiles.ts'
 import type { CollectedRow } from '../core/collected.ts'
 
+import type { Note } from '../core/notes.ts'
+export type { Note }
+
 export type TabInfo = {
   id: number
   url: string
@@ -55,7 +58,7 @@ export type ShelfItem = { title: string; url: string; note: string }
 export type Shelf = { later: ShelfItem[]; closed: ShelfItem[] }
 export type ApiInfo = { enabled: boolean; url: string; token: string; mcp: string; debugUrl: string }
 
-export type SyncStatus = { enabled: boolean; url: string; lastSync: number | null; lastError: string | null; busy: boolean; blocked: ('bookmark' | 'space' | 'pin' | 'snapshot')[] }
+export type SyncStatus = { enabled: boolean; url: string; lastSync: number | null; lastError: string | null; busy: boolean; blocked: ('bookmark' | 'space' | 'pin' | 'snapshot' | 'note')[] }
 
 export type ProfileState = { active: Profile; list: Profile[]; defaultId: string }
 
@@ -84,12 +87,12 @@ export type DefaultBrowserState = {
 
 export type PermissionPrompt = { id: number; origin: string; text: string }
 
-export type FindState = { open: boolean; active: number; total: number }
+export type FindState = { open: boolean; active: number; total: number; focus?: boolean } // focus: asked for again (Ctrl+F), take the field
 
-export type Toast = { id: string; text: string; progress?: number; pausable?: boolean; paused?: boolean; open?: string; done?: boolean; ok?: boolean; undo?: boolean; saved?: boolean }
+export type Toast = { id: string; text: string; progress?: number; pausable?: boolean; paused?: boolean; open?: string; done?: boolean; ok?: boolean; undo?: boolean; saved?: boolean; cancellable?: boolean }
 export type { CollectedRow }
 
-export type Screen = 'browse' | 'command' | 'settings' | 'layout'
+export type Screen = 'browse' | 'command' | 'settings' | 'layout' | 'notes'
 export type ScreenEvent = { screen: Screen; prefill?: string }
 
 export type SiteInfoState = {
@@ -110,12 +113,13 @@ export type SiteInfoState = {
   permissions: { label: string; decision: 'allow' | 'deny' }[]
 }
 
+// A note as the notebook lists it: no full text, so the list stays small.
+export type NoteRow = { id: string; title: string; preview: string; image?: string; url?: string; folder?: string; updated: number; hit: boolean }
 export type NotesPayload = {
   url: string
   title: string
-  pageNote: string
-  scratchpad: string
-  highlights: { id: string; text: string; note?: string; ts: number }[]
+  notes: Note[] // of this page, oldest first
+  focus?: string // the note to put the caret in
 }
 
 // Everything the UI may ask main to do. Anything else is rejected in the preload and in main.
@@ -123,22 +127,22 @@ export const INVOKE_CHANNELS = [
   'tab:new', 'tab:new-private', 'tab:hint', 'tab:activate', 'tab:close', 'tab:reopen', 'tab:mute', 'tab:rename', 'tab:split-with', 'win:min', 'win:max', 'win:close', 'win:new',
   'space:set', 'space:add', 'space:rename', 'space:remove', 'space:isolate', 'space:color', 'space:search-engine', 'space:sleep-after', 'pin:toggle', 'pin:open', 'pin:remove',
   'nav:go', 'nav:back', 'nav:forward', 'nav:reload', 'nav:stop',
-  'screen:set', 'page:rect', 'suggest', 'split:ratio', 'peek:keep', 'peek:close', 'clipboard:copy', 'ui:top',
+  'screen:set', 'page:rect', 'suggest', 'split:ratio', 'peek:keep', 'peek:close', 'clipboard:copy', 'ui:top', 'ui:float', 'shield:menu', 'toast:paint',
   'find:start', 'find:next', 'find:stop',
   'config:set', 'config:open', 'config:state',
-  'bookmark:toggle', 'toast:reveal', 'toast:dismiss', 'toast:pause', 'toast:open', 'history:clear',
+  'bookmark:toggle', 'toast:reveal', 'toast:dismiss', 'toast:pause', 'toast:cancel', 'toast:open', 'history:clear', 'menu:history',
   'download:reveal', 'tab:move', 'tab:group', 'group:toggle', 'group:rename', 'group:menu', 'lib:list', 'lib:remove', 'block:toggle', 'block:place', 'layout:reset', 'menu:layout', 'drag:set', 'lib:close', 'block:new', 'block:open',
   'cmd:run', 'permission:answer', 'perm:list', 'perm:forget', 'favicon:get',
   'sync:status', 'sync:enable', 'sync:now', 'sync:force', 'sync:disable', 'sync:wipe', 'sync:key',
   'menu:tab', 'menu:pin', 'menu:address', 'keys:capture', 'custom:open', 'profile:open',
   'ext:list', 'ext:install', 'ext:remove',
   'menu:main', 'menu:shell', 'menu:pick', 'start:get', 'start:shelf', 'tab:card', 'stats:get', 'import:detect', 'import:run', 'cookies:ext-start', 'cookies:ext-wait', 'cookies:ext-folder', 'welcome:state', 'welcome:done', 'start:links-set', 'start:pick-image', 'start:clear-image', 'api:info', 'api:rotate', 'peek:open',
-  'qr:get', 'phone:stop', 'notes:get', 'notes:save', 'notes:highlight-rm', 'notes:scroll', 'collected:list',
+  'qr:get', 'phone:stop', 'notes:get', 'notes:list', 'notes:read', 'notes:put', 'notes:meta', 'notes:image', 'notes:typing', 'notes:remove', 'notes:scroll', 'notes:new', 'notes:open', 'notes:shot', 'notes:shot-data', 'collected:list',
   'site:info', 'site:toggle-blocker', 'site:toggle-dusk', 'site:toggle-js', 'site:set-zoom', 'site:toggle-awake', 'site:toggle-history', 'site:clear-permissions', 'site:clear',
   'profile:state', 'profile:menu', 'profile:create', 'profile:rename', 'profile:color', 'profile:switch', 'profile:remove',
   'update:state', 'update:check', 'update:install', 'default:status', 'default:open',
   'snap:list', 'snap:save', 'snap:open', 'snap:remove',
-  'test:blank-tab', // handler exists only when GUS_TEST_PORT is set: opens a blank tab
+  'test:blank-tab', 'test:highlight', 'test:page-click', // handler exists only when GUS_TEST_PORT is set: opens a blank tab
   'test:essential', // handler exists only when GUS_TEST_PORT is set: turns a pin into an essential and back
   'test:external', // handler exists only when GUS_TEST_PORT is set: the last link that asked to open another app
   'test:lib', // handler exists only when GUS_TEST_PORT is set: is the library window visible
@@ -146,5 +150,5 @@ export const INVOKE_CHANNELS = [
 ] as const
 export type InvokeChannel = (typeof INVOKE_CHANNELS)[number]
 
-export const EVENT_CHANNELS = ['tabs', 'screen', 'settings-page', 'config', 'find', 'toast', 'fullscreen', 'sidebar', 'focus', 'focus-set', 'sync', 'drag', 'permission', 'favicon', 'library', 'window', 'rename', 'group-rename', 'qr', 'notes', 'site-info', 'profile', 'update', 'welcome', 'near', 'widevine', 'arm-bar', 'menu:show', 'cookie-guide'] as const
+export const EVENT_CHANNELS = ['settings-page', 'toast-act', 'tabs', 'screen', 'settings-page', 'config', 'find', 'toast', 'fullscreen', 'sidebar', 'focus', 'focus-set', 'sync', 'drag', 'permission', 'favicon', 'library', 'window', 'rename', 'group-rename', 'qr', 'notes', 'notes-changed', 'site-info', 'profile', 'update', 'welcome', 'near', 'widevine', 'arm-bar', 'menu:show', 'cookie-guide'] as const
 export type EventChannel = (typeof EVENT_CHANNELS)[number]

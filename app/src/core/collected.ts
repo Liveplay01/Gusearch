@@ -1,7 +1,7 @@
 // "Gesammelt": everything the user kept on purpose, in one place: highlights, page notes and the reading list.
 // Pure. Used by the command bar search and by the Markdown export.
-import { displayUrl } from './address.ts'
-import type { NotesStore } from './notes.ts'
+import { displayUrl, isOwnPage, noteUrl } from './address.ts'
+import { noteTitle, plainLines, type NotesStore } from './notes.ts'
 import type { ReadItem } from './readlater.ts'
 import { foldAll } from './fold.ts'
 
@@ -12,10 +12,12 @@ const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n -
 /** All kept items, newest first. `titleOf` gives a page its title (from the reading list or bookmarks) when it is known. */
 export function collected(notes: NotesStore, read: ReadItem[], titleOf: (url: string) => string = () => ''): CollectedRow[] {
   const rows: CollectedRow[] = []
-  for (const [url, p] of Object.entries(notes.pages)) {
-    const title = titleOf(url) || displayUrl(url)
-    if (p.note.trim()) rows.push({ kind: 'note', url, title, text: p.note.trim().replace(/\s+/g, ' '), ts: p.updated })
-    for (const h of p.highlights) rows.push({ kind: 'highlight', url, title, text: h.note ? `${h.text} — ${h.note}` : h.text, ts: h.ts })
+  for (const n of notes.notes) {
+    const url = n.url ?? noteUrl(n.id)
+    const title = n.url ? titleOf(n.url) || n.title || displayUrl(n.url) : noteTitle(n) || 'Notiz'
+    const own = plainLines(n.text).join(' ')
+    if (n.quote) rows.push({ kind: 'highlight', url, title, text: own ? `${n.quote} — ${own}` : n.quote, ts: n.updated })
+    else if (own) rows.push({ kind: 'note', url, title, text: own, ts: n.updated })
   }
   for (const r of read) rows.push({ kind: 'read', url: r.u, title: r.t || displayUrl(r.u), text: '', ts: r.ts })
   return rows.sort((a, b) => b.ts - a.ts)
@@ -34,7 +36,8 @@ export function collectedMarkdown(rows: CollectedRow[]): string {
   for (const r of rows.filter((x) => x.kind !== 'read')) byPage.set(r.url, [...(byPage.get(r.url) ?? []), r])
   const out: string[] = ['# Gesammelt', '']
   for (const [url, list] of byPage) {
-    out.push(`## [${list[0]!.title.replace(/[[\]]/g, '')}](${url})`, '')
+    const head = list[0]!.title.replace(/[[\]]/g, '')
+    out.push(isOwnPage(url) ? `## ${head}` : `## [${head}](${url})`, '')
     for (const r of list.filter((x) => x.kind === 'highlight').reverse()) out.push(`> ${r.text.replace(/\n+/g, ' ')}`, '')
     for (const r of list.filter((x) => x.kind === 'note')) out.push(r.text, '')
   }

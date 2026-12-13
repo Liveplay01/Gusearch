@@ -1,15 +1,17 @@
 // Sync model: records, local change detection, merge rules, and one sync pass. Pure over a Transport interface.
 // Rules (from the Search reference): latest wins per record, pull before push, never mass-delete, unknown fields pass through,
-// no echo of our own writes, and nothing but bookmarks, spaces, pins and saved sessions ever syncs (no history, no passwords, no private tabs).
+// no echo of our own writes, and nothing but bookmarks, spaces, pins, saved sessions and notes ever syncs (no history, no passwords, nothing from private tabs).
+// A note changed on two devices keeps both texts: the version that loses becomes a second note.
 import { decrypt, encrypt, opaqueId, type Keys } from './crypto.ts'
 import { parseWorkspace, type Pin, type Space } from './spaces.ts'
 import type { Bookmark } from './history.ts'
 import { parseSnapshots, type Snapshot } from './snapshots.ts'
+import { cleanNote, type Note } from './notes.ts'
 
-export type RecordKind = 'bookmark' | 'space' | 'pin' | 'snapshot'
+export type RecordKind = 'bookmark' | 'space' | 'pin' | 'snapshot' | 'note'
 export type SyncRecord = { id: string; kind: RecordKind; updatedAt: number; device: string; deleted?: boolean; data?: Record<string, unknown> }
 export type Meta = Record<string, { updatedAt: number; device: string; hash: string; deleted?: boolean }>
-export type LocalState = { bookmarks: Bookmark[]; spaces: Space[]; pins: Pin[]; snapshots?: Snapshot[] } // saved sessions sync too; a state without them keeps working
+export type LocalState = { bookmarks: Bookmark[]; spaces: Space[]; pins: Pin[]; snapshots?: Snapshot[]; notes?: Note[] } // sessions and notes sync too; a state without them keeps working
 
 export interface Transport {
   pull(since: number): Promise<{ records: { id: string; rev: number; blob: string }[]; rev: number }>
@@ -28,6 +30,7 @@ export function toRecords(s: LocalState): Current {
   for (const sp of s.spaces) m.set(`space:${sp.id}`, { kind: 'space', data: { ...sp } })
   for (const p of s.pins) m.set(`pin:${p.id}`, { kind: 'pin', data: { ...p } })
   for (const n of s.snapshots ?? []) m.set(`snapshot:${n.id}`, { kind: 'snapshot', data: { ...n } })
+  for (const n of s.notes ?? []) if (!n.local) m.set(`note:${n.id}`, { kind: 'note', data: { ...n } })
   return m
 }
 
@@ -41,7 +44,7 @@ export function localChanges(cur: Current, meta: Meta, now: number, device: stri
     const m = meta[id]
     if (!m || m.deleted || m.hash !== stable(data)) records.push({ id, kind, updatedAt: now, device, data })
   }
-  const kinds: RecordKind[] = ['bookmark', 'space', 'pin', 'snapshot']
+  const kinds: RecordKind[] = ['bookmark', 'space', 'pin', 'snapshot', 'note']
   const blocked: RecordKind[] = []
   for (const kind of kinds) {
     const known = Object.entries(meta).filter(([id, m]) => id.startsWith(kind + ':') && !m.deleted)
@@ -68,7 +71,12 @@ export function applyRecords(s: LocalState, accepted: SyncRecord[]): LocalState 
   const pick = (kind: RecordKind) => [...cur.values()].filter((x) => x.kind === kind).map((x) => x.data)
   const ws = parseWorkspace({ spaces: pick('space'), pins: pick('pin') })
   const snapshots = parseSnapshots(pick('snapshot')).sort((a, b) => b.ts - a.ts)
-  return { bookmarks: pick('bookmark').filter((b) => typeof b.u === 'string') as unknown as Bookmark[], spaces: ws.spaces, pins: ws.pins, snapshots }
+  // Private notes never travelled, so they come from this device again. Unknown fields of newer versions survive.
+  const notes = pick('note').flatMap((data) => {
+    const n = cleanNote(data)
+    return n ? [{ ...data, ...n } as Note] : []
+  })
+  return { bookmarks: pick('bookmark').filter((b) => typeof b.u === 'string') as unknown as Bookmark[], spaces: ws.spaces, pins: ws.pins, snapshots, notes: [...notes, ...(s.notes ?? []).filter((n) => n.local)] }
 }
 
 export type SyncResult = { pulled: number; applied: number; pushed: number; undecryptable: number; blocked: RecordKind[] }
@@ -92,7 +100,9 @@ export async function syncOnce(d: SyncDeps): Promise<SyncResult & { state: Local
   for (const id of Object.keys(meta)) if (restore.some((k) => id.startsWith(k + ':'))) delete meta[id] // forget them, so the server copies are accepted again
   const allowMass = (d.force ?? []).filter((f) => f.action === 'delete').map((f) => f.kind)
   // A local edit that is not synced yet counts as made now. Remote versions of the same record lose against it.
-  const dirty = new Set(localChanges(toRecords(d.state), meta, d.now, d.device, allowMass).records.map((r) => r.id))
+  const here = toRecords(d.state)
+  const dirty = new Set(localChanges(here, meta, d.now, d.device, allowMass).records.map((r) => r.id))
+  const copies: SyncRecord[] = []
   const pulled = await d.transport.pull(restore.length ? 0 : d.rev)
   const accepted: SyncRecord[] = []
   let undecryptable = 0
@@ -101,12 +111,18 @@ export async function syncOnce(d: SyncDeps): Promise<SyncResult & { state: Local
     try { r = decrypt<SyncRecord>(d.keys, item.blob) } catch { undecryptable++; continue }
     if (typeof r?.id !== 'string' || opaqueId(d.keys, r.id) !== item.id) { undecryptable++; continue } // record id must match its opaque id
     if (shouldAccept(r, meta) && !dirty.has(r.id)) accepted.push(r)
+    else if (r.kind === 'note' && dirty.has(r.id) && r.data && !r.deleted && stable(r.data) !== meta[r.id]?.hash) {
+      // Changed here and there: this device's text stays on the note, the other one becomes a copy.
+      const mine = here.get(r.id)?.data
+      const id = `${String(r.data.id)}~${r.updatedAt.toString(36)}`
+      if (r.data.text !== mine?.text && !meta[`note:${id}`] && !here.has(`note:${id}`)) copies.push({ id: `note:${id}`, kind: 'note', updatedAt: d.now, device: d.device, data: { ...r.data, id } })
+    }
   }
   // Several versions of one record in one pull: keep the winner.
   const best = new Map<string, SyncRecord>()
   for (const r of accepted) { const o = best.get(r.id); if (!o || shouldAccept(r, { [r.id]: { updatedAt: o.updatedAt, device: o.device, hash: '' } })) best.set(r.id, r) }
   const winners = [...best.values()]
-  const state = applyRecords(d.state, winners)
+  const state = applyRecords(d.state, [...winners, ...copies]) // copies are new here, so the push below sends them on
   const applied = toRecords(state)
   for (const r of winners) {
     meta[r.id] = { updatedAt: r.updatedAt, device: r.device, deleted: r.deleted, hash: r.deleted ? '' : stable(applied.get(r.id)?.data ?? r.data) }
@@ -116,5 +132,5 @@ export async function syncOnce(d: SyncDeps): Promise<SyncResult & { state: Local
     await d.transport.push(records.map((r) => ({ id: opaqueId(d.keys, r.id), blob: encrypt(d.keys, r) })))
     for (const r of records) meta[r.id] = { updatedAt: r.updatedAt, device: r.device, deleted: r.deleted, hash: r.deleted ? '' : stable(r.data) }
   }
-  return { pulled: pulled.records.length, applied: winners.length, pushed: records.length, undecryptable, blocked, state, rev: pulled.rev, meta }
+  return { pulled: pulled.records.length, applied: winners.length + copies.length, pushed: records.length, undecryptable, blocked, state, rev: pulled.rev, meta }
 }

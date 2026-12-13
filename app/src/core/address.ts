@@ -104,10 +104,17 @@ export function completeDomain(input: string): string | null {
 // Short form for the address pill: no scheme, no leading www.
 // The settings are a tab like any other, but the shell draws them itself: the tab has this address and never gets a page of its own.
 export const SETTINGS_URL = 'gusearch://settings'
+// A note tab is the same kind of tab, one per open note.
+const NOTE_PREFIX = 'gusearch://note/'
+export const noteUrl = (id: string): string => NOTE_PREFIX + id
+export const noteIdOf = (url: string): string | null => (url.startsWith(NOTE_PREFIX) ? url.slice(NOTE_PREFIX.length) : null)
+/** Pages the shell draws itself: no renderer, nothing to copy, bookmark or split. */
+export const isOwnPage = (url: string): boolean => url === SETTINGS_URL || url.startsWith(NOTE_PREFIX)
 
 export function displayUrl(url: string): string {
   if (url === 'about:blank' || url === '') return ''
   if (url === SETTINGS_URL) return 'Einstellungen'
+  if (url.startsWith(NOTE_PREFIX)) return 'Notiz'
   try {
     const u = new URL(url)
     if (u.protocol === 'file:') return decodeURIComponent(u.pathname)

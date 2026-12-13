@@ -4,10 +4,14 @@ Alle Installer liegen auf der [Release-Seite](https://github.com/Liveplay01/Guse
 
 ## Nächste Version
 
+- Feinschliff bei Klick und Tastatur: Kopieren und wirkungslose Befehle antworten, Downloads lassen sich abbrechen und wiederholen, Rechtsklick auf Zurück zeigt den Verlauf, Strg+Klick öffnet in neuem Tab, Verlauf und Cookies löschen fragt nach. Blockier-Zahlen der Seite stehen nur noch in Website-Info.
+- Notizen: Knopf „Neue Notiz“ (`Strg+Umschalt+E`) öffnet einen Note-Tab mit Ordnern, Liste und Suche. Formatierung, Checklisten, Tabellen und Bilder, Notizen an markierten Textstellen, Screenshots und Sync. Alte Notizen und Markierungen werden übernommen.
 - Viel schnellerer Start: Das Fenster wartet nicht mehr auf den Netflix-Baustein (Widevine); Update-Dienst, Windows-Sprungliste, Bausteine und Erweiterungs-System laden erst, wenn sie gebraucht werden.
 - Der Werbeblocker startet rund 0,2 s schneller, braucht rund 50 MB weniger Speicher und prüft Anfragen wieder direkt.
 - Passwörter speichern und ausfüllen, verschlüsselt mit dem Windows-Konto.
 - Neuer Installer im Gusearch-Design.
+- Ruhigere Oberfläche: Die Seite reicht bis an den Fensterrand, die Adressleiste wächst beim Öffnen, Meldungen erscheinen auffällig an einem Ort direkt unter der Adressleiste, Erklärungen liegen immer obenauf und die Scrollbalken sind schmal und rund.
+- Rechtsklick auf VPN oder Werbeblocker zeigt Status und Schalter. Der laufende Blockier-Zähler in der Seitenleiste entfällt.
 
 ## 0.1.6 – 2026-12-12
 

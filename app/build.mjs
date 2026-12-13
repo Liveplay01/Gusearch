@@ -18,6 +18,8 @@ await build({ ...common, entryPoints: ['src/ui/ui.ts'], outfile: 'dist/ui/ui.js'
 await build({ ...common, entryPoints: ['src/ui/lib.ts'], outfile: 'dist/ui/lib.js', platform: 'browser', format: 'iife', target: 'chrome140' })
 
 cpSync('src/ui/index.html', 'dist/ui/index.html')
+cpSync('src/ui/toast.html', 'dist/ui/toast.html')
+cpSync('src/ui/corner.html', 'dist/ui/corner.html')
 // The library window shares the icon sprite of index.html instead of keeping a copy.
 const sprite = /<svg width="0" height="0" class="sprite"[\s\S]*?<\/svg>/.exec(readFileSync('src/ui/index.html', 'utf8'))?.[0]
 if (!sprite) throw new Error('sprite not found in index.html')

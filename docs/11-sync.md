@@ -4,7 +4,7 @@ Der Client ist gebaut ([app/src/core/sync.ts](../app/src/core/sync.ts), [crypto.
 
 ## Was synchronisiert wird
 
-Nur Lesezeichen, Spaces und Pins. **Nie:** Verlauf, Passwörter, private Tabs, offene Tabs, Konfiguration.
+Lesezeichen, Spaces, Pins, gespeicherte Sitzungen und Notizen (ohne Screenshots). **Nie:** Verlauf, Passwörter, alles aus privaten Tabs, offene Tabs, Konfiguration. Wurde eine Notiz auf zwei Geräten geändert, bleiben beide Fassungen als zwei Notizen.
 
 ## Schlüssel
 

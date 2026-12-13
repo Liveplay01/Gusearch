@@ -50,6 +50,14 @@
   <symbol id="i-book" viewBox="0 0 24 24"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11"/></symbol>
   <symbol id="i-calc" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="16" rx="2"/><path d="M8 8h8M8 12h2M12 12h2M16 12h0M8 16h2M12 16h2M16 16h0"/></symbol>
   <symbol id="i-qr" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2v2h-2zM18 14h2v4h-2zM14 18h4v2h-4z"/></symbol>
+  <symbol id="i-bold" viewBox="0 0 24 24"><path d="M7 5h6a3.5 3.5 0 0 1 0 7H7zM7 12h7a3.5 3.5 0 0 1 0 7H7z"/></symbol>
+  <symbol id="i-italic" viewBox="0 0 24 24"><path d="M11 5h7M6 19h7M15 5 9 19"/></symbol>
+  <symbol id="i-underline" viewBox="0 0 24 24"><path d="M7 4v7a5 5 0 0 0 10 0V4M5 20h14"/></symbol>
+  <symbol id="i-strike" viewBox="0 0 24 24"><path d="M4 12h16M16 7c-1-1.500000-2.500000-2-4-2-2.500000 0-4 1.300000-4 3M8 17c1 1.500000 2.500000 2 4 2 2.500000 0 4-1.300000 4-3.500000"/></symbol>
+  <symbol id="i-bullets" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+  <symbol id="i-numbers" viewBox="0 0 24 24"><path d="M10 6h10M10 12h10M10 18h10M4 4.5 5.5 4v5M4 14.5c0-1.5 2.5-1.5 2.5 0 0 1-2.500000 2.500000-2.500000 3.500000h2.500000"/></symbol>
+  <symbol id="i-table" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16M4 14.5h16M12 10v9"/></symbol>
+  <symbol id="i-note-new" viewBox="0 0 24 24"><path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6"/><path d="M17.5 3.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z"/></symbol>
   <symbol id="i-note" viewBox="0 0 24 24"><path d="M6 4h9l5 5v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><path d="M14 4v5h5M8 13h8M8 17h5"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="5.5" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="18.5" r="1.5" fill="currentColor" stroke="none"/></symbol>
   <symbol id="i-image" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="3"/><circle cx="9" cy="10" r="1.5"/><path d="M5 17l5-4 3 2.500 3-3 3 3"/></symbol>
@@ -109,26 +117,19 @@
       <nav class="tabs" id="tabs" role="tablist" aria-label="Offene Tabs" aria-orientation="vertical"></nav>
       <div class="zone-row">
         <span class="stat" id="stat"></span>
+        <button class="icon-btn" id="btn-new-note" aria-label="Neue Notiz" title="Neue Notiz"><svg class="ico lg"><use href="#i-note-new"/></svg></button>
         <button class="icon-btn" id="btn-settings" aria-label="Einstellungen"><svg class="ico lg"><use href="#i-gear"/></svg></button>
       </div>
     </div>
 
-    <footer class="side-foot">
-      <div class="toast" id="toast" hidden role="status">
-        <span class="toast-text" id="toast-text"></span>
-        <span class="toast-bar" id="toast-bar" hidden><span id="toast-fill"></span></span>
-        <button class="ghost" id="toast-pause" hidden>Pausieren</button>
-        <button class="ghost" id="toast-reveal" hidden>Im Ordner zeigen</button>
-      </div>
-    </footer>
   </aside>
 
   <div class="main">
     <header class="topbar" data-hook="topbar">
       <div class="zone" id="blocks-topbar" data-slot="topbar" data-label="Leiste oben" data-hook="blocks-topbar">
       <button class="icon-btn" id="btn-sidebar-open" aria-label="Seitenleiste einblenden"><svg class="ico lg"><use href="#i-panel"/></svg></button>
-      <button class="icon-btn" id="btn-back" aria-label="Zurück"><svg class="ico"><use href="#i-back"/></svg></button>
-      <button class="icon-btn" id="btn-fwd" aria-label="Vor"><svg class="ico"><use href="#i-fwd"/></svg></button>
+      <button class="icon-btn" id="btn-back" aria-label="Zurück" data-tip="Zurück. Rechtsklick: Verlauf"><svg class="ico"><use href="#i-back"/></svg></button>
+      <button class="icon-btn" id="btn-fwd" aria-label="Vor" data-tip="Vor. Rechtsklick: Verlauf"><svg class="ico"><use href="#i-fwd"/></svg></button>
       <button class="icon-btn" id="btn-reload" aria-label="Neu laden"><svg class="ico"><use href="#i-reload"/></svg></button>
 
       <div class="site" id="site">
@@ -176,15 +177,67 @@
           <b id="notes-title">Notizen</b>
           <button class="icon-btn sm" id="notes-close" aria-label="Notizen schließen"><svg class="ico"><use href="#i-x"/></svg></button>
         </header>
-        <div class="notes-body">
-          <label class="notes-lbl" for="notes-page">Seitennotiz <small id="notes-url"></small></label>
-          <textarea class="notes-area" id="notes-page" rows="5" placeholder="Notiz zu dieser Seite …"></textarea>
-          <div class="notes-hl-head" id="notes-hl-head" hidden>Markierungen auf dieser Seite</div>
-          <div class="notes-hl-list" id="notes-hl-list"></div>
-          <label class="notes-lbl" for="notes-scratch">Schnellnotizen (alle Tabs)</label>
-          <textarea class="notes-area" id="notes-scratch" rows="6" placeholder="Schneller Notizzettel …"></textarea>
-        </div>
+        <div class="notes-body" id="notes-list"></div>
+        <footer class="notes-foot">
+          <button type="button" class="ghost" id="notes-shot-add">Screenshot anheften</button>
+          <button type="button" class="ghost" id="notes-book">Notizbuch</button>
+        </footer>
       </aside>
+      <div class="note-screen" id="note-screen" data-hook="note-screen" hidden>
+        <nav class="nf" id="nb-folders" aria-label="Ordner" data-hook="note-folders"></nav>
+        <aside class="nb" aria-label="Notizbuch" data-hook="notebook">
+          <div class="nb-head">
+            <input class="field" id="nb-q" type="search" placeholder="Suchen" aria-label="Notizbuch durchsuchen" autocomplete="off" spellcheck="false">
+            <button type="button" class="icon-btn" id="nb-new" aria-label="Neue Notiz" title="Neue Notiz"><svg class="ico lg"><use href="#i-note-new"/></svg></button>
+          </div>
+          <div class="nb-list" id="nb-list"></div>
+        </aside>
+        <section class="sheet" aria-label="Notiz" data-hook="sheet">
+          <div class="sheet-tools" id="sheet-tools" role="toolbar" aria-label="Formatierung">
+            <select class="field" id="tool-format" aria-label="Absatzformat">
+              <option value="p">Text</option><option value="h1">Titel</option><option value="h2">Überschrift</option><option value="blockquote">Zitat</option><option value="pre">Code</option>
+            </select>
+            <span class="tool-group">
+              <button type="button" class="icon-btn sm" data-tool="mark:bold" aria-label="Fett (Strg+B)" title="Fett (Strg+B)" aria-pressed="false"><svg class="ico"><use href="#i-bold"/></svg></button>
+              <button type="button" class="icon-btn sm" data-tool="mark:italic" aria-label="Kursiv (Strg+I)" title="Kursiv (Strg+I)" aria-pressed="false"><svg class="ico"><use href="#i-italic"/></svg></button>
+              <button type="button" class="icon-btn sm" data-tool="mark:underline" aria-label="Unterstrichen (Strg+U)" title="Unterstrichen (Strg+U)" aria-pressed="false"><svg class="ico"><use href="#i-underline"/></svg></button>
+              <button type="button" class="icon-btn sm" data-tool="mark:strikeThrough" aria-label="Durchgestrichen" title="Durchgestrichen" aria-pressed="false"><svg class="ico"><use href="#i-strike"/></svg></button>
+            </span>
+            <span class="tool-group">
+              <button type="button" class="icon-btn sm" data-tool="list:check" aria-label="Checkliste" title="Checkliste" aria-pressed="false"><svg class="ico"><use href="#i-check"/></svg></button>
+              <button type="button" class="icon-btn sm" data-tool="list:bullet" aria-label="Aufzählung" title="Aufzählung" aria-pressed="false"><svg class="ico"><use href="#i-bullets"/></svg></button>
+              <button type="button" class="icon-btn sm" data-tool="list:number" aria-label="Nummerierte Liste" title="Nummerierte Liste" aria-pressed="false"><svg class="ico"><use href="#i-numbers"/></svg></button>
+            </span>
+            <span class="tool-group">
+              <button type="button" class="icon-btn sm" data-tool="table:" aria-label="Tabelle einfügen" title="Tabelle einfügen"><svg class="ico"><use href="#i-table"/></svg></button>
+              <button type="button" class="icon-btn sm" data-tool="image:" aria-label="Bild einfügen" title="Bild einfügen"><svg class="ico"><use href="#i-image"/></svg></button>
+            </span>
+            <input type="file" id="tool-file" accept="image/*" aria-label="Bild einfügen" hidden>
+            <span class="tool-end">
+              <select class="field" id="sheet-folder" aria-label="Ordner"></select>
+            </span>
+          </div>
+          <div class="sheet-scroll">
+            <time class="sheet-date" id="sheet-date"></time>
+            <div class="sheet-source" id="sheet-source" hidden>
+              <q id="sheet-quote"></q>
+              <button type="button" class="ghost" id="sheet-jump">Zur Seite</button>
+            </div>
+            <div class="sheet-area" id="sheet-area"></div>
+          </div>
+          <div class="sheet-foot">
+            <span class="tool-group" id="tools-table" role="group" aria-label="Tabelle" hidden>
+              <button type="button" class="ghost" data-tool="table:row">+ Zeile</button>
+              <button type="button" class="ghost" data-tool="table:column">+ Spalte</button>
+              <button type="button" class="ghost" data-tool="table:delete-row">− Zeile</button>
+              <button type="button" class="ghost" data-tool="table:delete-column">− Spalte</button>
+            </span>
+            <output class="sheet-state" id="sheet-state"></output>
+            <button type="button" class="ghost" id="sheet-delete" hidden>Löschen</button>
+          </div>
+        </section>
+      </div>
+
       <div class="start" id="start">
         <div class="start-clock" id="start-clock" hidden></div>
         <h1>Gusearch</h1>
@@ -208,7 +261,7 @@
         <svg class="ico lg"><use href="#i-warn"/></svg>
         <h1 id="fail-title"></h1>
         <p id="fail-hint"></p>
-        <div class="fail-actions"><button class="ghost solid" id="fail-retry">Erneut versuchen</button><button class="ghost" id="fail-archive" hidden>Archivierte Version ansehen</button></div>
+        <div class="fail-actions"><button class="ghost solid" id="fail-retry">Erneut versuchen</button><button class="ghost" id="fail-back" hidden>Zurück</button><button class="ghost" id="fail-archive" hidden>Archivierte Version ansehen</button></div>
       </div>
 
       <div class="settings" id="settings" hidden>
@@ -564,6 +617,13 @@
   <button class="layout-x" id="layout-x" hidden aria-label="Ausblenden"><svg class="ico"><use href="#i-x"/></svg></button>
   <!-- Drag to change the width of the sidebar; double click resets it. -->
   <div class="side-resize" id="side-resize" role="separator" aria-orientation="vertical" aria-label="Breite der Seitenleiste ändern" tabindex="0"></div>
+      <div class="toast" id="toast" hidden role="status">
+  <span class="toast-text" id="toast-text"></span>
+  <span class="toast-bar" id="toast-bar" hidden><span id="toast-fill"></span></span>
+  <button class="ghost" id="toast-pause" hidden>Pausieren</button>
+          <button class="ghost" id="toast-cancel" hidden>Abbrechen</button>
+  <button class="ghost" id="toast-reveal" hidden>Im Ordner zeigen</button>
+</div>
   <div class="tip" id="tip" role="tooltip" hidden></div>
 
   <div class="overlay" id="overlay" hidden>
@@ -624,7 +684,6 @@
       <div class="pop-foot">
         <button class="ghost" id="tab-overlay-focus" title="Fokus-Modus: nur die Seite, alle Leisten ausgeblendet (Strg+Umschalt+F)"><svg class="ico"><use href="#i-focus"/></svg>Fokus</button>
         <button class="ghost" id="tab-overlay-close-all" title="Alle Tabs schließen"><svg class="ico"><use href="#i-trash"/></svg>Alle schließen</button>
-        <button class="ghost solid" id="tab-overlay-done">Fertig</button>
       </div>
     </div>
   </div>
@@ -636,7 +695,7 @@
         <span class="si-badge" id="si-sec"></span>
       </div>
       <div class="si-stat" id="si-blocked"></div>
-      <p class="lede">Die Liste zeigt häufig blockierte Anfrage-Hosts, nicht die einzelne Filterregel. Der Blocker-Schalter hier gilt nur für diese Website und lädt sie neu. Für alle Websites lässt sich der Blocker in den Einstellungen ausschalten.</p>
+      <p class="lede">Gezählt werden blockierte Anfrage-Hosts, nicht die einzelne Filterregel.</p>
       <div class="si-hosts" id="si-hosts" hidden></div>
       <div class="pop-actions">
         <div class="row"><label class="si-lbl" for="si-zoom"><svg class="ico"><use href="#i-zoom-in"/></svg>Zoom für diese Website</label><select class="field pick si-zoom" id="si-zoom" aria-label="Zoom für diese Website"><option value="80">80 %</option><option value="90">90 %</option><option value="100">100 %</option><option value="110">110 %</option><option value="125">125 %</option><option value="150">150 %</option><option value="175">175 %</option><option value="200">200 %</option></select></div>
@@ -646,7 +705,7 @@
         <div class="row"><span class="si-lbl"><svg class="ico"><use href="#i-code"/></svg>JavaScript erlauben</span><button class="switch" role="switch" aria-checked="true" aria-label="JavaScript erlauben" id="si-js"></button></div>
         <div class="row"><span class="si-lbl"><svg class="ico"><use href="#i-clock"/></svg>Im Verlauf speichern</span><button class="switch" role="switch" aria-checked="true" aria-label="Im Verlauf speichern" id="si-history"></button></div>
         <div class="row"><span class="si-lbl"><svg class="ico"><use href="#i-eye-off"/></svg>Seitenelemente</span><button class="ghost" id="si-hide">Ausblenden …</button><button class="ghost" id="si-reset-hidden" hidden>Zurücksetzen</button></div>
-        <p class="lede">Das Ausblenden wirkt sofort und wird nur für diese Website gespeichert. Zurücksetzen entfernt alle ausgeblendeten Elemente hier. Es werden keine Mod-Skripte installiert.</p>
+        <p class="lede">Alles hier gilt nur für diese Website.</p>
       </div>
       <div class="si-permissions" id="si-permissions" hidden></div>
       <div class="pop-foot">

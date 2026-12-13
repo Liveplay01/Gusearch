@@ -11,7 +11,7 @@ type Saved = { url: string; keyEnc: string; device: string; rev: number; meta: M
 
 export type SyncHost = {
   read: () => LocalState
-  write: (s: LocalState) => void
+  write: (s: LocalState, before: LocalState) => void // `before` is what the pass started from: edits made meanwhile must survive
   intervalMinutes: () => number
   onStatus: (s: SyncStatus) => void
 }
@@ -91,7 +91,7 @@ export class SyncService {
     this.timer?.unref()
   }
 
-  // Called after local edits to bookmarks, spaces or pins: one pass a few seconds later, however many edits came in.
+  // Called after local edits to bookmarks, spaces, pins or notes: one pass a few seconds later, however many edits came in.
   kick(): void {
     if (!this.saved) return
     clearTimeout(this.kickTimer)
@@ -107,8 +107,9 @@ export class SyncService {
     this.busy = true
     this.emit()
     try {
-      const r = await syncOnce({ transport: new HttpTransport(s.url, deriveKeys(key).token), keys: deriveKeys(key), device: s.device, rev: s.rev, meta: s.meta, state: this.host.read(), now: Date.now(), force })
-      if (r.applied > 0) this.host.write(r.state)
+      const before = this.host.read()
+      const r = await syncOnce({ transport: new HttpTransport(s.url, deriveKeys(key).token), keys: deriveKeys(key), device: s.device, rev: s.rev, meta: s.meta, state: before, now: Date.now(), force })
+      if (r.applied > 0) this.host.write(r.state, before)
       s.rev = r.rev
       s.meta = r.meta
       s.lastSync = Date.now()

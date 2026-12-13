@@ -5,7 +5,7 @@ import { shouldTranslatePage, siteOf, textFragmentUrl } from '../core/urltools.t
 import { planMenu, selectionKind, selectionResult, type Section } from '../core/contextmenu.ts'
 import type { TidyTab } from '../core/tidy.ts'
 import { maxAwakeFor, needsTrim, nextActiveAfterClose, overflowToSleep, shouldSleep, sleepMinutesFor } from '../core/tabs.ts'
-import { resolveInput, SETTINGS_URL } from '../core/address.ts'
+import { isOwnPage, noteUrl, resolveInput, SETTINGS_URL } from '../core/address.ts'
 import { cleanUrl } from '../core/cleanlink.ts'
 import { applyRewrite, type Rewrite } from '../core/rewrite.ts'
 import { popupAllowed } from '../core/popups.ts'
@@ -69,8 +69,10 @@ export type TabHost = {
   gesture?: (strokes: string[]) => string | null // what the strokes do (action, command or a built-in), null = nothing
   runGesture?: (id: string) => void
   onOpenCommand?: () => void
-  onContextHighlight?: (wc: WebContents, text: string) => void
+  onContextHighlight?: (wc: WebContents, text: string, write: boolean) => void
+  onPageClick?: (wc: WebContents, x: number, y: number) => void
   onPopupBlocked?: () => void
+  say?: (text: string) => void // a short confirmation in the toast: copying says so
   sleepAfterMinutes: (spaceId: string) => number
   keepAwakeFor?: (url: string) => boolean // persistent website exception, in addition to the one-tab switch
   maxAwake?: () => number // cap on tabs with a live renderer; 0 or missing = no cap
@@ -83,6 +85,7 @@ export type TabHost = {
   onFullscreen: (on: boolean) => void
   isBookmarked: (url: string) => boolean
   settingsOpen: () => boolean
+  restack?: () => void // views that float above the page go back on top
   blockedCount?: (wcId: number) => number
   onMainNavigation?: (wcId: number) => void
   onFavicon?: (wc: WebContents, urls: string[], priv: boolean) => void
@@ -99,8 +102,8 @@ export type TabHost = {
 }
 
 const BLANK = 'about:blank'
-const PAGE_RADIUS = 12 // the page card; keep in sync with --radius-md in tokens.css
-const hasPage = (url: string): boolean => url !== BLANK && url !== SETTINGS_URL // only these ever get a renderer of their own
+const PAGE_RADIUS = 12 // the floating preview card; a tab page is square here, main/corners.ts rounds the side facing the tabs
+const hasPage = (url: string): boolean => url !== BLANK && !isOwnPage(url) // only these ever get a renderer of their own
 
 let nextTabId = 1 // one counter for all windows: thumbnails and permission prompts are keyed by tab id
 
@@ -234,12 +237,12 @@ export class TabManager {
         const v = this.tabs.get(id)?.view
         if (!v) return
         v.setBounds({ x: this.rect.x + (i === 0 ? 0 : left + gap), y: this.rect.y, width: i === 0 ? left : this.rect.width - left - gap, height: this.rect.height })
-        v.setBorderRadius(PAGE_RADIUS)
+        v.setBorderRadius(0)
       })
       return
     }
     t.view.setBounds(this.rect)
-    t.view.setBorderRadius(PAGE_RADIUS)
+    t.view.setBorderRadius(0)
   }
 
   private showsPage(t: Tab | undefined): boolean {
@@ -260,6 +263,7 @@ export class TabManager {
       if (t?.view && this.showsPage(t)) this.h.win.contentView.addChildView(t.view)
     }
     if (this.peekView) this.h.win.contentView.addChildView(this.peekView.view) // the preview stays on top of the page
+    this.h.restack?.()
     this.layout()
   }
 
@@ -408,6 +412,7 @@ export class TabManager {
       if (r === 0) e.preventDefault() // preventDefault = ignore the page's objection
     })
     wc.on('found-in-page', (_e, r) => this.h.onFind({ active: r.activeMatchOrdinal, total: r.matches }))
+    wc.on('before-mouse-event', (_e, m) => { if (m.type === 'mouseDown' && m.button === 'left') this.h.onPageClick?.(wc, m.x, m.y) })
     wc.on('before-input-event', (e, input) => {
       if (input.type === 'keyDown' && this.h.onKey(input, wc)) e.preventDefault()
     })
@@ -449,6 +454,7 @@ export class TabManager {
     })
     const parentId = this.idByWc(wc)
     const cmd = (id: string) => () => this.h.runCommand?.(id)
+    const copy = (text: string, done: string) => () => { clipboard.writeText(text); this.h.say?.(done) }
     const sep: Electron.MenuItemConstructorOptions = { type: 'separator' }
     const media = (code: string) => () => { void wc.executeJavaScript(`(()=>{const e=document.elementFromPoint(${Math.round(p.x)},${Math.round(p.y)});const m=(e&&e.closest&&e.closest('video,audio'))||document.querySelector('video,audio');if(!m)return;${code}})()`, true).catch(() => {}) }
     const sections: Record<Section, () => Electron.MenuItemConstructorOptions[]> = {
@@ -469,16 +475,16 @@ export class TabManager {
         const kind = selectionKind(sel)
         const calc = selectionResult(sel)
         const out: Electron.MenuItemConstructorOptions[] = [{ label: 'Kopieren', role: 'copy' }]
-        if (calc) out.push({ label: `= ${calc} kopieren`, click: () => clipboard.writeText(calc) })
+        if (calc) out.push({ label: `= ${calc} kopieren`, click: copy(calc, 'Ergebnis kopiert') })
         if (kind === 'url') out.push({ label: 'Adresse in neuem Tab öffnen', click: () => this.create(this.clean(sel), false, '', { afterTabId: parentId }) })
         else if (kind === 'email') out.push({ label: 'E-Mail schreiben', click: () => this.openMail(`mailto:${sel}`) })
-        else if (kind === 'phone') out.push({ label: 'Nummer kopieren (ohne Leerzeichen)', click: () => clipboard.writeText(sel.replace(/[^\d+]/g, '')) })
+        else if (kind === 'phone') out.push({ label: 'Nummer kopieren (ohne Leerzeichen)', click: copy(sel.replace(/[^\d+]/g, ''), 'Nummer kopiert') })
         if (kind !== 'url') {
           const searchSpace = parentId === undefined ? this.currentSpace(this.h.spaceId()) : (this.tabs.get(parentId)?.spaceId ?? this.currentSpace(this.h.spaceId()))
           out.push({ label: `"${short}" suchen`, click: () => this.create(this.h.engine(searchSpace).template.replace('%s', encodeURIComponent(sel)), false, '', { afterTabId: parentId, priv }) })
           if (!priv) out.push({ label: `"${short}" privat suchen`, click: () => this.create(this.h.engine(searchSpace).template.replace('%s', encodeURIComponent(sel)), false, '', { priv: true }) })
         }
-        if (page) out.push(sep, { label: 'Textstelle markieren', click: () => this.h.onContextHighlight?.(wc, sel) }, { label: 'Link zu dieser Textstelle kopieren', click: () => { const l = textFragmentUrl(url, sel); if (l) clipboard.writeText(l) } })
+        if (page) out.push(sep, { label: 'Textstelle markieren', click: () => this.h.onContextHighlight?.(wc, sel, false) }, { label: 'Notiz zur Textstelle', click: () => this.h.onContextHighlight?.(wc, sel, true) }, { label: 'Link zu dieser Textstelle kopieren', click: () => { const l = textFragmentUrl(url, sel); if (l) copy(l, 'Link zur Textstelle kopiert')(); else this.h.say?.('Für diese Stelle lässt sich kein Link bilden') } })
         return out
       },
       link: () => [
@@ -486,20 +492,20 @@ export class TabManager {
         { label: 'Link als Vorschau öffnen', click: () => this.peek(p.linkURL) },
         ...(priv ? [] : [{ label: 'Link in privatem Tab öffnen', click: () => this.create(this.clean(p.linkURL), false, '', { priv: true }) }]),
         { label: 'Link zur Leseliste', click: () => this.h.readLater?.(this.clean(p.linkURL), p.linkText) },
-        { label: 'Link-Adresse kopieren', click: () => clipboard.writeText(this.clean(p.linkURL)) },
-        ...(p.linkText.trim() ? [{ label: 'Als Markdown-Link kopieren', click: () => clipboard.writeText(`[${p.linkText.trim().replace(/[[\]]/g, '')}](${this.clean(p.linkURL)})`) }] : []),
+        { label: 'Link-Adresse kopieren', click: copy(this.clean(p.linkURL), 'Link kopiert') },
+        ...(p.linkText.trim() ? [{ label: 'Als Markdown-Link kopieren', click: copy(`[${p.linkText.trim().replace(/[[\]]/g, '')}](${this.clean(p.linkURL)})`, 'Markdown-Link kopiert') }] : []),
       ],
       image: () => [
         { label: 'Bild in neuem Tab öffnen', click: () => this.create(p.srcURL, false, '', { afterTabId: parentId }) },
-        { label: 'Bild kopieren', click: () => wc.copyImageAt(p.x, p.y) },
+        { label: 'Bild kopieren', click: () => { wc.copyImageAt(p.x, p.y); this.h.say?.('Bild kopiert') } },
         { label: 'Bild speichern', click: () => wc.downloadURL(p.srcURL) },
-        { label: 'Bildadresse kopieren', click: () => clipboard.writeText(p.srcURL) },
+        { label: 'Bildadresse kopieren', click: copy(p.srcURL, 'Bildadresse kopiert') },
       ],
       media: () => [
         { label: 'Wiedergabe / Pause', click: media('m.paused?m.play():m.pause()') },
         { label: 'Geschwindigkeit', submenu: [0.5, 0.75, 1, 1.25, 1.5, 2].map((r) => ({ label: `${r}×`, click: media(`m.playbackRate=${r}`) })) },
         { label: 'Wiederholen', type: 'checkbox', checked: !!p.mediaFlags.isLooping, click: media('m.loop=!m.loop') },
-        { label: p.mediaType === 'video' ? 'Video-Adresse kopieren' : 'Audio-Adresse kopieren', click: () => clipboard.writeText(p.srcURL) },
+        { label: p.mediaType === 'video' ? 'Video-Adresse kopieren' : 'Audio-Adresse kopieren', click: copy(p.srcURL, 'Adresse kopiert') },
         { label: 'Medium speichern', click: () => wc.downloadURL(p.srcURL) },
         ...(p.mediaType === 'video' ? [{ label: 'Bild-in-Bild', click: () => { void wc.executeJavaScript(PIP, true).catch(() => {}) } }] : []),
       ],
@@ -511,7 +517,7 @@ export class TabManager {
       ],
       page: () => [
         { label: this.h.isBookmarked(url) ? 'Lesezeichen entfernen' : 'Lesezeichen setzen', enabled: page, click: () => this.h.runAction?.('bookmark') },
-        { label: 'Adresse kopieren', click: () => clipboard.writeText(url) },
+        { label: 'Adresse kopieren', click: copy(url, 'Adresse kopiert') },
         { label: 'Seite speichern unter …', enabled: page, click: () => this.h.runAction?.('save_page') },
         { label: 'Drucken …', click: () => wc.print() },
       ],
@@ -577,6 +583,30 @@ export class TabManager {
     if (focus) this.activate(t.id)
     else this.h.onChange()
     return t.id
+  }
+
+  // One tab per open note: this note's tab comes to the front, or one is made.
+  openNote(id: string, title: string): void {
+    const space = this.currentSpace(this.h.spaceId())
+    const tab = this.inSpace(space).find((i) => this.tabs.get(i)!.url === noteUrl(id)) ?? this.createSleeping(noteUrl(id), title, space)
+    if (tab !== this.active) this.activate(tab)
+    else this.h.onChange()
+  }
+
+  // The note tab in front shows another note: same tab, new address.
+  showNote(id: string, title: string): boolean {
+    const t = this.current()
+    if (!t || !isOwnPage(t.url) || t.url === SETTINGS_URL) return false
+    t.url = noteUrl(id)
+    t.title = title
+    this.h.onChange()
+    return true
+  }
+
+  titleOwnPage(url: string, title: string): void {
+    let changed = false
+    for (const t of this.tabs.values()) if (t.url === url && t.title !== title) { t.title = title; changed = true }
+    if (changed) this.h.onChange()
   }
 
   // One settings tab per space: it is brought to the front, or made.
@@ -649,7 +679,7 @@ export class TabManager {
   tidyView(spaceId: string): TidyTab[] {
     return this.inSpace(spaceId).flatMap((id) => {
       const t = this.tabs.get(id)
-      return t && !t.priv && t.url !== SETTINGS_URL ? [{ id, url: t.url, pinned: !!t.pinId, active: id === this.active || !!this.pair?.includes(id), keepAwake: !!t.keepAwake || !!this.h.keepAwakeFor?.(t.url), audible: t.audible, lastActive: t.lastActive, grouped: !!t.groupId }] : []
+      return t && !t.priv && !isOwnPage(t.url) ? [{ id, url: t.url, pinned: !!t.pinId, active: id === this.active || !!this.pair?.includes(id), keepAwake: !!t.keepAwake || !!this.h.keepAwakeFor?.(t.url), audible: t.audible, lastActive: t.lastActive, grouped: !!t.groupId }] : []
     })
   }
 
@@ -713,7 +743,7 @@ export class TabManager {
   }
 
   // A mailto: link goes to the chosen webmail, or to the system's mail app when none is set.
-  private openMail(url: string): void {
+  openMail(url: string): void {
     const target = mailUrl(url, this.h.mailTemplate?.() ?? '')
     if (target) this.create(target, true)
     else void shell.openExternal(url)
@@ -763,7 +793,7 @@ export class TabManager {
     if (!t) { this.create(input, true); return }
     const url = this.resolve(input, t.spaceId)
     if (url === BLANK) return
-    if (t.url === SETTINGS_URL) t.title = '' // the tab turns into a normal page
+    if (isOwnPage(t.url)) t.title = '' // the tab turns into a normal page
     t.url = url
     t.lastActive = Date.now()
     const woken = !t.view
@@ -1104,8 +1134,8 @@ export class TabManager {
     if (this.pair) { this.pair = null; this.syncVisibility(); this.h.onChange(); return true }
     const cur = this.current()
     if (!cur) return false
-    const ids = this.inSpace(cur.spaceId).filter((i) => !this.tabs.get(i)!.priv === !cur.priv && this.tabs.get(i)!.url !== SETTINGS_URL)
-    if (ids.length < 2 || cur.url === SETTINGS_URL) return false
+    const ids = this.inSpace(cur.spaceId).filter((i) => !this.tabs.get(i)!.priv === !cur.priv && !isOwnPage(this.tabs.get(i)!.url))
+    if (ids.length < 2 || isOwnPage(cur.url)) return false
     const other = ids[(ids.indexOf(cur.id) + 1) % ids.length]!
     this.pair = [cur.id, other]
     this.ensureView(other)
@@ -1119,7 +1149,7 @@ export class TabManager {
   splitWith(id: number): boolean {
     const cur = this.current()
     const target = this.tabs.get(id)
-    if (!cur || !target || cur.id === target.id || cur.spaceId !== target.spaceId || cur.priv !== target.priv || cur.url === SETTINGS_URL || target.url === SETTINGS_URL) return false
+    if (!cur || !target || cur.id === target.id || cur.spaceId !== target.spaceId || cur.priv !== target.priv || isOwnPage(cur.url) || isOwnPage(target.url)) return false
     this.pair = [cur.id, target.id]
     this.ensureView(cur.id)
     this.ensureView(target.id)
@@ -1183,6 +1213,7 @@ export class TabManager {
     })
     this.h.win.contentView.addChildView(view)
     view.setBorderRadius(PAGE_RADIUS)
+    this.h.restack?.()
     this.layoutPeek()
     wc.loadURL(this.clean(url)).catch(() => {})
     wc.focus()

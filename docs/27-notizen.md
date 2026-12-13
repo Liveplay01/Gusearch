@@ -1,0 +1,45 @@
+# 27 – Notizen
+
+Ein Blatt zum Losschreiben, mit den Werkzeugen, die man aus Apple Notizen kennt. Weniger, aber besser: kein Titelfeld, kein Speichern-Knopf, keine Tags, keine Farbwahl.
+
+## Was eine Notiz ist
+
+Formatierter Text, optional in einem Ordner und optional zu einer Seite und einer Textstelle. Bilder und Screenshots stehen im Text. Die erste Zeile ist ihr Name.
+
+| Ansicht | Zweck | Öffnen |
+|---|---|---|
+| Note-Tab | Gedanken aufschreiben. Ordner, Liste nach Datum mit Suche, Blatt | Knopf „Neue Notiz“, `Strg+Umschalt+E` |
+| Seitenpanel | Notizen zur Seite daneben, während man liest | Notiz-Knopf oben, `Strg+Umschalt+M` |
+| Auf der Seite | Markierte Textstelle. Klick auf die Markierung öffnet ihre Notiz | Text markieren, Rechtsklick |
+
+## Schreiben
+
+- Titel, Überschrift, Zitat, Code; fett, kursiv, unterstrichen, durchgestrichen; Links.
+- Checklisten, Aufzählungen, nummerierte Listen, Tabellen, Bilder.
+- Am Zeilenanfang: `# `, `## `, `> `, `- `, `1. `, `[] `.
+- Kästchen: Klick oder `Strg+Enter` hakt ab. `Tab` rückt Listen ein und springt in Tabellen weiter.
+
+Gespeichert wird Markdown (`app/src/core/richtext.ts`). Der Editor ist eigener Code auf `contenteditable`, ohne neue Abhängigkeit (`app/src/ui/editor.ts`).
+
+## Ordnen
+
+Ordner und Suche. Ein Ordner besteht, solange eine Notiz darin liegt. Löschen fragt einmal nach und ist dann endgültig.
+
+## Regeln
+
+- **Tippen nur in der Browser-Oberfläche, nie in der Webseite.** Sonst könnte die Seite Tastenanschläge mitlesen. Auf der Seite liegt nur die Markierung; der Text der Notiz kommt nie in die Seite.
+- **Sync überschreibt nichts.** Ändern zwei Geräte dieselbe Notiz, bleiben beide Fassungen. Die alte Datei `annotations.json` wird nur gelesen, nie überschrieben.
+- **Privat bleibt lokal.** Notizen aus privaten Tabs werden nie synchronisiert.
+- Bilder und Screenshots bleiben auf diesem Gerät.
+- Eingefügtes wird als reiner Text oder neu kodiertes Bild übernommen.
+- Der Notizblock-Baustein der Startseite ist unabhängig davon und bleibt wie er ist.
+
+## Abweichung von PRODUCT.md
+
+„Unwesentliches ist Mod oder Einstellung“: Notizen sind ab jetzt Kernfunktion (Entscheidung 13.12.2026).
+
+## Wege, die verworfen wurden
+
+- Frei verschiebbare Post-its auf der Seite: verrutschen bei anderer Fenstergröße, verdecken Inhalt, und die Seite kann mitlesen.
+- Nur das Panel ausbauen: kein Ort zum Sammeln.
+- Tags, Anpinnen, Papierkorb: gestrichen, damit es bei den typischen Werkzeugen bleibt.

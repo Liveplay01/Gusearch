@@ -192,3 +192,31 @@ test('saved sessions (snapshots) travel between devices and can be removed again
   await a.sync(40)
   assert.equal(a.state.snapshots?.length, 0)
 })
+
+const nt = (id: string, text: string, more = {}) => ({ id, text, ts: 1, updated: 1, ...more })
+
+test('notes: travel with pin and folder; private ones never leave', async () => {
+  const server = fakeServer(), k = deriveKeys(key)
+  const a = new Device('a', k, server), b = new Device('b', k, server)
+  a.state.notes = [nt('nabc1', 'hallo', { folder: 'Arbeit' }), nt('priv1', 'geheim', { local: true })]
+  await a.sync(1000)
+  await b.sync(2000)
+  assert.deepEqual(b.state.notes, [nt('nabc1', 'hallo', { folder: 'Arbeit' })])
+  await a.sync(3000)
+  assert.equal(a.state.notes.length, 2)
+})
+
+test('notes: changed on both devices, both texts survive, without piling up', async () => {
+  const server = fakeServer(), k = deriveKeys(key)
+  const a = new Device('a', k, server), b = new Device('b', k, server)
+  a.state.notes = [nt('nabc1', 'start')]
+  await a.sync(1000); await b.sync(2000)
+  a.state.notes = [nt('nabc1', 'von A', { updated: 2 })]
+  b.state.notes = [nt('nabc1', 'von B', { updated: 3 })]
+  await a.sync(3000)
+  await b.sync(4000)
+  await a.sync(5000); await b.sync(6000); await a.sync(7000)
+  const texts = (d: Device) => d.state.notes!.map((n) => n.text).sort()
+  assert.deepEqual(texts(a), ['von A', 'von B'])
+  assert.deepEqual(texts(b), ['von A', 'von B'])
+})
