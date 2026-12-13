@@ -135,6 +135,23 @@ export function parse(md: string): Block[] {
   return out
 }
 
+// What goes to the clipboard as plain text: no Markdown marks, but list items keep their bullet, number or box.
+export function plainText(blocks: Block[]): string {
+  const counts: number[] = []
+  const words = (runs: Run[]) => runs.map((r) => r.text).join('')
+  return blocks.map((b) => {
+    if (b.type !== 'number') counts.length = 'level' in b ? b.level : 0
+    if (b.type === 'image') return ''
+    if (b.type === 'code') return b.text
+    if (b.type === 'table') return b.rows.map((r) => r.map(words).join('\t')).join('\n')
+    if (!('level' in b)) return words(b.runs)
+    let mark = '•'
+    if (b.type === 'check') mark = b.done ? '[x]' : '[ ]'
+    if (b.type === 'number') { counts.length = b.level + 1; mark = `${(counts[b.level] = (counts[b.level] ?? 0) + 1)}.` }
+    return `${'  '.repeat(b.level)}${mark} ${words(b.runs)}`
+  }).join('\n')
+}
+
 // A line of plain text that starts like a list or a heading keeps being plain text.
 const guard = (s: string): string => s.replace(/^(\s*)(#{1,6} |> ?|[-*] |\||```)/, '$1\\$2').replace(/^(\s*\d{1,3})(\. )/, '$1\\$2')
 

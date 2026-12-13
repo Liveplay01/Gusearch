@@ -78,7 +78,7 @@ test('library: grouped, filterable; live blocks show values; the search block na
   await (await lib()).fill('#block-q', '')
   await h.ui.evaluate(() => window.gus.invoke('block:toggle', 'tab-count', true))
   await until(() => h.ui.evaluate(() => /^\d\d:\d\d$/.test(document.querySelector('.block[data-live="clock"] .block-label')?.textContent ?? '')), 'clock shows HH:MM')
-  await until(() => h.ui.evaluate(() => /Tabs? · \d+ schlafen/.test(document.querySelector('.block[data-live="tabcount"] .block-label')?.textContent ?? '')), 'tab count')
+  await until(() => h.ui.evaluate(() => /^\d+ Tabs?$/.test(document.querySelector('.block[data-live="tabcount"] .block-label')?.textContent ?? '')), 'tab count')
 })
 
 test('no console errors', () => assert.deepEqual(h.errors, []))

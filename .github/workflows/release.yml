@@ -26,6 +26,7 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run lists # the filter lists are not in git: without this the installer ships no blocker
+      - run: npm run ubo # uBlock Origin ships inside the installer
       - name: Installer (unsigned)
         if: ${{ env.AZURE_CLIENT_ID == '' }}
         env:

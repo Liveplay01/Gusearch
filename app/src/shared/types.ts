@@ -85,7 +85,7 @@ export type DefaultBrowserState = {
   canSet: boolean
 }
 
-export type PermissionPrompt = { id: number; origin: string; text: string }
+export type PermissionPrompt = { id: number; origin: string; text: string; install?: boolean } // install: an extension offer; text is then the whole question
 
 export type FindState = { open: boolean; active: number; total: number; focus?: boolean } // focus: asked for again (Ctrl+F), take the field
 

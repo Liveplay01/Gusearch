@@ -1,7 +1,7 @@
 // The note editor: a contenteditable that reads and writes the Markdown of core/richtext.ts. Chromium does the editing
 // (execCommand keeps its undo stack); this file only builds the DOM from blocks and reads the blocks back.
 // Pasted and dropped content enters as plain text or as a picture, so a note can never hold foreign markup.
-import { parse, serialize, type Block, type Run } from '../core/richtext.ts'
+import { parse, plainText, serialize, type Block, type Run } from '../core/richtext.ts'
 import { translateCurrent as t } from './i18n.ts'
 
 export type Format = 'p' | 'h1' | 'h2' | 'blockquote' | 'pre'
@@ -361,6 +361,27 @@ export function createEditor(root: HTMLElement, o: Options) {
     const url = a.getAttribute('href') ?? ''
     if (/^(https?:\/\/|mailto:)/i.test(url)) o.open(url)
   })
+  // Chromium's own plain text drops the list markers, so a copy that touches a list writes them itself.
+  const copy = (e: ClipboardEvent): boolean => {
+    const s = getSelection()
+    if (!caret() || !s || s.isCollapsed) return false
+    const range = s.getRangeAt(0)
+    let part: Node = range.cloneContents()
+    const at = range.commonAncestorContainer
+    let around = at instanceof Element ? at : at.parentElement!
+    const wrap = (el: Element) => { const w = el.cloneNode(false); w.appendChild(part); part = w }
+    const li = /^(UL|OL)$/.test(around.tagName) ? null : around.closest('li')
+    if (li && root.contains(li) && (range.toString() === li.textContent || (part as DocumentFragment).querySelector('li'))) { wrap(li); around = li.parentElement! }
+    if (/^(UL|OL)$/.test(around.tagName)) wrap(around)
+    const box = h('div', part)
+    if (!box.querySelector('li')) return false
+    e.preventDefault()
+    e.clipboardData?.setData('text/plain', plainText(parse(read(box))))
+    e.clipboardData?.setData('text/html', box.innerHTML)
+    return true
+  }
+  root.addEventListener('copy', copy)
+  root.addEventListener('cut', (e) => { if (copy(e)) exec('delete') })
   root.addEventListener('paste', (e) => {
     e.preventDefault()
     const image = [...(e.clipboardData?.items ?? [])].find((i) => i.type.startsWith('image/'))?.getAsFile()

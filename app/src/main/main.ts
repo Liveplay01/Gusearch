@@ -1,7 +1,7 @@
 // Gusearch main process: window, UI view, config, shortcuts, IPC. Phase 1.
 import * as electron from 'electron'
 import { isOwnPage, noteIdOf, noteUrl, SETTINGS_URL } from '../core/address.ts'
-import { app, powerMonitor, screen as displays, clipboard, ClipboardItem, BaseWindow, Menu, dialog, nativeImage, WebContentsView, globalShortcut, ipcMain, nativeTheme, session, shell } from 'electron'
+import { app, powerMonitor, screen as displays, clipboard, ClipboardItem, BaseWindow, Menu, dialog, nativeImage, WebContentsView, globalShortcut, ipcMain, nativeTheme, session, shell, protocol } from 'electron'
 import { watch, readFileSync, readdirSync, existsSync, writeFileSync, mkdirSync, rmSync, renameSync, statSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -50,7 +50,10 @@ import { TabManager, type TabHost } from './tabs.ts'
 import { installMenus, menuPicked } from './menus.ts'
 import { cancelDownload, setupDownloads, togglePause, uniquePath, type Download } from './downloads.ts'
 import { Extensions } from './extensions.ts'
+import { storeExtension } from '../core/extid.ts'
 import { Blocker } from './blocker.ts'
+import { syncUblock } from './adblock.ts'
+import { claudePreloads, setupClaude } from './claude.ts'
 import { SyncService } from './sync.ts'
 import { Favicons } from './favicons.ts'
 import { packLook, unpackLook } from '../core/lookpack.ts'
@@ -229,7 +232,7 @@ function applyConfigText(text: string): void {
     config.keywords = withBuiltinKeywords(config.keywords, config.search.builtin_keywords)
     accels = (Object.keys(ACTIONS) as ActionName[]).flatMap((a) => { const p = parseAccel(config.keys[a]); return p ? [[a, p] as [ActionName, Accel]] : [] })
     applyTheme()
-    blocker?.setEnabled(config.privacy.blocker)
+    void syncAdblock()
     applyShield()
     applyVpn()
     applyProxy()
@@ -265,6 +268,16 @@ function applyIcon(): void {
   if (!win || win.isDestroyed()) return
   const img = nativeImage.createFromPath(join(__dirname, 'icons', `gusearch-${iconVariant()}.png`))
   if (!img.isEmpty()) win.setIcon(img)
+}
+
+// GUS_NO_UBO: tests of the built-in blocker, which private tabs and isolated spaces still use.
+const uboDir = process.env.GUS_NO_UBO ? '' : join(__dirname, 'ubo').replace('app.asar', 'app.asar.unpacked') // an extension must be real files
+const blocking = (): boolean => config.privacy.blocker || config.privacy.tracker_blocker
+/** Hands the two shield switches and the per-site exceptions to both blockers. */
+function syncAdblock(): Promise<void> {
+  if (!blocker) return Promise.resolve() // config read at start, before the window: createWindow calls this again
+  blocker.setEnabled(blocking())
+  return existsSync(uboDir) ? syncUblock(session.fromPartition('persist:main'), uboDir, { ads: config.privacy.blocker, trackers: config.privacy.tracker_blocker, off: blockerOffHosts, gpc: config.privacy.send_gpc, cookies: config.privacy.block_third_party_cookies, ua: engineUa }) : Promise.resolve()
 }
 
 // One proxy for all sessions (pages, extensions and the browser's own requests); empty = the system's setting.
@@ -545,12 +558,12 @@ function buildSiteInfo(): SiteInfoState | null {
     host: host || url,
     secure: url.startsWith('https:'),
     local: host === 'localhost' || host === '127.0.0.1' || url.startsWith('file:'),
-    blocked: wc ? blocker.blocked(wc.id) : 0,
+    blocked: !wc ? 0 : wc.session === session.fromPartition('persist:main') && existsSync(uboDir) ? -1 : blocker.blocked(wc.id), // -1: uBlock filters here and counts on its own button
     blockedHosts: wc ? blocker.top(wc.id) : [],
     hiddenElements: host ? hidden[host]?.length ?? 0 : 0,
     zoom: Math.round((wc?.getZoomFactor() ?? 1) * 100),
     dusk: r.dark || (!!host && duskOn(dusk, host)),
-    blockerOff: !config.privacy.blocker,
+    blockerOff: !blocking(),
     blockerSiteOff: isExempt(url, blockerOffHosts),
     jsOff: r.js === false || (!!host && jsOffHosts.some((h) => hostMatches(host, h))),
     keepAwake: !!host && awakeHosts.some((h) => hostMatches(host, h)),
@@ -1209,6 +1222,30 @@ async function savePageDialog(): Promise<void> {
 }
 
 // ───── commands from the palette ─────
+// Opening an extension in the Web Store asks once per session, in the shell's own prompt bar, whether to install it;
+// the menu entry asks again. Leaving the page or the tab takes the question away.
+const offered = new Set<string>()
+function offerExtension(url: string, wc: Electron.WebContents | null, again = false): void {
+  if (!wc || wc !== tabs.currentWc()) return
+  const found = storeExtension(url)
+  const perm = `install:${found}`
+  for (const [id, p] of pendingPerms) if (p.shell === here && p.perm.startsWith('install:') && (p.perm !== perm || again)) { pendingPerms.delete(id); send('permission', { id, origin: '', text: '' }) }
+  if (!found || (!again && offered.has(found)) || ext.list().some((e) => e.id === found)) return
+  offered.add(found)
+  const id = ++permSeq
+  // priv: the answer is not a site permission and is never written down
+  pendingPerms.set(id, { cb: (ok) => { if (ok) void installOffered(found) }, wcId: wc.id, origin: url, perm, priv: true, shell: here })
+  send('permission', { id, origin: url, text: 'Diese Erweiterung installieren?', install: true } satisfies PermissionPrompt)
+}
+async function installOffered(extId: string): Promise<void> {
+  const id = 'extins' + Date.now()
+  toast({ id, text: 'Erweiterung' })
+  const done = await ext.install(extId)
+  loadBlocks(); sendConfig()
+  const name = ext.list().find((e) => e.id === extId)?.name ?? 'Erweiterung'
+  toast({ id, text: done.ok ? `${name} installiert` : done.error ?? 'Installation fehlgeschlagen', done: true, ok: false })
+}
+
 // Extensions of another browser on this PC are installed again from the Chrome Web Store, after one question.
 async function importExtensions(): Promise<void> {
   const say = (text: string) => toast({ id: 'extimp' + Date.now(), text, done: true, ok: false })
@@ -1722,9 +1759,15 @@ function mainMenu(): Menu {
       cmd('Offene Tabs exportieren …', 'export_tabs', true),
       cmd('Aus Arc importieren …', 'import_arc', true),
       cmd('Passwörter aus CSV importieren …', 'import_passwords', true),
-      cmd('Erweiterungen aus anderem Browser …', 'import_extensions', true),
     ] },
     passwordMenu(),
+    { label: 'Erweiterungen', submenu: [
+      { label: 'Erweiterungen verwalten …', click: () => { setScreen('settings'); send('settings-page', 'erweiterungen') } },
+      { label: 'Chrome Web Store öffnen', click: () => { setScreen('browse'); tabs.ensureView(tabs.create('https://chromewebstore.google.com/', true)) } },
+      { label: 'Diese Erweiterung installieren …', enabled: !!storeExtension(cur?.url ?? ''), click: () => offerExtension(cur?.url ?? '', tabs.currentWc() ?? null, true) },
+      { type: 'separator' },
+      cmd('Erweiterungen aus anderem Browser …', 'import_extensions', true),
+    ] },
     item('Verlauf', 'library'),
     item('Downloads', 'downloads'),
     item('Neue Notiz', 'new_note'),
@@ -1758,10 +1801,18 @@ function mainMenu(): Menu {
 // Right click on a bar, the sidebar or the start page: the things people change most, without opening the settings.
 function shellMenu(): Menu {
   const a = config.appearance
+  const cur = tabs.current()
   const choose = (section: string, key: string, options: [string, string][], now: string): Electron.MenuItemConstructorOptions[] =>
     options.map(([label, value]) => ({ label, type: 'radio', checked: value === now, click: () => setConfigValue(section, key, value) }))
   return Menu.buildFromTemplate([
     { label: 'Neuer Tab', ...accelOf('new_tab'), click: () => run('new_tab') },
+    { label: 'Neuer privater Tab', ...accelOf('private_tab'), click: () => run('private_tab') },
+    { label: 'Neue Notiz', ...accelOf('new_note'), click: () => run('new_note') },
+    { label: 'Neue Tab-Gruppe', enabled: !!cur && !cur.priv && !cur.pinId && !cur.groupId, click: () => void runCommand('group_tab') },
+    { type: 'separator' },
+    { label: 'Geschlossenen Tab wiederherstellen', ...accelOf('reopen_tab'), enabled: tabs.recentlyClosed(1).length > 0, click: () => run('reopen_tab') },
+    { label: 'Alle Tabs als Lesezeichen speichern', click: () => void runCommand('bookmark_all') },
+    { type: 'separator' },
     { label: 'Layout anpassen …', click: () => setScreen('layout') },
     { label: 'Seitenleiste ein/aus', ...accelOf('toggle_sidebar'), click: () => send('sidebar') },
     { type: 'separator' },
@@ -2494,7 +2545,7 @@ function registerIpc(): void {
     blockerOffHosts = covering.length ? blockerOffHosts.filter((x) => !covering.includes(x)) : toggleExempt(blockerOffHosts, host)
     data.write('blockeroff.json', JSON.stringify(blockerOffHosts))
     blocker.reset(wc.id)
-    wc.reload()
+    void syncAdblock().then(() => wc.reload())
     return buildSiteInfo()
   }
   // Right click on the VPN or blocker button: what it is doing now, and the switches for it.
@@ -2505,10 +2556,11 @@ function registerIpc(): void {
     const info = (label: string): Electron.MenuItemConstructorOptions => ({ label: t(label), enabled: false })
     const items: Electron.MenuItemConstructorOptions[] = []
     if (kind === 'blocker') {
-      const on = config.privacy.blocker
+      const ads = config.privacy.blocker, trackers = config.privacy.tracker_blocker
       // Switches only. What was blocked is counted in one place: Website-Info.
-      items.push({ label: t('Werbeblocker an'), type: 'checkbox', checked: on, click: () => void setConfigValue('privacy', 'blocker', !on) })
-      if (on && wc && exemptHost(url)) items.push({ label: t('Auf dieser Website blockieren'), type: 'checkbox', checked: !isExempt(url, blockerOffHosts), click: () => void toggleSiteBlocker() })
+      items.push({ label: t('Werbung blockieren'), type: 'checkbox', checked: ads, click: () => void setConfigValue('privacy', 'blocker', !ads) },
+        { label: t('Tracker blockieren'), type: 'checkbox', checked: trackers, click: () => void setConfigValue('privacy', 'tracker_blocker', !trackers) })
+      if (blocking() && wc && exemptHost(url)) items.push({ label: t('Auf dieser Website blockieren'), type: 'checkbox', checked: !isExempt(url, blockerOffHosts), click: () => void toggleSiteBlocker() })
       items.push({ type: 'separator' }, { label: t('Website-Info und Datenschutz'), enabled: /^https?:/i.test(url), click: () => void runCommand('site_info') })
     } else {
       const on = config.privacy.vpn
@@ -2687,7 +2739,7 @@ function openWindow(state: SavedWindow, first: boolean): Shell {
     win: w, ui: u,
     sessionFor,
     spaceId: () => ws.spaces[0]!.id,
-    onClosed: (title) => { undoBatch = 0; send('toast', { id: 'closed', text: title ? `Geschlossen: ${title}` : 'Tab geschlossen', done: true, ok: false, undo: true }) },
+    onClosed: () => { undoBatch = 0 },
     onPrivateEmpty: () => {
       if (shells.some((x) => x.tabs.list().some((t) => t.priv))) return // another window still has private tabs
       void privSes.clearStorageData(); void privSes.clearCache()
@@ -2695,10 +2747,11 @@ function openWindow(state: SavedWindow, first: boolean): Shell {
     blockedCount: (id) => blocker.blocked(id),
     onMainNavigation: (id) => blocker.reset(id),
     onLinkHover: (url, ses) => preconnectOrigin(url, undefined, ses),
+    onUrl: (url, wc) => offerExtension(url, wc),
     onPageReady: applySiteRules,
     onFavicon: (wc, urls, priv) => { if (!priv) { const h = hostOf(wc.getURL()); if (h) void favicons.fetchFor(h, urls, wc.session) } },
     onViewCreated: (wc) => { wc.setWebRTCIPHandlingPolicy(webRtcPolicy()); ext.addTab(wc, w) },
-    onActivated: (wc) => { ext.selectTab(wc); denyPendingExcept(wc.id) },
+    onActivated: (wc) => { ext.selectTab(wc); denyPendingExcept(wc.id); offerExtension(wc.getURL(), wc) },
     engine: (spaceId) => {
       const sid = spaceId ?? tabs?.current?.()?.spaceId
       const space = sid ? ws.spaces.find((s) => s.id === sid) : undefined
@@ -2838,7 +2891,8 @@ function createWindow(): void {
     s.setPermissionRequestHandler((wc, p, cb, details) => (wc ? askPermission(wc, p, (details as { requestingUrl?: string }).requestingUrl ?? '', priv, cb) : cb(false)))
     s.setPermissionCheckHandler((_wc, p, origin) => decide(p, originOf(origin), perms) === 'allow')
     setupDownloads(s, (t) => { send('toast', t) }, (id, p) => revealable.set(id, p), recordDownload, { dir: () => config.downloads.dir, ask: () => config.downloads.ask, sort: () => config.downloads.sort, parent: () => win, retry: (id, run) => toastActions.set(id, run) })
-    setupHeaders(s, { engineUa, gpc: () => config.privacy.send_gpc, blockThirdPartyCookies: () => config.privacy.block_third_party_cookies })
+    // uBlock applies these rules itself on its session: an app listener would switch its blocking off.
+    if (priv || s !== ses || !existsSync(uboDir)) setupHeaders(s, { engineUa, gpc: () => config.privacy.send_gpc, blockThirdPartyCookies: () => config.privacy.block_third_party_cookies })
     setupScreenShare(s)
     s.setSpellCheckerEnabled(spellLangs().length > 0)
     if (wantedProxy()) void s.setProxy(proxyConfig(wantedProxy())).catch(() => {})
@@ -2849,20 +2903,29 @@ function createWindow(): void {
   configureSession(ses, false)
   configureSession(privSes, true)
 
-  blocker = new Blocker([ses, privSes], () => { countBlocked(); pushBlockedSoon() }, (top) => isExempt(top, blockerOffHosts))
-  blocker.setEnabled(config.privacy.blocker)
+  // With uBlock shipped, the built-in blocker only covers private tabs and isolated spaces (see adblock.ts).
+  blocker = new Blocker(existsSync(uboDir) ? [privSes] : [ses, privSes], () => { countBlocked(); pushBlockedSoon() }, (top) => isExempt(top, blockerOffHosts))
+  blocker.setEnabled(blocking())
   // Load before any tab navigates, so not even the first request skips the filter. The shipped engine deserialises in tens of ms;
   // without it (no `npm run lists` yet) the lists are parsed from text, which takes seconds on the first start.
   try {
     if (!blocker.load(join(__dirname, 'lists'), data.path('blocker.bin'), data.path('lists-live.bin'))) console.warn('blocker: no lists found, run `npm run lists`')
   } catch (e) { console.error('blocker:', e) }
   T('blocker')
+  claudePreloads(ses) // before and after the extension library
   ext = new Extensions(ses, data.dir, {
     window: () => focused!.win,
     createTab: (url, active) => within(focused!, () => tabs.ensureView(tabs.create(url, active))),
     selectTab: (wc) => { const s = shellOf(wc); if (s) within(s, () => tabs.activateByWc(wc)) },
     removeTab: (wc) => { const s = shellOf(wc); if (s) within(s, () => tabs.closeByWc(wc)) },
   })
+  ext.enableApis()
+  claudePreloads(ses)
+  setupClaude(ses, {
+    windowOf: (wc) => ext.windowOf(wc),
+    setPanel: (wc, panel) => { const s = shellOf(wc); if (s) within(s, () => tabs.setSide(panel)) },
+  })
+  if (existsSync(uboDir)) { void syncAdblock().then(() => { loadBlocks(); sendConfig() }) }
   void ext.load()?.then(() => { loadBlocks(); sendConfig() }).catch((e) => console.error('extensions:', e)) // each extension with a button becomes an item of its own
   T('blocker+ext')
 
@@ -2902,7 +2965,7 @@ function createWindow(): void {
 function scheduleListUpdates(): void {
   if (process.env.GUS_TEST_PORT) return
   const refresh = () => {
-    if (!config.privacy.blocker || !config.privacy.update_lists) return
+    if (!blocking() || !config.privacy.update_lists) return
     void refreshLists(join(__dirname, 'lists'), data.path('lists-live.bin')).then((bin) => { if (bin) blocker.swap(bin) }).catch((e) => console.warn('lists:', e instanceof Error ? e.message : e))
   }
   setTimeout(refresh, 20_000).unref()
@@ -3014,6 +3077,10 @@ function loadWidevine(): void {
     if (ok) for (const wc of electron.webContents.getAllWebContents()) if (drmService(wc.getURL())) wc.reload()
   })
 }
+// Toolbar icons of extensions come as crx:// images. The scheme must be known before the app is ready; the library
+// that serves it is loaded later, so it cannot register it itself.
+protocol.registerSchemesAsPrivileged([{ scheme: 'crx', privileges: { standard: true, secure: true, bypassCSP: true, supportFetchAPI: true } }])
+
 app.whenReady().then(async () => {
   applyStaged(app.getPath('userData')) // before any session opens its storage
   loadWidevine()

@@ -4,6 +4,7 @@
 import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseExtensionId } from '../core/extid.ts'
+import { UBO_ID } from './adblock.ts'
 import type { ElectronChromeExtensions } from 'electron-chrome-extensions'
 import type { BaseWindow, Session, WebContents } from 'electron'
 
@@ -16,6 +17,7 @@ export type ExtHost = {
   removeTab: (wc: WebContents) => void
 }
 
+const library = () => require('electron-chrome-extensions') as typeof import('electron-chrome-extensions')
 const store = () => require('electron-chrome-web-store') as typeof import('electron-chrome-web-store')
 
 export class Extensions {
@@ -30,14 +32,19 @@ export class Extensions {
     this.ses = ses
     this.host = host
     this.dir = join(profileDir, 'extensions')
+    // Serves the toolbar icons. Always and now: a page only sees protocol handlers that existed when it loaded,
+    // so registering it at the first install would leave the open window without icons.
+    library().ElectronChromeExtensions.handleCRXProtocol(ses)
     if (existsSync(this.dir) && readdirSync(this.dir).length) this.start()
   }
 
+  /** The bundled uBlock needs these APIs even when nothing else is installed. */
+  enableApis(): void { this.start() }
+
   private start(): void {
     if (this.api) return
-    const { ElectronChromeExtensions } = require('electron-chrome-extensions') as typeof import('electron-chrome-extensions')
+    const { ElectronChromeExtensions } = library()
     const { host } = this
-    ElectronChromeExtensions.handleCRXProtocol(this.ses)
     this.api = new ElectronChromeExtensions({
       session: this.ses,
       createTab: async (d) => [host.createTab(d.url ?? 'about:blank', d.active !== false), host.window() as never],
@@ -48,13 +55,18 @@ export class Extensions {
     if (this.selected && !this.selected.isDestroyed()) this.api.selectTab(this.selected)
   }
 
+  /** The window of a tab extensions know about. */
+  windowOf(wc: WebContents): BaseWindow | undefined { return this.tabs.get(wc) }
+
   addTab(wc: WebContents, win: BaseWindow): void {
+    if (wc.session !== this.ses) return // private tabs and isolated spaces: the library rejects a foreign session
     this.tabs.set(wc, win)
     wc.once('destroyed', () => this.tabs.delete(wc))
     this.api?.addTab(wc, win as never)
   }
 
   selectTab(wc: WebContents): void {
+    if (wc.session !== this.ses) return
     this.selected = wc
     this.api?.selectTab(wc)
   }
@@ -84,7 +96,7 @@ export class Extensions {
   }
 
   async remove(id: string): Promise<void> {
-    if (!/^[a-p]{32}$/.test(id)) return
+    if (!/^[a-p]{32}$/.test(id) || id === UBO_ID) return // uBlock ships with the app: the shield switches it off
     await store().uninstallExtension(id, { session: this.ses, extensionsPath: this.dir })
   }
 }

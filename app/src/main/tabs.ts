@@ -95,6 +95,7 @@ export type TabHost = {
   onLeave?: (id: number, wc: WebContents) => void // the tab in front is about to be left: a moment to take its picture
   onExternal?: (url: string) => void // a link wants another app (zoommtg:, steam: …): the shell asks first
   onLinkHover?: (url: string, session: Electron.Session) => void // connect before the click
+  onUrl?: (url: string, wc: WebContents) => void // every address a tab arrives at, also without a page load (single-page sites)
   spellcheck?: () => boolean // opt-in: the dictionaries come from a download
   readLater?: (url: string, title: string) => void
   runAction?: (action: string) => void // a shortcut action of the shell (bookmark, save_page …), for the context menu
@@ -220,9 +221,29 @@ export class TabManager {
     this.layout()
   }
 
+  // An extension's side panel (main/claude.ts): it takes the right of the page area while its tab is in front.
+  private side: { view: WebContentsView; shows: (wcId: number) => boolean } | null = null
+  setSide(side: TabManager['side']): void {
+    if (this.side) this.h.win.contentView.removeChildView(this.side.view)
+    this.side = side
+    this.layout()
+  }
+
+  /** Places or hides the side panel and returns the area left for the page. */
+  private placeSide(t: Tab | undefined): Rect {
+    const s = this.side
+    if (!s) return this.rect
+    if (this.fullscreen || !t?.view || !this.showsPage(t) || !s.shows(t.view.webContents.id)) { this.h.win.contentView.removeChildView(s.view); return this.rect }
+    const width = Math.min(400, Math.floor(this.rect.width / 2))
+    this.h.win.contentView.addChildView(s.view)
+    s.view.setBounds({ x: this.rect.x + this.rect.width - width, y: this.rect.y, width, height: this.rect.height })
+    return { ...this.rect, width: this.rect.width - width - 8 }
+  }
+
   layout(): void {
     this.layoutPeek()
     const t = this.current()
+    const rect = this.placeSide(t)
     if (!t?.view) return
     if (this.fullscreen) {
       const [w = 0, h = 0] = this.h.win.getContentSize()
@@ -241,7 +262,7 @@ export class TabManager {
       })
       return
     }
-    t.view.setBounds(this.rect)
+    t.view.setBounds(rect)
     t.view.setBorderRadius(0)
   }
 
@@ -393,9 +414,9 @@ export class TabManager {
       }
       sync()
     })
-    wc.on('did-navigate', (_e, url) => { t.url = url; if (!t.priv) this.h.onVisit(url, t.title)
+    wc.on('did-navigate', (_e, url) => { t.url = url; this.h.onUrl?.(url, wc); if (!t.priv) this.h.onVisit(url, t.title)
       sync() })
-    wc.on('did-navigate-in-page', (_e, url) => { t.url = url; sync() })
+    wc.on('did-navigate-in-page', (_e, url) => { t.url = url; this.h.onUrl?.(url, wc); sync() })
     wc.on('audio-state-changed', () => { t.audible = wc.isCurrentlyAudible(); sync() })
     wc.on('zoom-changed', (_e, dir) => this.zoomOf(wc, dir === 'in' ? 1 : -1)) // Ctrl + mouse wheel; the engine leaves the zooming to us
     wc.on('update-target-url', (_e, url) => { if (url && !t.priv) this.h.onLinkHover?.(this.clean(url), wc.session); void wc.executeJavaScript(linkStatusScript(url)).catch(() => {}) }) // the address under the mouse, like in every browser
