@@ -1,0 +1,28 @@
+name: Fehler melden
+description: Etwas funktioniert nicht.
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Gusearch-Version
+      description: Einstellungen → Über
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows-Version
+  - type: textarea
+    id: schritte
+    attributes:
+      label: Was hast du gemacht?
+      description: Schritte zum Nachstellen.
+    validations:
+      required: true
+  - type: textarea
+    id: ergebnis
+    attributes:
+      label: Was ist passiert, und was hast du erwartet?
+    validations:
+      required: true

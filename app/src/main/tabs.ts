@@ -102,11 +102,12 @@ const BLANK = 'about:blank'
 const PAGE_RADIUS = 12 // the page card; keep in sync with --radius-md in tokens.css
 const hasPage = (url: string): boolean => url !== BLANK && url !== SETTINGS_URL // only these ever get a renderer of their own
 
+let nextTabId = 1 // one counter for all windows: thumbnails and permission prompts are keyed by tab id
+
 export class TabManager {
   private tabs = new Map<number, Tab>()
   private groups: TabGroup[] = []
   private order: number[] = []
-  private nextId = 1
   active: number | null = null
   private space: string | null = null // the space in front while no tab is selected ("Neuer Tab" is highlighted instead)
   private closed: { url: string; title: string }[] = []
@@ -565,7 +566,7 @@ export class TabManager {
   }
 
   create(input: string = BLANK, focus = true, title = '', o: { priv?: boolean; spaceId?: string; pinId?: string; afterTabId?: number; customTitle?: string } = {}): number {
-    const t: Tab = { id: this.nextId++, url: BLANK, title, ...(o.customTitle ? { customTitle: o.customTitle } : {}), view: null, lastActive: Date.now(), loading: false, audible: false, spaceId: o.spaceId ?? this.currentSpace(this.h.spaceId()), pinId: o.pinId, priv: !!o.priv }
+    const t: Tab = { id: nextTabId++, url: BLANK, title, ...(o.customTitle ? { customTitle: o.customTitle } : {}), view: null, lastActive: Date.now(), loading: false, audible: false, spaceId: o.spaceId ?? this.currentSpace(this.h.spaceId()), pinId: o.pinId, priv: !!o.priv }
     this.tabs.set(t.id, t)
     const afterIdx = o.afterTabId !== undefined ? this.order.indexOf(o.afterTabId) : -1
     const after = afterIdx >= 0 ? this.tabs.get(o.afterTabId!) : undefined
@@ -599,7 +600,7 @@ export class TabManager {
 
   // Restore a tab as sleeping: no view, no renderer, until it is activated.
   createSleeping(url: string, title: string, spaceId: string, pinId?: string, lastActive = Date.now(), customTitle?: string, groupId?: string): number {
-    const t: Tab = { id: this.nextId++, url, title, ...(customTitle ? { customTitle } : {}), view: null, lastActive, loading: false, audible: false, spaceId, pinId, ...(groupId && !pinId ? { groupId } : {}), priv: false }
+    const t: Tab = { id: nextTabId++, url, title, ...(customTitle ? { customTitle } : {}), view: null, lastActive, loading: false, audible: false, spaceId, pinId, ...(groupId && !pinId ? { groupId } : {}), priv: false }
     this.tabs.set(t.id, t)
     this.order.push(t.id)
     return t.id
@@ -686,6 +687,17 @@ export class TabManager {
     if (t && hasPage(t.url)) this.create(t.url, true, t.title, { priv: t.priv, spaceId: t.spaceId, afterTabId: t.id })
   }
 
+  owns(wc: WebContents): boolean { return this.idByWc(wc) !== undefined }
+  /** The window is going away: its pages go with it. */
+  dispose(): void {
+    this.closePeek()
+    const views = [...this.tabs.values()].map((t) => { const v = t.view; t.view = null; return v })
+    this.tabs.clear()
+    this.order = []
+    this.active = null
+    this.pair = null
+    for (const v of views) v?.webContents.close()
+  }
   activateByWc(wc: WebContents): void { const id = this.idByWc(wc); if (id !== undefined) this.activate(id) }
   closeByWc(wc: WebContents): void { const id = this.idByWc(wc); if (id !== undefined) this.close(id) }
 

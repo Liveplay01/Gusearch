@@ -20,4 +20,5 @@ exports.default = async (context) => {
     return
   }
   python('-m', 'castlabs_evs.vmp', '--no-ask', 'sign-pkg', context.appOutDir) // a failure fails the build
+  python('-m', 'castlabs_evs.vmp', '--no-ask', 'verify-pkg', context.appOutDir) // and so does a signature that does not hold
 }

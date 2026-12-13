@@ -10,6 +10,8 @@ export const EXTRA_COMMANDS: Command[] = [
   { id: 'import_cookies_firefox', label: 'Cookies aus Firefox oder Zen importieren (angemeldet bleiben)' },
   { id: 'import_cookies', label: 'Cookies aus Datei importieren …' },
   { id: 'export_cookies', label: 'Cookies exportieren …' },
+  { id: 'import_passwords', label: 'Passwörter aus CSV-Datei importieren …' },
+  { id: 'import_extensions', label: 'Erweiterungen aus anderem Browser übernehmen …' },
   { id: 'import_arc', label: 'Aus Arc importieren (Spaces, Pins, offene Tabs)' },
   { id: 'export_tabs', label: 'Offene Tabs exportieren …' },
   { id: 'open_config', label: 'config.toml öffnen' },

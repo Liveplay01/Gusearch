@@ -1,0 +1,37 @@
+// Password store in the real app: a submit saves (test runs skip the dialog), a real click fills, a scripted one does not.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { launch, until, wait } from './harness.mjs'
+
+const form = `<title>Login</title><form action="/done"><input id="u" type="email" name="email"><input id="p" type="password" name="pass"><button>Los</button></form>`
+
+test('a login is saved encrypted and filled only on a real click', async () => {
+  const h = await launch({ port: 9341, pages: { '/login': form, '/done': '<title>Fertig</title>ok', '/again': form } })
+  try {
+    await h.go(`http://${h.origin}/login`)
+    const first = await until(() => h.page('/login'), 'login page')
+    await first.fill('#u', 'probe@example.com')
+    await first.fill('#p', 'geheim-123')
+    await first.press('#p', 'Enter')
+
+    const file = join(h.profile, 'passwords.json')
+    const saved = await until(() => existsSync(file) && readFileSync(file, 'utf8'), 'passwords.json')
+    assert.ok(!saved.includes('geheim-123'), 'the password must not be stored in plain text')
+    assert.equal(JSON.parse(saved).logins[0].user, 'probe@example.com')
+
+    await h.go(`http://${h.origin}/again`)
+    const second = await until(() => h.page('/again'), 'second login page')
+    await second.waitForSelector('#p')
+    await second.evaluate(() => document.getElementById('p').click())
+    await wait(500)
+    assert.equal(await second.inputValue('#p'), '', 'a scripted click must not fill')
+
+    await second.click('#p')
+    await until(async () => (await second.inputValue('#p')) === 'geheim-123', 'filled')
+    assert.equal(await second.inputValue('#u'), 'probe@example.com')
+  } finally {
+    await h.close()
+  }
+})

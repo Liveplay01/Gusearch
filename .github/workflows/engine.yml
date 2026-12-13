@@ -1,0 +1,42 @@
+name: engine
+# Once a week: is there a newer castlabs build of our Electron major? Then open a pull request with it.
+# Needs "Allow GitHub Actions to create and approve pull requests" in the repository settings.
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+jobs:
+  update:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: app
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: node scripts/widevine.mjs on
+      - id: changed
+        run: git diff --quiet package.json || echo "yes=1" >> "$GITHUB_OUTPUT"
+      - if: steps.changed.outputs.yes
+        run: npm install && npm run check && npm run build
+      - if: steps.changed.outputs.yes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./package.json').devDependencies.electron.split('#')[1]")
+          branch="engine/$version"
+          git ls-remote --exit-code origin "refs/heads/$branch" && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "Engine: Electron $version"
+          git push origin "$branch"
+          gh pr create --head "$branch" --title "Engine: Electron $version" --body "Neuer castlabs-Build. Vor dem Mergen: Netflix und Google-Anmeldung prüfen."

@@ -165,4 +165,4 @@ Der Speicher des GPU-Prozesses ist der Preis für die 60 Hz auf dieser Grafik. E
 ### Wo noch etwas liegt
 
 - Speicherdruck-Signal auf Browser-Ebene (−74 MB GPU) braucht einen offenen Debug-Port; ein eigener Weg aus Electron fehlt.
-- Jede Anfrage durchläuft zwei Listener im Hauptprozess (Blocker, Kopfzeilen für `Sec-GPC`). Das kostet pro Seite grob einige zehn Millisekunden Hauptprozess-Zeit, nicht einzeln gemessen. Der GPC-Listener ließe sich nur sparen, wenn `send_gpc` aus ist.
+- **Netzwerkfilter-Abgleich (2026-12-13):** `onBeforeRequest` übergibt die nötigen Request-Daten an einen dauerhaften Worker; das Regel-Matching blockiert damit nicht mehr den Electron-Hauptprozess. Der Request wartet weiterhin auf die Antwort des Workers. Die E2E-Tests belegen, dass Blockieren und Zählen weiter funktionieren; eine Vorher/Nachher-Messung der UI-Reaktionszeit und Request-Latenz fehlt noch. Die GPC-Kopfzeilen und CSP-Prüfungen laufen weiterhin im Hauptprozess.

@@ -53,11 +53,12 @@ mouse_gestures = true      # Rechtsklick-Mausgesten (← Zurück, → Vor, ↓ N
 [privacy]
 https_upgrade = true       # http:// aus der Adressleiste wird https://
 blocker = true             # Werbung und Tracker blockieren
+update_lists = true   # Filterlisten alle zwei Tage neu laden (easylist.to und GitHub)
 clean_links = true         # utm_*, fbclid, gclid und ähnliche Tracking-Anhängsel aus Adressen und Links entfernen
 block_popups = true        # neue Fenster nur direkt nach einem Klick oder Tastendruck erlauben
 send_gpc = true            # sendet das Signal „Global Privacy Control“ (Sec-GPC) an Websites
-fingerprint_shield = false # verfälscht Canvas-, Audio- und GPU-Merkmale und meldet gleiche Hardware an jede Seite. Kann Spiele, Grafik-Editoren und Seiten mit Bot-Schutz stören (erst nach Neuladen der Seite wirksam)
-block_third_party_cookies = false   # Cookies nur an die Seite in der Adressleiste, nicht an eingebettete Fremdseiten. Kann Logins in Einbettungen (Zahlung, Kommentare) brechen
+fingerprint_shield = true # verfälscht Canvas-, Audio- und GPU-Merkmale und meldet gleiche Hardware an jede Seite. Kann Spiele, Grafik-Editoren und Seiten mit Bot-Schutz stören (erst nach Neuladen der Seite wirksam)
+block_third_party_cookies = true   # Cookies nur an die Seite in der Adressleiste, nicht an eingebettete Fremdseiten. Kann Logins in Einbettungen (Zahlung, Kommentare) brechen
 clear_on_exit = false      # Cookies beim Beenden löschen (meldet dich überall ab)
 preconnect = true          # öffnet die Verbindung schon beim Tippen in der Adressleiste und beim Zeigen auf einen Link: die Seite beginnt 80 bis 400 ms früher. Die Website sieht dafür einen Verbindungsaufbau, bevor du Enter drückst oder klickst (nie in privaten Tabs, nie mit VPN)
 screen_time = true         # zählt lokal, wie lange du auf welcher Website bist (30 Tage, nur auf diesem Rechner, nie synchronisiert, private Tabs nie). Zeigt sich als eine Zeile auf der Startseite und im Befehl „Bildschirmzeit“. false = es wird nichts gezählt

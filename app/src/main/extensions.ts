@@ -8,6 +8,7 @@ import type { BaseWindow, Session, WebContents } from 'electron'
 export type ExtInfo = { id: string; name: string; version: string; action: boolean } // action: it has a toolbar button, so it can be pinned
 
 export type ExtHost = {
+  window: () => BaseWindow
   createTab: (url: string, active: boolean) => WebContents
   selectTab: (wc: WebContents) => void
   removeTab: (wc: WebContents) => void
@@ -18,13 +19,13 @@ export class Extensions {
   private dir: string
   private ses: Session
 
-  constructor(ses: Session, win: BaseWindow, profileDir: string, host: ExtHost) {
+  constructor(ses: Session, profileDir: string, host: ExtHost) {
     this.ses = ses
     this.dir = join(profileDir, 'extensions')
     ElectronChromeExtensions.handleCRXProtocol(ses)
     this.api = new ElectronChromeExtensions({
       session: ses,
-      createTab: async (d) => [host.createTab(d.url ?? 'about:blank', d.active !== false), win as never],
+      createTab: async (d) => [host.createTab(d.url ?? 'about:blank', d.active !== false), host.window() as never],
       selectTab: host.selectTab,
       removeTab: host.removeTab,
     })

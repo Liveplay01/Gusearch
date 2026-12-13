@@ -4,3 +4,8 @@ spikes/**/results.json
 spikes/**/demo-results.json
 spikes/**/shot-*.png
 spikes/**/preload.bundle.js
+
+# Local tool output, not part of the product
+.playwright-mcp/
+.impeccable/
+app/_min.mjs

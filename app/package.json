@@ -2,6 +2,7 @@
   "name": "gusearch",
   "version": "0.1.0",
   "private": true,
+  "license": "MPL-2.0",
   "description": "Gusearch: schlanker Browser auf Electron-Basis (Phase 1, Kern).",
   "author": "Gustaff",
   "main": "dist/main.js",
@@ -18,8 +19,8 @@
     "test:e2e": "npm run build && node --test --test-concurrency=1 \"test/e2e/*.test.mjs\"",
     "check": "npm run typecheck && npm test",
     "installer:art": "electron scripts/make-installer-art.cjs",
-    "installer": "npm run build && electron-builder --win nsis --publish never",
-    "installer:azure": "npm run build && electron-builder --win nsis --publish never --config build/electron-builder.azure.cjs",
+    "installer": "npm run build && node scripts/build-installer.cjs",
+    "installer:azure": "npm run build && node scripts/build-installer.cjs --azure",
     "verify:signature": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-signature.ps1"
   },
   "dependencies": {

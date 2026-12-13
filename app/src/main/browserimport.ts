@@ -2,7 +2,7 @@
 // "History"; Firefox and Zen keep one SQLite "places.sqlite". The running browser holds a lock, so we read a copy.
 import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { parseChromeBookmarks } from '../core/importer.ts'
 import type { Bookmark, Visit } from '../core/history.ts'
@@ -24,6 +24,7 @@ const CHROMIUM: [id: string, name: string, base: (e: NodeJS.ProcessEnv) => strin
   ['edge', 'Microsoft Edge', (e) => e.LOCALAPPDATA && join(e.LOCALAPPDATA, 'Microsoft', 'Edge', 'User Data')],
   ['brave', 'Brave', (e) => e.LOCALAPPDATA && join(e.LOCALAPPDATA, 'BraveSoftware', 'Brave-Browser', 'User Data')],
   ['vivaldi', 'Vivaldi', (e) => e.LOCALAPPDATA && join(e.LOCALAPPDATA, 'Vivaldi', 'User Data')],
+  ['helium', 'Helium', (e) => e.LOCALAPPDATA && join(e.LOCALAPPDATA, 'imput', 'Helium', 'User Data')],
 ]
 const FIREFOX: [id: string, name: string, base: (e: NodeJS.ProcessEnv) => string | undefined][] = [
   ['firefox', 'Firefox', (e) => e.APPDATA && join(e.APPDATA, 'Mozilla', 'Firefox', 'Profiles')],
@@ -85,6 +86,29 @@ export function read(src: Source, now: number): Imported {
     for (const r of rows) if (web(r.url)) history.push({ u: r.url, t: r.title ?? '', ts: firefoxToMs(Number(r.last_visit_date)), n: Math.max(1, Number(r.visit_count)) })
   }
   return { bookmarks, history: history.filter((v) => v.ts > 0 && v.ts <= now + 86_400_000) }
+}
+
+// Parts Chrome ships with itself; they are in the folder but nobody chose them.
+const BUILT_IN = new Set(['nmmhkkegccagdldgiimedpiccmgmieda', 'ghbmnnjooekpmoecnnnilnnbdlolhkhi'])
+
+const json = (p: string): Record<string, unknown> | null => { try { return JSON.parse(readFileSync(p, 'utf8').replace(/^\uFEFF/, '')) } catch { return null } }
+
+/** The extensions of a Chrome-family profile that Gusearch can run (Manifest V3, no themes). Only ids and names are read. */
+export function extensionsOf(src: Source): { id: string; name: string }[] {
+  if (src.kind !== 'chromium') return []
+  return dirs(join(src.dir, 'Extensions')).flatMap((folder) => {
+    const id = basename(folder)
+    const version = dirs(folder).sort().at(-1)
+    const m = version ? json(join(version, 'manifest.json')) : null
+    if (!/^[a-p]{32}$/.test(id) || BUILT_IN.has(id) || !m || m.manifest_version !== 3 || m.theme) return []
+    let name = typeof m.name === 'string' ? m.name : id
+    const key = /^__MSG_(.+)__$/.exec(name)?.[1]
+    if (key) {
+      const messages = json(join(version!, '_locales', String(m.default_locale ?? 'en'), 'messages.json')) as Record<string, { message?: string }> | null
+      name = Object.entries(messages ?? {}).find(([k]) => k.toLowerCase() === key.toLowerCase())?.[1].message ?? id
+    }
+    return [{ id, name: name.slice(0, 60) }]
+  })
 }
 
 /** Firefox and Zen only: Chrome-family browsers bind their cookie encryption to their own program. Container and partitioned cookies stay behind. */

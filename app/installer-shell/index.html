@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none';">
+  <title>Gusearch installieren</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="titlebar">
+    <button id="minimize" class="window-button" type="button" aria-label="Minimieren"><svg viewBox="0 0 14 14"><path d="M2 7h10"/></svg></button>
+    <button id="close" class="window-button" type="button" aria-label="Schließen"><svg viewBox="0 0 14 14"><path d="M3 3l8 8M11 3l-8 8"/></svg></button>
+  </header>
+
+  <main>
+    <img class="logo" src="logo.png" alt="">
+    <h1>Gusearch</h1>
+
+    <div id="welcome" class="view">
+      <p class="lead">Ein ruhiger, schneller Browser.</p>
+      <div class="path">
+        <input id="directory" type="text" spellcheck="false" aria-label="Installationsordner">
+        <button id="browse" class="quiet" type="button">Ändern</button>
+      </div>
+      <button id="install" class="primary" type="button">Installieren</button>
+      <p class="hint">Ohne Adminrechte · Version <span id="version"></span></p>
+    </div>
+
+    <div id="progress" class="view" aria-live="polite" hidden>
+      <h2 id="progress-title">Wird installiert</h2>
+      <p id="status-message" class="hint">Die Dateien werden vorbereitet …</p>
+      <div class="track"><span></span></div>
+      <button id="finish" class="primary" type="button" hidden>Fertig</button>
+      <button id="retry" class="primary" type="button" hidden>Zurück</button>
+    </div>
+  </main>
+
+  <script>
+    const byId = (id) => document.getElementById(id)
+    const directory = byId('directory')
+    const welcome = byId('welcome')
+    const progress = byId('progress')
+    const installButton = byId('install')
+    const statusMessage = byId('status-message')
+    const finishButton = byId('finish')
+    const retryButton = byId('retry')
+    const closeButton = byId('close')
+    const ipcPrefix = /^Error invoking remote method '[^']+': (Error: )?/
+
+    installButton.disabled = true
+    window.installer.getSetupInfo().then(({ defaultDirectory, version }) => {
+      directory.value = defaultDirectory
+      byId('version').textContent = version
+      installButton.disabled = false
+    }).catch((error) => {
+      showProgress()
+      document.body.classList.add('failed')
+      byId('progress-title').textContent = 'Setup konnte nicht geladen werden'
+      statusMessage.textContent = error.message
+    })
+    byId('minimize').addEventListener('click', () => window.installer.minimize())
+    byId('close').addEventListener('click', () => window.installer.close())
+    byId('browse').addEventListener('click', async () => {
+      try {
+        const selected = await window.installer.chooseDirectory()
+        if (selected) directory.value = selected
+      } catch (error) {
+        statusMessage.textContent = error.message
+      }
+    })
+
+    function showProgress() {
+      welcome.hidden = true
+      progress.hidden = false
+    }
+
+    function startInstall() {
+      showProgress()
+      byId('progress-title').textContent = 'Wird installiert'
+      statusMessage.textContent = 'Die Dateien werden vorbereitet …'
+      finishButton.hidden = true
+      retryButton.hidden = true
+      closeButton.disabled = true
+      document.body.classList.remove('failed', 'complete')
+      installButton.disabled = true
+      window.installer.install(directory.value).catch((error) => {
+        document.body.classList.add('failed')
+        statusMessage.textContent = error.message.replace(ipcPrefix, '')
+        byId('progress-title').textContent = 'Nicht installiert'
+        retryButton.hidden = false
+        closeButton.disabled = false
+      })
+    }
+
+    installButton.addEventListener('click', startInstall)
+    retryButton.addEventListener('click', () => {
+      welcome.hidden = false
+      progress.hidden = true
+      installButton.disabled = false
+      document.body.classList.remove('failed')
+    })
+    finishButton.addEventListener('click', () => window.installer.close())
+    window.installer.onStatus(({ phase, message }) => {
+      statusMessage.textContent = message
+      closeButton.disabled = phase === 'installing'
+      if (phase === 'installing') {
+        showProgress()
+      } else if (phase === 'done') {
+        document.body.classList.add('complete')
+        byId('progress-title').textContent = 'Installiert'
+        finishButton.hidden = false
+      } else if (phase === 'error') {
+        document.body.classList.add('failed')
+        byId('progress-title').textContent = 'Nicht installiert'
+        retryButton.hidden = false
+        installButton.disabled = false
+      }
+    })
+  </script>
+</body>
+</html>

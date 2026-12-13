@@ -41,20 +41,20 @@ export class SyncService {
   private emit(): void { this.host.onStatus(this.status()) }
   private persist(): void { if (this.saved) this.data.write('sync.json', JSON.stringify(this.saved)) }
 
-  private key(): string | null {
+  private async key(): Promise<string | null> {
     if (!this.saved) return null
-    try { return safeStorage.decryptString(Buffer.from(this.saved.keyEnc, 'base64')) } catch { return null }
+    try { return (await safeStorage.decryptStringAsync(Buffer.from(this.saved.keyEnc, 'base64'))).result } catch { return null }
   }
 
-  revealKey(): string | null { return this.key() }
+  revealKey(): Promise<string | null> { return this.key() }
 
   async enable(rawUrl: string, existingKey?: string): Promise<{ ok: boolean; error?: string }> {
     const url = checkServerUrl(rawUrl)
     if (!url) return { ok: false, error: 'Adresse muss mit https:// beginnen (http nur für localhost)' }
-    if (!safeStorage.isEncryptionAvailable()) return { ok: false, error: 'Der Schlüsselspeicher von Windows ist nicht verfügbar' }
+    if (!await safeStorage.isAsyncEncryptionAvailable()) return { ok: false, error: 'Der Schlüsselspeicher von Windows ist nicht verfügbar' }
     const key = existingKey?.trim() || newKey()
     try { deriveKeys(key) } catch { return { ok: false, error: 'Der Schlüssel ist ungültig' } }
-    this.saved = { url, keyEnc: safeStorage.encryptString(key).toString('base64'), device: this.device, rev: 0, meta: {}, lastSync: null }
+    this.saved = { url, keyEnc: (await safeStorage.encryptStringAsync(key)).toString('base64'), device: this.device, rev: 0, meta: {}, lastSync: null }
     this.persist()
     this.lastError = null
     this.schedule()
@@ -73,13 +73,13 @@ export class SyncService {
   }
 
   async wipe(): Promise<{ ok: boolean; error?: string }> {
-    const t = this.transport()
+    const t = await this.transport()
     if (!t) return { ok: false, error: 'Sync ist aus' }
     try { await t.wipe(); if (this.saved) { this.saved.rev = 0; this.saved.meta = {}; this.persist() }; return { ok: true } } catch (e) { return { ok: false, error: msg(e) } }
   }
 
-  private transport(): HttpTransport | null {
-    const key = this.key()
+  private async transport(): Promise<HttpTransport | null> {
+    const key = await this.key()
     if (!this.saved || !key) return null
     return new HttpTransport(this.saved.url, deriveKeys(key).token)
   }
@@ -101,8 +101,8 @@ export class SyncService {
 
   async now(force?: { kind: RecordKind; action: 'delete' | 'restore' }[]): Promise<void> {
     const s = this.saved
-    const key = this.key()
-    if (!s || this.busy) return
+    const key = await this.key()
+    if (!s || s !== this.saved || this.busy) return // switched off or started elsewhere while the key was being read
     if (!key) { this.lastError = 'Schlüssel nicht lesbar. Bitte Sync neu einrichten'; this.emit(); return }
     this.busy = true
     this.emit()

@@ -353,12 +353,12 @@
                 <button class="ghost" id="accent-pop-close">Fertig</button>
               </div>
             </div>
-            <div class="row"><div class="lbl"><b>Seitenleiste</b><small>Ein- und ausblenden mit <kbd data-key="toggle_sidebar"></kbd></small></div>
+            <div class="row"><div class="lbl"><b>Tabs und Seitenleiste</b><small>Links, rechts, kompakt oder oben als Tableiste. Ein- und ausblenden mit <kbd data-key="toggle_sidebar"></kbd></small></div>
               <div class="seg icons" role="group" aria-label="Seitenleiste" data-set="appearance.layout">
                 <button data-v="left" aria-label="Links" title="Links"><svg class="ico"><use href="#i-panel"/></svg></button>
                 <button data-v="right" aria-label="Rechts" title="Rechts"><svg class="ico flip"><use href="#i-panel"/></svg></button>
                 <button data-v="compact" aria-label="Kompakt" title="Kompakt: nur Symbole"><svg class="ico"><use href="#i-side-compact"/></svg></button>
-                <button data-v="top" aria-label="Oben" title="Oben"><svg class="ico"><use href="#i-side-top"/></svg></button></div></div>
+                <button data-v="top" aria-label="Oben" title="Oben: Tabs nebeneinander"><svg class="ico"><use href="#i-side-top"/></svg></button></div></div>
             <div class="row"><div class="lbl"><b>Fenstermaterial</b><small>Aero: milchig-glasig. Mica: ruhige Systemfarbe. Acrylic: stärkere Tiefe</small></div>
               <div class="seg" role="group" aria-label="Fenstermaterial" data-set="appearance.style">
                 <button data-v="solid">Fest</button><button data-v="aero">Aero</button><button data-v="mica">Mica</button><button data-v="acrylic">Acrylic</button></div></div>
@@ -412,8 +412,10 @@
 
           <section id="s-datenschutz" data-page="datenschutz">
             <h3>Datenschutz</h3>
-            <div class="row"><div class="lbl"><b>Werbung und Tracker blockieren</b><small>Filterlisten liegen lokal, es gibt keinen Abruf im Hintergrund. Gusearch sendet keine Telemetrie</small></div>
+            <div class="row"><div class="lbl"><b>Werbung und Tracker blockieren</b><small>Gefiltert wird auf diesem PC. Gusearch sendet keine Telemetrie</small></div>
               <button class="switch" role="switch" aria-checked="false" aria-label="Werbung und Tracker blockieren" data-set="privacy.blocker" data-bool></button></div>
+            <div class="row"><div class="lbl"><b>Filterlisten aktuell halten</b><small>Lädt alle zwei Tage neue Listen von easylist.to und GitHub</small></div>
+              <button class="switch" role="switch" aria-checked="false" aria-label="Filterlisten aktuell halten" data-set="privacy.update_lists" data-bool></button></div>
             <div class="row"><div class="lbl"><b>Cookies von Fremdseiten blockieren</b><small>Cookies gehen nur an die Seite in der Adressleiste, nicht an eingebettete Dienste. Kann Logins in Einbettungen brechen</small></div>
               <button class="switch" role="switch" aria-checked="false" aria-label="Drittanbieter-Cookies blockieren" data-set="privacy.block_third_party_cookies" data-bool></button></div>
             <div class="row"><div class="lbl"><b>Immer https</b><small>Macht aus http:// in der Adressleiste automatisch https://. Gilt nicht für Links auf Seiten und nicht für lokale Adressen</small></div>

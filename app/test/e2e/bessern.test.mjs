@@ -1,4 +1,4 @@
-// User wishes from the browser research (docs/26): blocker off for one site, opt-in fingerprint shield.
+// User wishes from the browser research (docs/26): blocker off for one site, the fingerprint shield.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -38,8 +38,10 @@ test('site inspector: blocker switch is per website, persists, and blocks again 
   await until(async () => (await info())?.blocked >= 1, 'blocked again after switching back', 15000)
 })
 
-test('fingerprint shield: off by default, changes the canvas and cores once switched on', async () => {
+test('fingerprint shield: switched off it changes nothing, switched on it changes canvas and cores', async () => {
   await h.ui.click('#si-close').catch(() => {})
+  await h.ui.evaluate(() => window.gus.invoke('config:set', 'privacy', 'fingerprint_shield', false))
+  await wait(300)
   await h.go(`${h.origin}/fp`)
   const off = await until(() => h.page('/fp')?.evaluate(() => window.__fp), 'fingerprint read (shield off)')
   assert.equal(off.changed, 0)

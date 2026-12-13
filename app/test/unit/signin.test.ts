@@ -1,11 +1,15 @@
-import { test } from 'node:test'
+import test from 'node:test'
 import assert from 'node:assert/strict'
-import { signInUa, SIGN_IN_UA } from '../../src/core/signin.ts'
+import { signInUa } from '../../src/core/signin.ts'
 
-test('only the Google sign-in host gets the Firefox identity', () => {
-  assert.equal(signInUa('https://accounts.google.com/v3/signin/identifier'), SIGN_IN_UA)
-  for (const url of ['https://www.google.com/', 'https://accounts.google.com.evil.test/', 'https://evil.test/?u=https://accounts.google.com/', 'http://accounts.google.com/', 'about:blank', '']) {
-    assert.equal(signInUa(url), null, url)
+const ENGINE = 'Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 gusearch/1.0.0 Chrome/150.0.0.0 Electron/45.0.0 Safari/537.36'
+
+test('Google sign-in gets the undisguised engine user agent', () => {
+  assert.equal(signInUa('https://accounts.google.com/v3/signin/identifier', ENGINE), ENGINE)
+})
+
+test('every other address keeps the normal user agent', () => {
+  for (const url of ['https://www.google.com/', 'https://accounts.google.com.evil.example/', 'http://accounts.google.com/', 'https://example.com/?u=https://accounts.google.com/']) {
+    assert.equal(signInUa(url, ENGINE), null, url)
   }
-  assert.match(SIGN_IN_UA, /Firefox\/\d+/)
 })

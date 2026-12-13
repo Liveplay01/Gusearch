@@ -13,7 +13,7 @@ import { PhoneServer } from './phone.ts'
 import { pickLanHost } from '../core/phone.ts'
 import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { hasKey, loadConfig, patchToml, type Config, type Issue } from '../core/config.ts'
+import { hasKey, loadConfig, migrateDefaults, patchToml, type Config, type Issue } from '../core/config.ts'
 import { ACTIONS, type ActionName } from '../core/actions.ts'
 import { PRESETS, nearestPreset } from '../core/color.ts'
 import { msToNextMinute, scheduleDark } from '../core/schedule.ts'
@@ -42,7 +42,7 @@ import { addRead, parseReadLater, removeRead, type ReadItem } from '../core/read
 import { ALL_COMMANDS } from '../core/commands.ts'
 import { askCredentials, setupHeaders, setupScreenShare } from './webguard.ts'
 import { Data } from './data.ts'
-import { TabManager } from './tabs.ts'
+import { TabManager, type TabHost } from './tabs.ts'
 import { installMenus, menuPicked } from './menus.ts'
 import { setupDownloads, togglePause, uniquePath, type Download } from './downloads.ts'
 import { Extensions } from './extensions.ts'
@@ -68,13 +68,15 @@ import { parseArcSidebar, applyArc, summarizeArcImport } from '../core/arcimport
 import { findArcSidebar } from './arcfile.ts'
 import { bump, parseStats, roll, type Stats } from '../core/stats.ts'
 import * as browserImport from './browserimport.ts'
+import { refreshLists } from './listupdate.ts'
 import { parseCookies, toSetDetails, type Cookie } from '../core/cookiefile.ts'
 import { hostMatches, rulesFor } from '../core/sites.ts'
 import { addSplitPin, addPin, addSpace, emptyWorkspace, MAX_ESSENTIALS, neighbourSpace, parseWorkspace, removePin, removeSpace, renameSpace, setEssential, setPinUrl, setSpaceColor, setSpaceSearchEngine, setSpaceSleepAfter, toggleSpaceIsolation, type Workspace } from '../core/spaces.ts'
 import { newerRelease, releaseApi } from '../core/update.ts'
 import { defaultState, isGusearchDefault, parseUserChoice, PROGID, resetTrap } from '../core/defaultbrowser.ts'
 import { drmService } from '../core/drm.ts'
-import { SIGN_IN_UA, signInUa } from '../core/signin.ts'
+import { signInUa } from '../core/signin.ts'
+import { importPasswords, passwordMenu, setupPasswords } from './passwords.ts'
 import { exemptHost, isExempt, MAX_EXEMPT, toggleExempt } from '../core/exempt.ts'
 import { underPressure } from '../core/tabs.ts'
 import { preconnectTarget } from '../core/preconnect.ts'
@@ -155,7 +157,7 @@ let snoozed: Snoozed[] = []
 let usage: Usage = {}
 let usageDirty = false
 let lastExternal = '' // test runs only: the last link that asked to open another app
-const pendingPerms = new Map<number, { cb: (ok: boolean) => void; wcId: number; origin: string; perm: string; priv: boolean }>()
+const pendingPerms = new Map<number, { cb: (ok: boolean) => void; wcId: number; origin: string; perm: string; priv: boolean; shell?: Shell }>()
 let permSeq = 0
 let ws: Workspace = emptyWorkspace()
 let privSes: Electron.Session
@@ -163,6 +165,46 @@ let data: Data
 let screen: Screen = 'browse'
 let capturing = false
 let find: FindState = { open: false, active: 0, total: 0 }
+
+// ───── windows ─────
+// Everything below talks about "the window": win, ui, tabs, screen, find. With a second window these point at the one that
+// is meant: the focused one, or the one an event, a key or a message came from.
+type Shell = { win: BaseWindow; ui: WebContentsView; tabs: TabManager; screen: Screen; find: FindState; cssKey?: string; title: string }
+const shells: Shell[] = []
+let here: Shell | undefined // the window `win`, `ui`, `tabs` belong to right now
+let focused: Shell | undefined
+let depth = 0
+let quitting = false
+
+function use(s: Shell): void {
+  if (s === here) return
+  if (here) Object.assign(here, { screen, find, cssKey: shellCssKey, title: lastWindowTitle })
+  here = s
+  ;({ win, ui, tabs, screen, find } = s)
+  shellCssKey = s.cssKey
+  lastWindowTitle = s.title
+}
+
+// Runs `fn` for one window and comes back. After an await the focused window counts again, which is where the user is.
+function within<T>(s: Shell, fn: () => T): T {
+  const prev = here
+  depth++
+  use(s)
+  try { return fn() } finally {
+    depth--
+    const back = depth ? prev : focused
+    if (back && shells.includes(back)) use(back)
+  }
+}
+
+function everyShell(fn: () => void): void {
+  if (!shells.length) fn()
+  else for (const s of [...shells]) within(s, fn)
+}
+const shellOf = (wc: Electron.WebContents): Shell | undefined => shells.find((s) => s.ui.webContents === wc || s.tabs.owns(wc))
+// The callbacks of a window's tabs run for that window, whichever one is in front.
+const boundTo = (s: Shell, h: TabHost): TabHost => Object.fromEntries(Object.entries(h).map(([k, v]) =>
+  [k, typeof v === 'function' ? (...a: unknown[]) => within(s, () => (v as (...x: unknown[]) => unknown)(...a)) : v])) as TabHost
 
 // ───── config ─────
 let configText = ''
@@ -180,7 +222,6 @@ function applyConfigText(text: string): void {
     config.keywords = withBuiltinKeywords(config.keywords, config.search.builtin_keywords)
     accels = (Object.keys(ACTIONS) as ActionName[]).flatMap((a) => { const p = parseAccel(config.keys[a]); return p ? [[a, p] as [ActionName, Accel]] : [] })
     applyTheme()
-    applyIcon()
     blocker?.setEnabled(config.privacy.blocker)
     applyShield()
     applyVpn()
@@ -188,10 +229,13 @@ function applyConfigText(text: string): void {
     applyLauncher()
     applySpellcheck()
     applyApi()
-    if (ui && !ui.webContents.isDestroyed()) ui.webContents.setZoomFactor(config.appearance.ui_scale / 100) // scales the whole shell; the UI reports the page rect back in real pixels
-    tabs?.applyAutoTranslation()
+    everyShell(() => {
+      applyIcon()
+      if (ui && !ui.webContents.isDestroyed()) ui.webContents.setZoomFactor(config.appearance.ui_scale / 100) // scales the whole shell; the UI reports the page rect back in real pixels
+      tabs?.applyAutoTranslation()
+    })
   }
-  paintCaption()
+  everyShell(paintCaption)
   sendConfig()
   applyShellCss()
   sync?.schedule()
@@ -248,8 +292,11 @@ function applyWebRtc(): void {
 // The seed is new each run, so the noise a site sees changes between runs and cannot be used to recognise a returning visitor.
 const shieldSeed = randomBytes(4).readUInt32BE()
 const shieldIds = new Map<Electron.Session, string>()
+setupPasswords({ data: () => data, win: () => win, isPrivate: (s) => s === privSes, say: (text) => toast({ id: 'pw' + Date.now(), text, done: true, ok: false }) })
+ipcMain.on('signin:ua', (e) => { e.returnValue = signInUa(e.senderFrame?.url ?? '', engineUa) })
 ipcMain.on('notify:undecided', (e) => { e.returnValue = decide('notifications', originOf(e.senderFrame?.url ?? ''), perms) === 'ask' })
-ipcMain.on('shield:seed', (e) => { e.returnValue = config.privacy.fingerprint_shield ? shieldSeed : null })
+// Not on Google's sign-in: a disguised machine there ends in a CAPTCHA.
+ipcMain.on('shield:seed', (e) => { e.returnValue = config.privacy.fingerprint_shield && !signInUa(e.senderFrame?.url ?? '', engineUa) ? shieldSeed : null })
 function applyShield(): void {
   for (const s of configuredSessions) {
     const has = shieldIds.has(s)
@@ -424,7 +471,8 @@ function setConfigValue(section: string, key: string, value: unknown): { ok: boo
 
 // ───── user CSS for the shell: themes/<theme_css>.css, then custom.css ─────
 let shellCssKey: string | undefined
-function applyShellCss(): void {
+function applyShellCss(): void { everyShell(paintShellCss) }
+function paintShellCss(): void {
   if (!ui || ui.webContents.isDestroyed()) return
   const read = (name: string) => { const t = data.read(name); return t && t.length < 200_000 ? t : '' }
   const theme = config.appearance.theme_css
@@ -433,29 +481,22 @@ function applyShellCss(): void {
   const old = shellCssKey
   shellCssKey = undefined
   if (old) void ui.webContents.removeInsertedCSS(old).catch(() => {})
-  if (css) void ui.webContents.insertCSS(css, { cssOrigin: 'author' }).then((k) => { shellCssKey = k }).catch(() => {}) // insertCSS is not subject to the page CSP
+  const own = here // the key belongs to this window, however long the insert takes
+  if (css) void ui.webContents.insertCSS(css, { cssOrigin: 'author' }).then((k) => { if (!own || own === here) shellCssKey = k; else own.cssKey = k }).catch(() => {}) // insertCSS is not subject to the page CSP
 }
 
-// Set once as the app default, so popups and workers never announce Electron either.
+// Set once as the app default, so popups and workers never announce Electron either. Google's sign-in is the one exception.
+const engineUa = app.userAgentFallback
 app.userAgentFallback = app.userAgentFallback.replace(/\sElectron\/\S+/, '').replace(/\sgusearch\/\S+/i, '')
 const defaultUa = (): string => app.userAgentFallback
 
-// The sign-in identity has to be in place before the document exists, in tabs, previews and popups alike.
-app.on('web-contents-created', (_e, wc) => {
-  const swap = (d: { url: string; isMainFrame: boolean; isSameDocument: boolean }) => {
-    if (!d.isMainFrame || d.isSameDocument) return
-    const want = signInUa(d.url)
-    if (want) wc.setUserAgent(want)
-    else if (wc.getUserAgent() === SIGN_IN_UA) wc.setUserAgent(defaultUa())
-  }
-  wc.on('did-start-navigation', swap)
-  wc.on('did-redirect-navigation', swap)
-})
+// The sign-in identity is set per request (webguard) and in the page (preload), never with wc.setUserAgent: doing that
+// while Google redirects away after the password crashed the whole browser.
 
 function applySiteRules(wc: Electron.WebContents): void {
   const url = wc.getURL()
   const r = rulesFor(url, config.sites)
-  wc.setUserAgent(signInUa(url) ?? r.ua ?? defaultUa())
+  wc.setUserAgent(r.ua ?? defaultUa())
   const host = hostOf(url)
   // A config.toml rule is intentional and therefore wins over the quick site setting.
   // Reset explicitly on every navigation: WebContents otherwise keeps the previous site's zoom.
@@ -530,8 +571,10 @@ function hostOf(url: string): string {
 
 // ───── messaging ─────
 const LIB_EVENTS = new Set(['config', 'drag']) // what the library window needs to hear
+const EVERY_WINDOW = new Set(['config', 'drag', 'profile', 'sync', 'update']) // the same in all windows
 function send(channel: string, payload?: unknown): void {
-  if (ui && !ui.webContents.isDestroyed()) ui.webContents.send(channel, payload)
+  const to = EVERY_WINDOW.has(channel) && shells.length ? shells.map((s) => s.ui) : [ui]
+  for (const v of to) if (v && !v.webContents.isDestroyed()) v.webContents.send(channel, payload)
   if (LIB_EVENTS.has(channel) && libView && !libView.webContents.isDestroyed()) libView.webContents.send(channel, payload)
 }
 // One-time hints: each thing is explained the first time it happens, in a short toast, and never again (hints.json keeps the list).
@@ -545,7 +588,8 @@ function hintOnce(key: string, text: string): void {
   toast({ id: 'hint-' + key, text, done: true, ok: false })
 }
 let lastWindowTitle = ''
-const pushTabs = () => {
+const pushTabs = (): void => everyShell(pushWindowTabs) // spaces, pins and bookmarks show in every window
+const pushWindowTabs = () => {
   const st = tabs.state()
   const title = windowTitle(st.tabs.find((t) => t.id === st.active))
   if (title !== lastWindowTitle && win && !win.isDestroyed()) { lastWindowTitle = title; win.setTitle(title) }
@@ -574,15 +618,13 @@ function hintDrm(url: string): void {
 }
 const toast = (t: Toast) => send('toast', t)
 
-// Auto-update: quiet checks, background download, install on restart. The menu entry stays as a manual check.
+// Auto-update: quiet checks, background download, silent install on exit. The menu entry stays as a manual check.
 const updater = new Updater({
   enabled: () => config?.update.check !== false,
   allowPrerelease: () => config?.update.nightly === true,
   onState: (s) => send('update', s),
   onReady: (version) => {
-    const id = 'upd' + version
-    toastActions.set(id, () => updater.install())
-    toast({ id, text: `Version ${version} ist bereit`, open: 'Neu starten', done: true, ok: false })
+    toast({ id: 'upd' + version, text: `Version ${version} wird beim Beenden automatisch installiert`, done: true, ok: false })
   },
   onManual: (text) => toast({ id: 'upd' + Date.now(), text, done: true, ok: false }),
 })
@@ -698,7 +740,7 @@ function toggleBookmark(): void {
 function run(a: ActionName): void {
   const cur = tabs.current()
   switch (a) {
-    case 'new_window': createSecondWindow(); break
+    case 'new_window': openSecondWindow(); break
     case 'new_tab': tabs.deselect(); setScreen('command', ''); break // "Neuer Tab" lights up; the tab itself is made when an address is entered
     case 'close_tab': if (tabs.active !== null) tabs.close(tabs.active); break
     case 'focus_bar': setScreen('command', cur && cur.url !== 'about:blank' && cur.url !== SETTINGS_URL ? cur.url : ''); break
@@ -776,7 +818,7 @@ function openPin(id: unknown): void {
 function togglePin(tabId: number): void {
   const t = tabs.list().find((x) => x.id === tabId)
   if (!t || t.priv || t.url === SETTINGS_URL) return
-  if (t.pinId) { ws = removePin(ws, t.pinId); tabs.setPin(tabId, undefined) }
+  if (t.pinId) { const pid = t.pinId; ws = removePin(ws, pid); unpinEverywhere(pid) }
   else {
     const r = addPin(ws, t.spaceId, t.url, t.title)
     if (!r) return
@@ -784,6 +826,10 @@ function togglePin(tabId: number): void {
     tabs.setPin(tabId, r.pin.id)
   }
   saveWorkspace()
+}
+
+function unpinEverywhere(pinId: string): void {
+  everyShell(() => { const t = tabs.tabForPin(pinId); if (t !== undefined) tabs.setPin(t, undefined) })
 }
 
 function toggleEssential(pinId: string, on: boolean): void {
@@ -987,6 +1033,29 @@ async function savePageDialog(): Promise<void> {
 }
 
 // ───── commands from the palette ─────
+// Extensions of another browser on this PC are installed again from the Chrome Web Store, after one question.
+async function importExtensions(): Promise<void> {
+  const say = (text: string) => toast({ id: 'extimp' + Date.now(), text, done: true, ok: false })
+  const have = new Set(ext.list().map((e) => e.id))
+  const found = browserImport.detect().map((src) => ({ src, list: browserImport.extensionsOf(src).filter((e) => !have.has(e.id)) })).filter((x) => x.list.length)
+  if (!found.length) return say('Keine weiteren passenden Erweiterungen in anderen Browsern gefunden')
+  const pick = found.length === 1 ? 0 : (await dialog.showMessageBox(win as never, {
+    type: 'question', message: 'Erweiterungen aus welchem Browser?', buttons: ['Abbrechen', ...found.map((x) => `${x.src.name} (${x.list.length})`)], cancelId: 0, noLink: true,
+  })).response - 1
+  const from = found[pick]
+  if (!from) return
+  const ok = await dialog.showMessageBox(win as never, {
+    type: 'question', buttons: ['Abbrechen', 'Installieren'], defaultId: 0, cancelId: 0, noLink: true,
+    message: `${from.list.length} Erweiterungen aus ${from.src.name} installieren?`,
+    detail: `${from.list.map((e) => e.name).join('\n')}\n\nSie werden neu aus dem Chrome Web Store geladen. Ihre Einstellungen und Anmeldungen kommen nicht mit.`,
+  })
+  if (ok.response !== 1) return
+  let done = 0
+  for (const e of from.list) if ((await ext.install(e.id)).ok) done++
+  loadBlocks(); sendConfig(); applyShellCss()
+  say(`${done} von ${from.list.length} Erweiterungen installiert`)
+}
+
 async function runCommand(id: string): Promise<void> {
   const wc = tabs.currentWc()
   const host = hostOf(wc?.getURL() ?? '')
@@ -1124,6 +1193,8 @@ async function runCommand(id: string): Promise<void> {
       await exportTo('Cookies exportieren', 'cookies.json', 'json', () => JSON.stringify(all, null, 1))
       return
     }
+    case 'import_passwords': void importPasswords(); return
+    case 'import_extensions': void importExtensions(); return
     case 'import_arc': {
       let file = findArcSidebar()
       if (!file) {
@@ -1468,7 +1539,10 @@ function mainMenu(): Menu {
       cmd('Lesezeichen exportieren …', 'export_bookmarks', true),
       cmd('Offene Tabs exportieren …', 'export_tabs', true),
       cmd('Aus Arc importieren …', 'import_arc', true),
+      cmd('Passwörter aus CSV importieren …', 'import_passwords', true),
+      cmd('Erweiterungen aus anderem Browser …', 'import_extensions', true),
     ] },
+    passwordMenu(),
     item('Verlauf', 'library'),
     item('Downloads', 'downloads'),
     item('Notizen und Markierungen', 'notes', web),
@@ -1626,12 +1700,14 @@ function makeApi(): ApiServer {
 
 // ───── site permissions ─────
 function askPermission(wc: Electron.WebContents, perm: string, requestingUrl: string, priv: boolean, cb: (ok: boolean) => void): void {
+  const owner = shellOf(wc)
+  if (owner && owner !== here) return within(owner, () => askPermission(wc, perm, requestingUrl, priv, cb))
   const origin = originOf(requestingUrl || wc.getURL())
   const d = decide(perm, origin, perms)
   if (d !== 'ask') return cb(d === 'allow')
   if (!origin || wc !== tabs.currentWc()) return cb(false) // only the tab in front may ask
   const id = ++permSeq
-  pendingPerms.set(id, { cb, wcId: wc.id, origin, perm, priv })
+  pendingPerms.set(id, { cb, wcId: wc.id, origin, perm, priv, shell: here })
   send('permission', { id, origin, text: ASKABLE[perm] ?? perm } satisfies PermissionPrompt)
 }
 function answerPermission(id: number, allow: boolean): void {
@@ -1642,7 +1718,7 @@ function answerPermission(id: number, allow: boolean): void {
   if (!p.priv) { perms = remember(perms, p.origin, p.perm, allow ? 'allow' : 'deny'); data.write('permissions.json', JSON.stringify(perms)) }
 }
 function denyPendingExcept(wcId: number | undefined): void {
-  for (const [id, p] of pendingPerms) if (p.wcId !== wcId) { pendingPerms.delete(id); p.cb(false); send('permission', { id, origin: '', text: '' }) }
+  for (const [id, p] of pendingPerms) if (p.wcId !== wcId && p.shell === here) { pendingPerms.delete(id); p.cb(false); send('permission', { id, origin: '', text: '' }) }
 }
 
 const COLOR_NAMES: Record<string, string> = { orange: 'Orange', blue: 'Blau', green: 'Grün', violet: 'Violett', rose: 'Rosa' }
@@ -1743,13 +1819,14 @@ function openDefaultBrowserSettings(): void {
 }
 
 // ───── session ─────
+const windowSession = () => ({ ...tabs.snapshot(), bounds: win.getNormalBounds(), maximized: win.isMaximized() })
+// The first window's tabs at the top level, as before; further windows in `windows`.
 function saveSession(): string {
-  const s = tabs.snapshot()
-  const b = win.getNormalBounds()
-  return JSON.stringify({ ...s, bounds: b, maximized: win.isMaximized() })
+  const [first, ...rest] = shells.filter((s) => !s.win.isDestroyed()).map((s) => within(s, windowSession))
+  return first ? JSON.stringify({ ...first, windows: rest }) : data.read('session.json') ?? '{}'
 }
 function saveSessionSoon(): void {
-  if (data && tabs) data.debounced('session.json', saveSession)
+  if (data && tabs && !quitting) data.debounced('session.json', saveSession)
 }
 
 // ───── IPC ─────
@@ -1760,8 +1837,9 @@ const LIB_CALLS = new Set<string>(['config:state', 'block:toggle', 'block:new', 
 function registerIpc(): void {
   const on = (ch: InvokeChannel, fn: (...a: unknown[]) => unknown) =>
     ipcMain.handle(ch, (e, ...a) => {
-      if (e.sender !== ui.webContents && !(e.sender === libView?.webContents && LIB_CALLS.has(ch))) throw new Error('forbidden') // only our own UI view may call in, the library window only for what it needs
-      return fn(...a)
+      const from = shells.find((s) => s.ui.webContents === e.sender)
+      if (!from && !(e.sender === libView?.webContents && LIB_CALLS.has(ch))) throw new Error('forbidden') // only our own UI views may call in, the library window only for what it needs
+      return from ? within(from, () => fn(...a)) : fn(...a)
     })
   installMenus(() => win && ui && !win.isDestroyed() ? {
     win, ui,
@@ -1774,16 +1852,16 @@ function registerIpc(): void {
   on('space:set', (id) => { if (ws.spaces.some((s) => s.id === id)) { tabs.setSpace(id as string); if (screen !== 'browse') setScreen('browse') } })
   on('space:add', (name) => { const r = addSpace(ws, str(name, 100)); if (r) { ws = r.w; saveWorkspace(); tabs.setSpace(r.id) } })
   on('space:rename', (id, name) => { ws = renameSpace(ws, str(id, 20), str(name, 100)); saveWorkspace() })
-  on('space:remove', (id) => { const r = removeSpace(ws, str(id, 20)); if (r) { ws = r.w; tabs.moveSpace(id as string, r.moveTo); saveWorkspace() } })
+  on('space:remove', (id) => { const r = removeSpace(ws, str(id, 20)); if (r) { ws = r.w; everyShell(() => tabs.moveSpace(id as string, r.moveTo)); saveWorkspace() } })
   on('space:color', (id, color) => { ws = setSpaceColor(ws, str(id, 20), str(color, 9)); saveWorkspace() })
   on('space:search-engine', (id, engine) => { ws = setSpaceSearchEngine(ws, str(id, 20), str(engine, 512)); saveWorkspace() })
   on('space:sleep-after', (id, minutes) => {
     const value = minutes === null ? null : num(minutes)
     ws = setSpaceSleepAfter(ws, str(id, 20), value)
     saveWorkspace()
-    tabs.sleepIdle()
+    everyShell(() => tabs.sleepIdle())
   })
-  on('space:isolate', (id) => { const sid = str(id, 20); ws = toggleSpaceIsolation(ws, sid); saveWorkspace(); tabs.recreateSpaceViews(sid) })
+  on('space:isolate', (id) => { const sid = str(id, 20); ws = toggleSpaceIsolation(ws, sid); saveWorkspace(); everyShell(() => tabs.recreateSpaceViews(sid)) })
   on('tab:rename', (id, name) => tabs.renameTab(num(id), str(name, 100)))
   on('tab:split-with', (id) => { if (!tabs.splitWith(num(id))) toast({ id: 'spl' + Date.now(), text: 'Teilen nur mit einem anderen Tab im selben Space möglich', done: true, ok: false }) })
   on('split:ratio', (r) => tabs.setSplitRatio(num(r)))
@@ -1805,7 +1883,7 @@ function registerIpc(): void {
   })
   on('pin:toggle', (id) => togglePin(num(id)))
   on('pin:open', (id) => openPin(id))
-  on('pin:remove', (id) => { const pid = str(id, 20); const t = tabs.tabForPin(pid); if (t !== undefined) tabs.setPin(t, undefined); ws = removePin(ws, pid); saveWorkspace() })
+  on('pin:remove', (id) => { const pid = str(id, 20); unpinEverywhere(pid); ws = removePin(ws, pid); saveWorkspace() })
   on('tab:hint', (id) => { const t = tabs.list().find((x) => x.id === num(id)); if (t?.sleeping && !t.priv) preconnectOrigin(t.url, t.spaceId) })
   on('tab:activate', (id) => { tabs.activate(num(id)); if (screen !== 'browse') setScreen('browse') })
   on('tab:close', (id) => { thumbs.delete(num(id)); tabs.close(num(id)) })
@@ -1814,7 +1892,7 @@ function registerIpc(): void {
   on('win:min', () => win.minimize())
   on('win:max', () => { if (win.isMaximized()) win.unmaximize(); else win.maximize() })
   on('win:close', () => win.close())
-  on('win:new', () => createSecondWindow())
+  on('win:new', () => openSecondWindow())
   on('nav:go', (input, newTab) => {
     const text = str(input)
     if (newTab === true) tabs.create(text, true)
@@ -2276,12 +2354,16 @@ function defaultSize(): { width: number; height: number } {
   const a = electron.screen.getPrimaryDisplay().workAreaSize
   return { width: Math.min(1760, Math.max(1280, Math.round(a.width * 0.9))), height: Math.min(1100, Math.max(800, Math.round(a.height * 0.9))) }
 }
-function createWindow(): void {
-  let state: { bounds?: Electron.Rectangle; maximized?: boolean; tabs?: { url: string; title: string; customTitle?: string; spaceId?: string; pinId?: string; groupId?: string; lastActive?: number }[]; groups?: unknown; active?: number } = {}
-  try { state = JSON.parse(data.read('session.json') ?? '{}') } catch { /* unreadable session: start fresh */ }
+type SavedTab = { url: string; title: string; customTitle?: string; spaceId?: string; pinId?: string; groupId?: string; lastActive?: number }
+type SavedWindow = { bounds?: Electron.Rectangle; maximized?: boolean; tabs?: SavedTab[]; groups?: unknown; active?: number }
 
+// Set once in createWindow, shared by all windows.
+let sessionFor: TabHost['sessionFor']
+
+// One browser window with its own shell and tabs. Everything else (data, blocker, extensions, sync) is shared.
+function openWindow(state: SavedWindow, first: boolean): Shell {
   const dark = nativeTheme.shouldUseDarkColors
-  win = new BaseWindow({
+  const w = new BaseWindow({
     width: state.bounds?.width ?? defaultSize().width, height: state.bounds?.height ?? defaultSize().height,
     x: state.bounds?.x, y: state.bounds?.y,
     minWidth: 640, minHeight: 420, show: false,
@@ -2291,85 +2373,30 @@ function createWindow(): void {
     titleBarStyle: 'hidden',
     ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 16, y: 16 } } : {}),
   })
-  applyNativeGlass(win)
-  if (state.maximized) win.maximize()
-
-  const ses = session.fromPartition('persist:main')
-  privSes = session.fromPartition('gusearch-private') // no "persist:" prefix: kept in memory only
-  const configureSession = (s: Electron.Session, priv: boolean): Electron.Session => {
-    if (configuredSessions.has(s)) return s
-    configuredSessions.add(s)
-    s.setUserAgent(defaultUa())
-    s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, 'compat.js') })
-    s.setPermissionRequestHandler((wc, p, cb, details) => (wc ? askPermission(wc, p, (details as { requestingUrl?: string }).requestingUrl ?? '', priv, cb) : cb(false)))
-    s.setPermissionCheckHandler((_wc, p, origin) => decide(p, originOf(origin), perms) === 'allow')
-    setupDownloads(s, (t) => { send('toast', t) }, (id, p) => revealable.set(id, p), recordDownload, { dir: () => config.downloads.dir, ask: () => config.downloads.ask, sort: () => config.downloads.sort, parent: () => win })
-    setupHeaders(s, { gpc: () => config.privacy.send_gpc, blockThirdPartyCookies: () => config.privacy.block_third_party_cookies })
-    setupScreenShare(s)
-    s.setSpellCheckerEnabled(spellLangs().length > 0)
-    if (wantedProxy()) void s.setProxy(proxyConfig(wantedProxy())).catch(() => {})
-    blocker?.addSession(s)
-    applyShield()
-    return s
-  }
-  configureSession(ses, false)
-  configureSession(privSes, true)
-
-  ui = new WebContentsView({
-    webPreferences: { session: ses, preload: join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
+  applyNativeGlass(w)
+  if (state.maximized) w.maximize()
+  const u = new WebContentsView({
+    webPreferences: { session: session.fromPartition('persist:main'), preload: join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
   })
-  ui.setBackgroundColor('#00000000')
-  win.contentView.addChildView(ui)
-  const layoutUi = () => { const [w = 0, h = 0] = win.getContentSize(); ui.setBounds({ x: 0, y: 0, width: w, height: h }); tabs?.layout() }
-  win.on('resize', layoutUi)
-  win.on('app-command', (_e, cmd) => { if (cmd === 'browser-backward') tabs.back(); else if (cmd === 'browser-forward') tabs.forward() }) // mouse side buttons on Windows
-  win.on('closed', () => { ui.webContents.close() })
-  const pushWindow = () => send('window', windowState())
-  win.on('maximize', pushWindow)
-  win.on('unmaximize', pushWindow)
-  win.on('enter-full-screen', pushWindow)
-  win.on('leave-full-screen', pushWindow)
+  u.setBackgroundColor('#00000000')
+  w.contentView.addChildView(u)
+  const s = { win: w, ui: u, screen: 'browse', find: { open: false, active: 0, total: 0 }, title: '' } as unknown as Shell
 
-  const uiWc = ui.webContents
-  uiWc.setWindowOpenHandler(() => ({ action: 'deny' }))
-  uiWc.on('will-navigate', (e) => e.preventDefault())
-  uiWc.on('before-input-event', (e, input) => { if (input.type === 'keyDown' && onKey(input)) e.preventDefault() })
-
-
-  blocker = new Blocker([ses, privSes], () => { countBlocked(); pushBlockedSoon() }, (top) => isExempt(top, blockerOffHosts))
-  blocker.setEnabled(config.privacy.blocker)
-  // Load before any tab navigates, so not even the first request skips the filter. The shipped engine deserialises in tens of ms;
-  // without it (no `npm run lists` yet) the lists are parsed from text, which takes seconds on the first start.
-  try {
-    if (!blocker.load(join(__dirname, 'lists'), data.path('blocker.bin'))) console.warn('blocker: no lists found, run `npm run lists`')
-  } catch (e) { console.error('blocker:', e) }
-  T('blocker')
-  ext = new Extensions(ses, win, data.dir, {
-    createTab: (url, active) => tabs.ensureView(tabs.create(url, active)),
-    selectTab: (wc) => tabs.activateByWc(wc),
-    removeTab: (wc) => tabs.closeByWc(wc),
-  })
-  void ext.load().then(() => { loadBlocks(); sendConfig() }).catch((e) => console.error('extensions:', e)) // each extension with a button becomes an item of its own
-  T('blocker+ext')
-
-  tabs = new TabManager({
-    win, ui,
-    sessionFor: (priv, spaceId, pinId) => {
-      if (priv) return privSes
-      if (pinId && ws.pins.some((p) => p.id === pinId && p.essential)) return ses // essentials keep one login everywhere
-      const sp = ws.spaces.find((s) => s.id === spaceId)
-      if (sp?.isolated) return configureSession(session.fromPartition(`persist:space-${sp.id}`), false)
-      return ses
-    },
+  s.tabs = new TabManager(boundTo(s, {
+    win: w, ui: u,
+    sessionFor,
     spaceId: () => ws.spaces[0]!.id,
     onClosed: (title) => { undoBatch = 0; send('toast', { id: 'closed', text: title ? `Geschlossen: ${title}` : 'Tab geschlossen', done: true, ok: false, undo: true }) },
-    onPrivateEmpty: () => { void privSes.clearStorageData(); void privSes.clearCache() },
+    onPrivateEmpty: () => {
+      if (shells.some((x) => x.tabs.list().some((t) => t.priv))) return // another window still has private tabs
+      void privSes.clearStorageData(); void privSes.clearCache()
+    },
     blockedCount: (id) => blocker.blocked(id),
     onMainNavigation: (id) => blocker.reset(id),
     onLinkHover: (url, ses) => preconnectOrigin(url, undefined, ses),
     onPageReady: applySiteRules,
     onFavicon: (wc, urls, priv) => { if (!priv) { const h = hostOf(wc.getURL()); if (h) void favicons.fetchFor(h, urls, wc.session) } },
-    onViewCreated: (wc) => { wc.setWebRTCIPHandlingPolicy(webRtcPolicy()); ext.api.addTab(wc, win as never) },
+    onViewCreated: (wc) => { wc.setWebRTCIPHandlingPolicy(webRtcPolicy()); ext.api.addTab(wc, w as never) },
     onActivated: (wc) => { ext.api.selectTab(wc); denyPendingExcept(wc.id) },
     engine: (spaceId) => {
       const sid = spaceId ?? tabs?.current?.()?.spaceId
@@ -2414,18 +2441,45 @@ function createWindow(): void {
     onVisit: (url, title) => { hintDrm(url); if (noHistoryHosts.some((h) => hostMatches(hostOf(url), h))) return; const v = data.history.add(url, title, Date.now()); if (v) data.appendVisit(v) },
     onTitle: (url, title) => { if (noHistoryHosts.some((h) => hostMatches(hostOf(url), h))) return; data.history.setTitle(url, title); const v = data.history.get(url); if (v) data.appendVisit(v) },
     onKey: (input) => onKey(input),
-    onFullscreen: (on) => { win.setFullScreen(on); ui.setVisible(!on); tabs.setFullscreen(on) },
+    onFullscreen: (on) => { w.setFullScreen(on); u.setVisible(!on); tabs.setFullscreen(on) },
     isBookmarked: (u) => data.bookmarks.has(u),
     settingsOpen: () => screen === 'settings' || screen === 'layout', // both replace the page
-  })
-  api = makeApi()
-  applyApi()
+  }))
+  shells.push(s)
+  focused ??= s
 
+  const layoutUi = () => within(s, () => { const [wdt = 0, hgt = 0] = w.getContentSize(); u.setBounds({ x: 0, y: 0, width: wdt, height: hgt }); tabs.layout() })
+  const pushWindow = () => within(s, () => send('window', windowState()))
+  w.on('focus', () => { focused = s; if (!depth) use(s) })
+  w.on('resize', layoutUi)
+  w.on('app-command', (_e, cmd) => within(s, () => { if (cmd === 'browser-backward') tabs.back(); else if (cmd === 'browser-forward') tabs.forward() })) // mouse side buttons on Windows
+  w.on('maximize', pushWindow)
+  w.on('unmaximize', pushWindow)
+  w.on('enter-full-screen', pushWindow)
+  w.on('leave-full-screen', pushWindow)
+  w.on('close', () => { if (!quitting) data.flush('session.json', saveSession) })
+  w.on('closed', () => {
+    const last = shells.length < 2 // the last one stays on the list: the app is quitting
+    if (!last) s.tabs.dispose()
+    u.webContents.close()
+    if (last) return
+    shells.splice(shells.indexOf(s), 1)
+    if (focused === s) focused = shells[0]
+    if (here === s) { here = undefined; use(focused!) }
+    saveSessionSoon() // a window closed on its own does not come back
+  })
+
+  const uiWc = u.webContents
+  uiWc.setWindowOpenHandler(() => ({ action: 'deny' }))
+  uiWc.on('will-navigate', (e) => e.preventDefault())
+  uiWc.on('before-input-event', (e, input) => { if (input.type === 'keyDown' && within(s, () => onKey(input))) e.preventDefault() })
+
+  within(s, () => {
   layoutUi()
   uiWc.loadFile(join(__dirname, 'ui', 'index.html'))
   T('ui-load-start')
   uiWc.once('did-finish-load', () => T('ui-loaded'))
-  uiWc.once('did-finish-load', () => {
+  uiWc.once('did-finish-load', () => within(s, () => {
     uiWc.setZoomFactor(config.appearance.ui_scale / 100)
     sendConfig()
     send('window', windowState())
@@ -2437,7 +2491,7 @@ function createWindow(): void {
     // Opened with nothing to show: the address bar is only marked (like after Tab); the first keystroke opens the big search.
     const cur = tabs.current()
     if (screen === 'browse' && (!cur || cur.url === 'about:blank')) { ui.webContents.focus(); send('arm-bar') }
-  })
+  }))
 
   // Restore: only the active tab gets a renderer, every other tab starts asleep.
   const saved = config.tabs.restore_session ? state.tabs ?? [] : []
@@ -2449,135 +2503,105 @@ function createWindow(): void {
     })
     tabs.reconcile(ws.spaces.map((s) => s.id), ws.pins.map((p) => p.id)) // drops groups that lost their tabs
     tabs.activate(ids[Math.min(state.active ?? 0, ids.length - 1)]!)
-  } else if (config.tabs.home) {
+  } else if (config.tabs.home && first) {
     tabs.create(config.tabs.home, true)
   } // otherwise no tab at all: the start page shows and "Neuer Tab" is the highlighted entry
+    w.show()
+    if (!tabs.currentWc()) u.webContents.focus() // nothing to show: the shell holds the keyboard, so the marked address bar gets the first key
+  })
+  return s
+}
+
+// Ctrl+N: an empty window a little down and to the right of this one.
+function openSecondWindow(): void {
+  const b = win.getNormalBounds()
+  openWindow({ bounds: { x: b.x + 32, y: b.y + 32, width: b.width, height: b.height } }, false)
+}
+
+function createWindow(): void {
+  let state: SavedWindow & { windows?: SavedWindow[] } = {}
+  try { state = JSON.parse(data.read('session.json') ?? '{}') } catch { /* unreadable session: start fresh */ }
+
+  const ses = session.fromPartition('persist:main')
+  privSes = session.fromPartition('gusearch-private') // no "persist:" prefix: kept in memory only
+  const configureSession = (s: Electron.Session, priv: boolean): Electron.Session => {
+    if (configuredSessions.has(s)) return s
+    configuredSessions.add(s)
+    s.setUserAgent(defaultUa())
+    s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, 'compat.js') })
+    if (!priv) s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, 'passwords.js') })
+    s.setPermissionRequestHandler((wc, p, cb, details) => (wc ? askPermission(wc, p, (details as { requestingUrl?: string }).requestingUrl ?? '', priv, cb) : cb(false)))
+    s.setPermissionCheckHandler((_wc, p, origin) => decide(p, originOf(origin), perms) === 'allow')
+    setupDownloads(s, (t) => { send('toast', t) }, (id, p) => revealable.set(id, p), recordDownload, { dir: () => config.downloads.dir, ask: () => config.downloads.ask, sort: () => config.downloads.sort, parent: () => win })
+    setupHeaders(s, { engineUa, gpc: () => config.privacy.send_gpc, blockThirdPartyCookies: () => config.privacy.block_third_party_cookies })
+    setupScreenShare(s)
+    s.setSpellCheckerEnabled(spellLangs().length > 0)
+    if (wantedProxy()) void s.setProxy(proxyConfig(wantedProxy())).catch(() => {})
+    blocker?.addSession(s)
+    applyShield()
+    return s
+  }
+  configureSession(ses, false)
+  configureSession(privSes, true)
+
+  blocker = new Blocker([ses, privSes], () => { countBlocked(); pushBlockedSoon() }, (top) => isExempt(top, blockerOffHosts))
+  blocker.setEnabled(config.privacy.blocker)
+  // Load before any tab navigates, so not even the first request skips the filter. The shipped engine deserialises in tens of ms;
+  // without it (no `npm run lists` yet) the lists are parsed from text, which takes seconds on the first start.
+  try {
+    if (!blocker.load(join(__dirname, 'lists'), data.path('blocker.bin'), data.path('lists-live.bin'))) console.warn('blocker: no lists found, run `npm run lists`')
+  } catch (e) { console.error('blocker:', e) }
+  T('blocker')
+  ext = new Extensions(ses, data.dir, {
+    window: () => focused!.win,
+    createTab: (url, active) => within(focused!, () => tabs.ensureView(tabs.create(url, active))),
+    selectTab: (wc) => { const s = shellOf(wc); if (s) within(s, () => tabs.activateByWc(wc)) },
+    removeTab: (wc) => { const s = shellOf(wc); if (s) within(s, () => tabs.closeByWc(wc)) },
+  })
+  void ext.load().then(() => { loadBlocks(); sendConfig() }).catch((e) => console.error('extensions:', e)) // each extension with a button becomes an item of its own
+  T('blocker+ext')
+
+  sessionFor = (priv, spaceId, pinId) => {
+    if (priv) return privSes
+    if (pinId && ws.pins.some((p) => p.id === pinId && p.essential)) return ses // essentials keep one login everywhere
+    const sp = ws.spaces.find((s) => s.id === spaceId)
+    if (sp?.isolated) return configureSession(session.fromPartition(`persist:space-${sp.id}`), false)
+    return ses
+  }
+  const main = openWindow(state, true)
+  api = makeApi()
+  applyApi()
   openFromArgv(process.argv.slice(app.isPackaged ? 1 : 2))
   updateJumpList()
   T('tabs-created')
   scheduleUpdateChecks()
+  scheduleListUpdates()
   watchDefaultBrowser()
   tabs.currentWc()?.once('did-finish-load', () => T('page-loaded'))
-
-  win.show()
-  if (!tabs.currentWc()) ui.webContents.focus() // nothing to show: the shell holds the keyboard, so the marked address bar gets the first key
   if (process.env.GUS_TEST_PORT) win.setAlwaysOnTop(true, 'screen-saver') // test runs: keeps other windows out of screen grabs
   // Test hook only exists when the debug port env is set: faster scan and a clock skew, so sleeping is testable without waiting 20 minutes.
   const test = !!process.env.GUS_TEST_PORT
   const skew = test ? Number(process.env.GUS_TEST_SKEW_MIN ?? 0) * 60_000 : 0
-  setInterval(() => { tabs.sleepIdle(Date.now() + skew); tabs.closeIdle(Date.now() + skew) }, test ? 500 : 60_000).unref()
+  setInterval(() => everyShell(() => { tabs.sleepIdle(Date.now() + skew); tabs.closeIdle(Date.now() + skew) }), test ? 500 : 60_000).unref()
   setInterval(() => { wakeSnoozed(); saveUsage() }, test ? 500 : 30_000).unref()
   setInterval(tickUsage, 10_000).unref()
   wakeSnoozed() // what came due while the browser was closed
-  nativeTheme.on('updated', () => { paintCaption(); sendConfig() })
-  win.on('close', () => data.flush('session.json', saveSession))
+  nativeTheme.on('updated', () => { everyShell(paintCaption); sendConfig() })
+  if (config.tabs.restore_session && state.windows?.length) {
+    for (const extra of state.windows) openWindow(extra, false)
+    main.win.focus()
+  }
 }
 
-// Zweites Fenster (Strg+N): eigenes Fenster, eigene WebView, eigener TabManager.
-// Teilt die globalen Ressourcen (Data, Blocker, Extensions, Sync, Favicons) mit dem ersten Fenster.
-function createSecondWindow(): void {
-  const dark = nativeTheme.shouldUseDarkColors
-  const w = new BaseWindow({
-    width: 900, height: 640, minWidth: 640, minHeight: 420, show: false,
-    backgroundColor: (dark ? CHROME.dark : CHROME.light).bg,
-    title: 'Gusearch',
-    icon: nativeImage.createFromPath(join(__dirname, 'icons', `gusearch-${iconVariant()}.png`)),
-    titleBarStyle: 'hidden',
-    ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 16, y: 16 } } : {}),
-  })
-  applyNativeGlass(w)
-  const ses = session.fromPartition('persist:main')
-  const u = new WebContentsView({
-    webPreferences: { session: ses, preload: join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
-  })
-  u.setBackgroundColor('#00000000')
-  w.contentView.addChildView(u)
-  const layoutUi = () => { const [wdt = 0, hgt = 0] = w.getContentSize(); u.setBounds({ x: 0, y: 0, width: wdt, height: hgt }); secondTabs?.layout() }
-  w.on('resize', layoutUi)
-  w.on('closed', () => u.webContents.close())
-  const uiWc = u.webContents
-  uiWc.setWindowOpenHandler(() => ({ action: 'deny' }))
-  uiWc.on('will-navigate', (e) => e.preventDefault())
-  uiWc.on('before-input-event', (e, input) => { if (input.type === 'keyDown' && onKey(input)) e.preventDefault() })
-  blocker?.addSession(ses)
-  const secondTabs = new TabManager({
-    win: w,
-    ui: u,
-    sessionFor: (priv, spaceId) => priv ? privSes : ses,
-    spaceId: () => ws.spaces[0]!.id,
-    onClosed: (title) => { undoBatch = 0; send('toast', { id: 'closed2' + Date.now(), text: title ? `Geschlossen: ${title}` : 'Tab geschlossen', done: true, ok: false, undo: true }) },
-    blockedCount: (id) => blocker.blocked(id),
-    onMainNavigation: (id) => blocker.reset(id),
-    onLinkHover: (url, ses) => preconnectOrigin(url, undefined, ses),
-    onPageReady: applySiteRules,
-    onFavicon: (wc, urls, priv) => { if (!priv) { const h = hostOf(wc.getURL()); if (h) void favicons.fetchFor(h, urls, wc.session) } },
-    onViewCreated: (wc) => { wc.setWebRTCIPHandlingPolicy(webRtcPolicy()); ext?.api.addTab(wc, w as never) },
-    onActivated: (wc) => { ext?.api.selectTab(wc); denyPendingExcept(wc.id) },
-    engine: (spaceId) => {
-      const sid = spaceId ?? tabs?.current?.()?.spaceId
-      const space = sid ? ws.spaces.find((s) => s.id === sid) : undefined
-      return { template: space?.searchEngine || config.search.engine, httpsUpgrade: config.privacy.https_upgrade, keywords: config.keywords }
-    },
-    cleanLinks: () => config.privacy.clean_links,
-    rewrites: () => config.rewrites,
-    blockPopups: () => config.privacy.block_popups,
-    mailTemplate: () => config.search.mail,
-    autoTranslate: () => config.search.auto_translate,
-    translateTarget: () => config.appearance.language,
-    translationUrl: (url, target) => translatedPageUrl(config.search.translate, url, target),
-    closeAfterHours: () => config.tabs.close_after_hours,
-    autoPip: () => config.tabs.auto_pip,
-    mouseGestures: () => config.tabs.mouse_gestures,
-    onOpenCommand: () => setScreen('command', ''),
-    sleepAfterMinutes: () => config.tabs.sleep_after_minutes,
-    keepAwakeFor: (url) => { const h = hostOf(url); return !!h && awakeHosts.some((h2) => hostMatches(h, h2)) },
-    maxAwake: () => config.tabs.max_awake,
-    memoryPressure: () => { const m = process.getSystemMemoryInfo(); return underPressure(m.free, m.total) },
-    onChange: pushTabs,
-    onFind: (f) => { find = { ...find, ...f }; send('find', find) },
-    onVisit: (url, title) => { hintDrm(url); if (noHistoryHosts.some((h) => hostMatches(hostOf(url), h))) return; const v = data.history.add(url, title, Date.now()); if (v) data.appendVisit(v) },
-    onTitle: (url, title) => { if (noHistoryHosts.some((h) => hostMatches(hostOf(url), h))) return; data.history.setTitle(url, title); const v = data.history.get(url); if (v) data.appendVisit(v) },
-    onKey: (input) => onKey(input),
-    onFullscreen: (on) => { w.setFullScreen(on); u.setVisible(!on); secondTabs.setFullscreen(on) },
-    isBookmarked: (u2) => data.bookmarks.has(u2),
-    settingsOpen: () => screen === 'settings' || screen === 'layout',
-    runAction: (a) => { if (a in ACTIONS) run(a as ActionName) },
-    runCommand: (id) => void runCommand(id),
-    gesture: (strokes) => gestureTarget(strokes, config.gestures, (id) => id in ACTIONS || ALL_COMMANDS.some((c) => c.id === id)),
-    runGesture: (id) => { if (id in ACTIONS) run(id as ActionName); else void runCommand(id) },
-    pinLinksPeek: () => config.tabs.pin_links === 'peek',
-    focusBlock,
-    onLeave: takeThumb,
-    onExternal: (url) => askExternal(url),
-    readLater: (url, title) => addToReadLater(url, title),
-  })
-  layoutUi()
-  uiWc.loadFile(join(__dirname, 'ui', 'index.html'))
-  uiWc.once('did-finish-load', () => {
-    uiWc.setZoomFactor(config.appearance.ui_scale / 100)
-    sendConfig()
-    pushTabs()
-    const cur = secondTabs.current()
-    if (!cur || cur.url === 'about:blank') { u.webContents.focus(); send('arm-bar') }
-  })
-  w.show()
-  if (!secondTabs.currentWc()) u.webContents.focus()
-  // Session wiederherstellen (gleiche Tabs wie im ersten Fenster)
-  try {
-    const st = JSON.parse(data.read('session.json') ?? '{}')
-    const saved = config.tabs.restore_session ? (st.tabs ?? []).filter((t: { url: string }) => t.url !== SETTINGS_URL) : [] // the settings live in the first window only
-    if (saved.length) {
-      const ids = saved.map((t: { url: string; title: string; spaceId?: string; pinId?: string; lastActive?: number; customTitle?: string; groupId?: string }) => {
-        const space = ws.spaces.some((s) => s.id === t.spaceId) ? t.spaceId! : ws.spaces[0]!.id
-        return secondTabs.createSleeping(t.url, t.title, space, ws.pins.some((p) => p.id === t.pinId) ? t.pinId : undefined, typeof t.lastActive === 'number' ? t.lastActive : undefined, t.customTitle, t.groupId)
-      })
-      secondTabs.reconcile(ws.spaces.map((s) => s.id), ws.pins.map((p) => p.id))
-      secondTabs.activate(ids[Math.min((st as { active?: number }).active ?? 0, ids.length - 1)]!)
-    } else if (config.tabs.home) {
-      secondTabs.create(config.tabs.home, true)
-    }
-  } catch { /* session unreadable: start fresh */ }
-  openFromArgv(process.argv.slice(app.isPackaged ? 1 : 2))
+// The lists ship with the release and are refreshed while the browser runs; tests do not call out.
+function scheduleListUpdates(): void {
+  if (process.env.GUS_TEST_PORT) return
+  const refresh = () => {
+    if (!config.privacy.blocker || !config.privacy.update_lists) return
+    void refreshLists(join(__dirname, 'lists'), data.path('lists-live.bin')).then((bin) => { if (bin) blocker.swap(bin) }).catch((e) => console.warn('lists:', e instanceof Error ? e.message : e))
+  }
+  setTimeout(refresh, 20_000).unref()
+  setInterval(refresh, 6 * 3_600_000).unref()
 }
 
 // Peek: flüchtiges Vorschaufenster für Links. Klein, immer im Vordergrund, kein Rahmen, schliesst sich selbst.
@@ -2662,6 +2686,8 @@ app.on('login', (e, _wc, details, info, cb) => {
 // "Delete cookies when closing": runs once, then the quit goes on. Off unless privacy.clear_on_exit is set.
 let clearedOnExit = false
 app.on('before-quit', (e) => {
+  if (!quitting && data && shells.length) data.flush('session.json', saveSession) // all windows are still there; closing them must not overwrite this
+  quitting = true
   if (clearedOnExit || relaunching || process.env.GUS_TEST_PORT || !config?.privacy.clear_on_exit) return
   e.preventDefault()
   clearedOnExit = true
@@ -2707,6 +2733,11 @@ app.whenReady().then(async () => {
   // A process cannot start from inside the asar archive; electron-builder unpacks dist/tor next to it.
   vpn = new Vpn(join(__dirname, 'tor').replace(/app\.asar([\\/])/, 'app.asar.unpacked$1'), data.path('vpn'), () => { applyProxy(); sendConfig() })
   vpn.rebound = applyProxy
+  if (!data.has('defaults.2')) { // once: profiles from before the stricter privacy defaults
+    const text = data.read('config.toml')
+    if (text !== null && migrateDefaults(text) !== text) data.write('config.toml', migrateDefaults(text))
+    data.write('defaults.2', '')
+  }
   applyConfigText(data.read('config.toml') ?? '')
   // Reload when the file changes on disk. Our own writes arrive with identical text and are skipped.
   let t: NodeJS.Timeout | undefined
@@ -2737,7 +2768,7 @@ app.whenReady().then(async () => {
       ws = { spaces: s.spaces, pins: s.pins }
       if (s.snapshots) { snapshots = s.snapshots.slice(0, 100); saveSnapshots() }
       data.write('workspace.json', JSON.stringify(ws, null, 1))
-      tabs.reconcile(ws.spaces.map((x) => x.id), ws.pins.map((x) => x.id))
+      everyShell(() => tabs.reconcile(ws.spaces.map((x) => x.id), ws.pins.map((x) => x.id)))
       pushTabs()
     },
     intervalMinutes: () => config.sync.interval_minutes,
