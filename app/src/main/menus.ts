@@ -29,7 +29,7 @@ function flatten(items: readonly MenuItem[], into: Map<number, MenuItem>): MenuN
     const sub = it.submenu ? flatten(it.submenu.items, into) : undefined
     out.push({
       id, type: sub ? 'submenu' : it.type === 'radio' || it.type === 'checkbox' ? it.type : 'normal',
-      label: it.label.replace(/&(?=\S)/g, ''), enabled: it.enabled && (!sub || sub.length > 0), checked: it.checked,
+      label: it.label.replace(/&(&)|&(?=\S)/g, '$1'), enabled: it.enabled && (!sub || sub.length > 0), checked: it.checked,
       ...(it.accelerator && !sub ? { accel: accelLabel(String(it.accelerator)) } : {}),
       ...(sub ? { submenu: sub } : {}),
     })

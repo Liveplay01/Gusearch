@@ -2,7 +2,6 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { evaluateCommandBar } from '../../src/core/calc.ts'
 import { qrSvg } from '../../src/core/qr.ts'
-import { addHighlight, emptyNotes, normalizePageKey, parseNotes, removeHighlight, setPageNote } from '../../src/core/notes.ts'
 import { createSnapshot, parseSnapshots } from '../../src/core/snapshots.ts'
 import { suggest } from '../../src/core/suggest.ts'
 import { History, Bookmarks } from '../../src/core/history.ts'
@@ -35,22 +34,6 @@ test('qr: generates valid SVG for URLs and rejects oversized payloads', () => {
   const svg = qrSvg('https://example.org/hello')
   assert.ok(svg && svg.startsWith('<svg') && svg.includes('<path'))
   assert.equal(qrSvg('https://example.org/' + 'a'.repeat(400)), null)
-})
-
-test('notes: highlights and per-page notes normalize URLs and survive parse', () => {
-  let s = emptyNotes()
-  const r = addHighlight(s, 'https://example.org/post?id=1#top', 'Wichtiger Satz', 100)
-  assert.ok(r)
-  s = r.store
-  assert.equal(addHighlight(s, 'https://example.org/post?id=1', 'Wichtiger Satz', 101), null)
-  s = setPageNote(s, 'https://example.org/post?id=1#sec', 'Eigene Notiz', 102)
-  const key = normalizePageKey('https://example.org/post?id=1#x')
-  assert.equal(s.pages[key]?.note, 'Eigene Notiz')
-  assert.equal(s.pages[key]?.highlights.length, 1)
-  const parsed = parseNotes(JSON.parse(JSON.stringify(s)))
-  assert.equal(parsed.pages[key]?.highlights[0]?.text, 'Wichtiger Satz')
-  s = removeHighlight(parsed, 'https://example.org/post?id=1', r.highlight.id)
-  assert.equal(s.pages[key]?.highlights.length, 0)
 })
 
 test('snapshots: create and parse filter non-http tabs', () => {

@@ -36,7 +36,8 @@ export const PARTS: readonly PartDef[] = [
   { id: 'ui-profile', icon: 'user', name: 'Profil', description: 'Aktuelles Profil und Wechsel zwischen Arbeit und Privat', el: 'profile-switch', slot: 'sidebar', order: -10, slots: SIDE, inline: false },
   { id: 'ui-pins', icon: 'pin', name: 'Angepinnte Seiten', description: 'Das Raster der Pins', el: 'pins', slot: 'sidebar', order: 10, slots: SIDE, inline: false },
   { id: 'ui-tabs', icon: 'tabs', name: 'Tabs', description: 'Liste der offenen Tabs mit „Neuer Tab“', el: 'tabs', slot: 'sidebar', order: 20, slots: SIDE, inline: false },
-  { id: 'ui-status', icon: 'info', name: 'Status', description: 'Wie viele Tabs schlafen und wie viel blockiert wurde', el: 'stat', slot: 'sidebar', order: 5000, slots: SIDE, inline: true },
+  { id: 'ui-new-note', icon: 'note', name: 'Neue Notiz', description: 'Ein leeres Blatt in einem Note-Tab öffnen', el: 'btn-new-note', slot: 'sidebar', order: 5050, slots: BARS, inline: true },
+  { id: 'ui-status', icon: 'info', name: 'Status', description: 'Wie viele Tabs schlafen', el: 'stat', slot: 'sidebar', order: 5000, slots: SIDE, inline: true },
   { id: 'ui-settings', icon: 'gear', name: 'Einstellungen-Knopf', description: 'Öffnet die Einstellungen (auch mit dem Tastenkürzel)', el: 'btn-settings', slot: 'sidebar', order: 5100, slots: BARS, inline: true },
 ]
 

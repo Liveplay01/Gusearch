@@ -1,4 +1,6 @@
 // Small scripts run inside a page on request (hide element, reading mode, picture-in-picture). Each is one expression returning a value.
+import { locate } from '../core/anchor.ts'
+
 export const PICKER = `new Promise((resolve) => {
   const box = document.createElement('div')
   box.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;outline:2px solid #E8651A;background:rgba(232,101,26,.15)'
@@ -180,49 +182,64 @@ export const INDEX_TEXT = `(() => {
   return out.slice(0, 12000).trim()
 })()`
 
-export const applyHighlightsScript = (texts: string[]) => `(() => {
-  const list = ${JSON.stringify(texts)}
-  if (!list.length || !document.body) return 0
-  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
-  const nodes = []
-  let n
-  while ((n = walk.nextNode())) {
-    const p = n.parentElement
-    if (!p || /^(SCRIPT|STYLE|NOSCRIPT|TEXTAREA|INPUT|MARK)$/.test(p.tagName) || p.closest('[data-gus-hl]')) continue
-    if (n.nodeValue && n.nodeValue.trim().length > 1) nodes.push(n)
-  }
+// Kept passages are marked in the page. Only the mark goes there: a note's own text never enters a web page, which could read it.
+type Mark = { id: string; quote: string; prefix?: string; suffix?: string }
+
+export const markPassagesScript = (marks: Mark[]) => `(() => {
+  const locate = ${locate.toString()}
+  if (!document.body) return 0
   let count = 0
-  for (const needle of list) {
-    const low = needle.toLowerCase()
-    for (let i = 0; i < nodes.length; i++) {
-      const node = nodes[i]
-      if (!node || !node.parentNode) continue
-      const val = node.nodeValue || ''
-      const idx = val.toLowerCase().indexOf(low)
-      if (idx < 0) continue
+  for (const p of ${JSON.stringify(marks)}) {
+    if (document.querySelector('mark[data-gus-hl="' + p.id + '"]')) { count++; continue }
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, (n) => /^(SCRIPT|STYLE|NOSCRIPT|TEXTAREA)$/.test(n.parentElement?.tagName ?? '') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)
+    const parts = []
+    let full = ''
+    for (let n; (n = walk.nextNode());) { parts.push({ n, from: full.length }); full += n.data }
+    const hit = locate(full, p.quote, p.prefix, p.suffix)
+    if (!hit) continue
+    for (let i = parts.length - 1; i >= 0; i--) { // from the end, so earlier offsets stay true
+      const { n, from } = parts[i]
+      const a = Math.max(0, hit[0] - from), b = Math.min(n.data.length, hit[1] - from)
+      if (a >= b || !n.data.slice(a, b).trim()) continue
       const range = document.createRange()
-      range.setStart(node, idx)
-      range.setEnd(node, idx + needle.length)
+      range.setStart(n, a)
+      range.setEnd(n, b)
       const mark = document.createElement('mark')
-      mark.dataset.gusHl = needle
-      mark.style.cssText = 'background:rgba(232,101,26,0.28);color:inherit;border-radius:3px;padding:0 2px'
+      mark.dataset.gusHl = p.id
+      mark.style.cssText = 'background:rgba(232,101,26,0.28);color:inherit;border-radius:3px;padding:0;cursor:pointer'
       range.surroundContents(mark)
-      nodes.splice(i, 1)
-      count++
-      break
     }
+    count++
   }
   return count
 })()`
 
-export const scrollHighlightScript = (text: string) => `(() => {
-  const marks = [...document.querySelectorAll('mark[data-gus-hl]')]
-  const m = marks.find((x) => x.dataset.gusHl === ${JSON.stringify(text)})
-  if (!m) return false
-  m.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  m.style.outline = '2px solid #E8651A'
-  setTimeout(() => { m.style.outline = '' }, 1600)
+export const unmarkScript = (id: string) => `(() => {
+  for (const m of document.querySelectorAll('mark[data-gus-hl="' + ${JSON.stringify(id)} + '"]')) { const p = m.parentNode; m.replaceWith(...m.childNodes); p.normalize() }
+})()`
+
+export const scrollPassageScript = (id: string) => `(() => {
+  const marks = [...document.querySelectorAll('mark[data-gus-hl="' + ${JSON.stringify(id)} + '"]')]
+  if (!marks.length) return false
+  marks[0].scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' })
+  for (const m of marks) { m.style.outline = '2px solid #E8651A'; setTimeout(() => { m.style.outline = '' }, 1600) }
   return true
+})()`
+
+export const markAtScript = (x: number, y: number) => `document.elementFromPoint(${x}, ${y})?.closest('mark[data-gus-hl]')?.dataset.gusHl ?? ''`
+
+// The words around the selection, so the same passage is found again when the phrase occurs twice.
+export const SELECTION_CONTEXT = `(() => {
+  const s = getSelection()
+  if (!s || !s.rangeCount) return null
+  const r = s.getRangeAt(0)
+  const before = document.createRange()
+  before.selectNodeContents(document.body)
+  before.setEnd(r.startContainer, r.startOffset)
+  const after = document.createRange()
+  after.selectNodeContents(document.body)
+  after.setStart(r.endContainer, r.endOffset)
+  return { prefix: before.toString().slice(-32), suffix: after.toString().slice(0, 32) }
 })()`
 
 // The address of the link under the mouse, bottom left like in Chrome; it hops to the right when the mouse comes close.

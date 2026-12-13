@@ -27,8 +27,10 @@ export function togglePause(id: string): boolean | undefined {
   return true
 }
 
+export function cancelDownload(id: string): void { running.get(id)?.item.cancel() }
+
 export type Download = { name: string; path: string; ts: number }
-export type DownloadOpts = { dir: () => string; ask: () => boolean; sort?: () => boolean; parent: () => BaseWindow | undefined }
+export type DownloadOpts = { dir: () => string; ask: () => boolean; sort?: () => boolean; parent: () => BaseWindow | undefined; retry?: (id: string, run: () => void) => void }
 
 // The configured folder when it exists or can be made, else the system's Downloads folder.
 export function targetDir(configured: string): string {
@@ -55,9 +57,9 @@ export function setupDownloads(ses: Session, send: (t: Toast) => void, remember:
     else item.setSavePath(suggested)
     let name = basename(suggested)
     const progress = () => item.getTotalBytes() > 0 ? item.getReceivedBytes() / item.getTotalBytes() : undefined
-    const push = () => send({ id, text: item.isPaused() ? `${name} (pausiert)` : name, progress: progress() ?? 0, pausable: true, paused: item.isPaused() })
+    const push = () => send({ id, text: item.isPaused() ? `${name} (pausiert)` : name, progress: progress() ?? 0, pausable: true, cancellable: true, paused: item.isPaused() })
     running.set(id, { item, push })
-    send({ id, text: name, progress: 0, pausable: true })
+    send({ id, text: name, progress: 0, pausable: true, cancellable: true })
     item.on('updated', () => { name = basename(item.getSavePath() || suggested); push() })
     item.once('done', (_ev, state) => {
       running.delete(id)
@@ -65,7 +67,12 @@ export function setupDownloads(ses: Session, send: (t: Toast) => void, remember:
       name = basename(target)
       if (state === 'completed') { remember(id, target); record?.({ name, path: target, ts: Date.now() }); send({ id, text: name, done: true, ok: true }) }
       else if (state === 'cancelled') send({ id, text: `${name}: abgebrochen`, done: true, ok: false })
-      else send({ id, text: `${name}: fehlgeschlagen`, done: true, ok: false })
+      else {
+        const url = item.getURL()
+        const again = opts?.retry && /^https?:/i.test(url)
+        if (again) opts.retry!(id, () => ses.downloadURL(url))
+        send({ id, text: `${name}: fehlgeschlagen`, done: true, ok: false, ...(again ? { open: 'Erneut versuchen' } : {}) })
+      }
     })
   })
 }

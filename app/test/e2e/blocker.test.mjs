@@ -13,9 +13,7 @@ after(() => h?.close())
 test('ad and tracker requests are blocked and counted; the engine is loaded before the first tab navigates', async () => {
   // The shipped engine (lists/engine.bin) loads synchronously at start, so no waiting for a cache file: the first page is already filtered.
   await h.go(`${h.origin}/ads`)
-  await until(async () => /\d+ blockiert/.test(await h.ui.locator('#stat').textContent()), 'blocked count shown', 15000)
-  const n = Number(/(\d+) blockiert/.exec(await h.ui.locator('#stat').textContent())[1])
-  assert.ok(n >= 1)
+  await until(async () => (await h.ui.evaluate(() => window.gus.invoke('site:info'))).blocked >= 1, 'blocked requests counted', 15000)
 })
 
 test('the toolbar icon switches the blocker off and on', async () => {

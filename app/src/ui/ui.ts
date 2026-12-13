@@ -4,14 +4,16 @@ import { fromEvent, label } from '../core/keys.ts'
 import { VPN_COUNTRIES } from '../core/vpn.ts'
 import { isHex, pageAccent, PRESETS } from '../core/color.ts'
 import { applyAccent, mountWheel } from './accent.ts'
-import { completeDomain, displayUrl, isSecure, isLocal, SETTINGS_URL } from '../core/address.ts'
+import { completeDomain, displayUrl, isOwnPage, isSecure, isLocal, noteIdOf, SETTINGS_URL } from '../core/address.ts'
 import { offersArchive } from '../core/errors.ts'
 import { PARTS, allowedIn, partById, type Zone } from '../core/layout.ts'
 import type { TabGroup } from '../core/groups.ts'
 import { mountExtras } from './extras.ts'
+import { float } from './float.ts'
 import { mountMenus } from './menu.ts'
 import { setLanguage } from './i18n.ts'
-import type { BlockInfo, CollectedRow, SyncStatus, ConfigState, FindState, NotesPayload, ProfileState, Screen, ScreenEvent, SiteInfoState, Suggestion, TabInfo, TabsState, Toast } from '../shared/types.ts'
+import { mountNotes } from './notes.ts'
+import type { BlockInfo, CollectedRow, SyncStatus, ConfigState, FindState, ProfileState, Screen, ScreenEvent, SiteInfoState, Suggestion, TabInfo, TabsState, Toast } from '../shared/types.ts'
 
 type Gus = { invoke: <T = unknown>(ch: string, ...a: unknown[]) => Promise<T>; on: (ch: string, cb: (p: never) => void) => () => void }
 declare global { interface Window { gus: Gus } }
@@ -340,7 +342,7 @@ function renderTabs(): void {
     el.toggleAttribute('data-loading', !!t.loading)
     el.toggleAttribute('data-muted', !!t.muted)
     const [fav, title, state] = el.children as unknown as HTMLElement[]
-    if (t.url === SETTINGS_URL) fav!.replaceChildren(svg('i-gear'))
+    if (isOwnPage(t.url)) fav!.replaceChildren(svg(t.url === SETTINGS_URL ? 'i-gear' : 'i-note'))
     else paintFav(fav!, t.url, initial(t))
     if (!title!.querySelector('input')) title!.textContent = t.customTitle || t.title || displayUrl(t.url) || 'Neuer Tab'
     el.title = t.customTitle ? `${t.customTitle} (${t.title || t.url})` : (t.title || t.url)
@@ -358,14 +360,13 @@ function renderTabs(): void {
   const stat = $('stat')
   stat.replaceChildren(
     ...(sleeping ? [Object.assign(document.createElement('span'), { textContent: `${sleeping} schlafen`, title: `${sleeping} ${sleeping === 1 ? 'Tab schläft' : 'Tabs schlafen'} und ${sleeping === 1 ? 'braucht' : 'brauchen'} keinen Speicher` })] : []),
-    ...(tabsState.blocked ? [Object.assign(document.createElement('span'), { textContent: `${tabsState.blocked} blockiert`, title: `${tabsState.blocked} Tracker und Werbeanfragen auf dieser Seite blockiert` })] : []),
   ) // quiet when there is nothing to report
 }
 
 // ───── tab card: rest the pointer on a tab, see a small picture, the address and the memory it uses ─────
 let cardTimer: number | undefined
 let cardEl: HTMLElement | null = null
-function hideCard(): void { clearTimeout(cardTimer); cardEl?.remove(); cardEl = null }
+function hideCard(): void { clearTimeout(cardTimer); cardEl?.remove(); cardEl = null; float('card', null) }
 function scheduleCard(tabEl: HTMLElement, id: number): void {
   clearTimeout(cardTimer)
   if (body.dataset.layout === 'top' || body.dataset.layout === 'compact' || body.dataset.sidebar === 'hidden' || cfg?.config.appearance.fast_mode) return // no room beside the page: it would hide the card
@@ -500,7 +501,7 @@ function renderTopbar(): void {
   const cur = tabsState.tabs.find((t) => t.id === tabsState.active)
   const url = cur?.url ?? ''
   const blank = !url || url === 'about:blank'
-  const own = url === SETTINGS_URL // a page of the shell: no address to copy, bookmark or call insecure
+  const own = isOwnPage(url) // a page of the shell: no address to copy, bookmark or call insecure
   body.toggleAttribute('data-blank', blank)
   pill.dataset.state = blank ? 'blank' : own || isSecure(url) || isLocal(url) ? 'secure' : 'insecure'
   $('pill-text').textContent = blank ? 'Suchen oder Adresse eingeben' : displayUrl(url)
@@ -522,6 +523,7 @@ function renderTopbar(): void {
   $('stage').setAttribute('aria-busy', String(loading)) // the bar is for the eyes only
   const fail = cur?.error
   $('fail').hidden = !fail
+  $('fail-back').hidden = !tabsState.canBack
   body.toggleAttribute('data-error', !!fail)
   if (fail) { $('fail-title').textContent = fail.title; $('fail-hint').textContent = fail.hint; $('fail-archive').hidden = !offersArchive(fail.title) || !/^https?:/i.test(tabsState.tabs.find((t) => t.id === tabsState.active)?.url ?? '') }
   if (blank) renderStart(); else extras.leftStart()
@@ -546,6 +548,8 @@ function renderTopbar(): void {
   splitHandle.style.setProperty('--split-r', String(tabsState.splitRatio ?? 0.5))
 }
 $('btn-back').addEventListener('click', () => void gus.invoke('nav:back'))
+for (const [id, dir] of [['btn-back', 'back'], ['btn-fwd', 'forward']] as const) $(id).addEventListener('contextmenu', (e) => { if (screen === 'layout') return; e.preventDefault(); void gus.invoke('menu:history', dir) })
+$('fail-back').addEventListener('click', () => void gus.invoke('nav:back'))
 $('btn-fwd').addEventListener('click', () => void gus.invoke('nav:forward'))
 $('btn-reload').addEventListener('click', () => {
   const loading = !!tabsState.tabs.find((t) => t.id === tabsState.active)?.loading
@@ -568,7 +572,7 @@ $('btn-settings').addEventListener('click', () => void gus.invoke('screen:set', 
 $('zoom').addEventListener('click', () => void gus.invoke('cmd:run', 'zoom_reset'))
 pill.addEventListener('click', () => {
   const url = tabsState.tabs.find((t) => t.id === tabsState.active)?.url ?? ''
-  void gus.invoke('screen:set', 'command', url === 'about:blank' || url === SETTINGS_URL ? '' : url)
+  void gus.invoke('screen:set', 'command', url === 'about:blank' || isOwnPage(url) ? '' : url)
 })
 // Marked, not open: the bar shows where the keys go. The first character opens the big search with it already typed.
 let openedByTyping = false
@@ -604,9 +608,13 @@ function renderFind(f: FindState): void {
   const wasOpen = findState.open
   findState = f
   renderTopRow()
-  if (f.open && !wasOpen) { findInput.focus(); findInput.select(); findHasResult = false }
+  if (f.open && (f.focus || !wasOpen)) { findInput.focus(); findInput.select(); findHasResult = false; if (findInput.value) void gus.invoke('find:start', findInput.value) } // the term from last time is searched again, not just shown
   if (f.open && f.total > 0) findHasResult = true
   $('find-count').textContent = !f.open || !findInput.value ? '' : f.total > 0 ? `${f.active}/${f.total}` : findHasResult || f.total === 0 && f.active === 0 ? 'Keine Treffer' : ''
+  const none = $('find-count').textContent === 'Keine Treffer' && !f.focus
+  findForm.toggleAttribute('data-none', none)
+  findInput.setAttribute('aria-invalid', String(none))
+  for (const id of ['find-prev', 'find-next']) $<HTMLButtonElement>(id).disabled = none
 }
 findInput.addEventListener('input', () => { findHasResult = false; if (findInput.value) void gus.invoke('find:start', findInput.value); else void gus.invoke('find:stop') })
 findForm.addEventListener('submit', (e) => { e.preventDefault(); void gus.invoke('find:next', true) })
@@ -652,6 +660,14 @@ let pristine = ''
 const GROUP: Record<Suggestion['kind'], string> = { go: '', search: '', calc: '', tab: 'Offene Tabs', bookmark: 'Lesezeichen', history: 'Verlauf', command: '', note: 'Gesammelt' }
 const HINT: Record<Suggestion['kind'], string> = { go: 'Öffnen', search: 'Suchen', calc: 'Kopieren', tab: 'Wechseln', bookmark: '', history: '', command: 'Ausführen', note: '' }
 
+const EMPTY_LIST: Record<string, string> = {
+  '>': 'Kein Befehl gefunden. Tippe „>“, um alle Befehle zu sehen.',
+  '?': 'Kein offener Tab passt dazu.',
+  '@': 'Kein Tab passt zu diesem Filter.',
+  '%': 'Noch kein Tab, der Speicher belegt.',
+  '+': 'Die Leseliste ist leer. Rechtsklick auf einen Link legt ihn darauf.',
+  '!': 'Nichts zurückgestellt.',
+}
 function renderRows(): void {
   const frag = document.createDocumentFragment()
   let last = ''
@@ -682,7 +698,9 @@ function renderRows(): void {
     if (HINT[r.kind]) el.append(Object.assign(document.createElement('span'), { className: 'hint', textContent: HINT[r.kind] }))
     // A command with a shortcut shows it, so the palette teaches the keys while it is used.
     if (r.kind === 'command' && Object.hasOwn(ACTIONS, r.url)) el.append(Object.assign(document.createElement('kbd'), { className: 'cmd-kbd', textContent: key(r.url as ActionName) }))
-    el.addEventListener('click', () => commit(i, false))
+    el.addEventListener('click', (e) => commit(i, e.ctrlKey || e.metaKey))
+    el.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault() }) // no autoscroll cursor
+    el.addEventListener('auxclick', (e) => { if (e.button === 1) commit(i, true) })
     if (r.kind === 'history') { // a small cross on hover forgets the visit; Enter and click still open it
       const x = el.appendChild(Object.assign(document.createElement('button'), { className: 'cmd-x', type: 'button', title: 'Aus dem Verlauf löschen' }))
       x.setAttribute('aria-label', `Aus dem Verlauf löschen: ${r.title}`)
@@ -693,10 +711,11 @@ function renderRows(): void {
     }
     frag.append(el)
   })
-  if (!rows.length && cmdInput.value.startsWith('>')) frag.append(Object.assign(document.createElement('div'), { className: 'cmd-group', textContent: 'Kein Befehl gefunden. Tippe „>“, um alle Befehle zu sehen.' }))
+  const empty = rows.length ? undefined : EMPTY_LIST[cmdInput.value.trimStart()[0] ?? '']
+  if (empty) frag.append(Object.assign(document.createElement('div'), { className: 'cmd-group', textContent: empty }))
   cmdList.replaceChildren(frag)
   cmdInput.setAttribute('aria-activedescendant', rows.length && sel >= 0 ? `cmd-row-${sel}` : '')
-  $('cmd-status').textContent = rows.length ? `${rows.length} ${rows.length === 1 ? 'Vorschlag' : 'Vorschläge'}` : ''
+  $('cmd-status').textContent = rows.length ? `${rows.length} ${rows.length === 1 ? 'Vorschlag' : 'Vorschläge'}` : empty ?? ''
 }
 
 async function forgetVisit(url: string): Promise<void> {
@@ -789,18 +808,27 @@ window.addEventListener('keydown', (e) => {
 function placeCommand(): void {
   const EDGE = 16 // the field never touches the window edge
   const r = $('site').getBoundingClientRect()
+  const pill = $('pill').getBoundingClientRect()
+  const at = pill.width ? pill : r // find bar or permission prompt in its place
   const w = Math.min(640, Math.max(320, r.width), window.innerWidth - 2 * EDGE)
-  const cx = Math.min(Math.max(r.x + r.width / 2, w / 2 + EDGE), window.innerWidth - w / 2 - EDGE)
+  const cx = Math.min(Math.max(at.x + at.width / 2, w / 2 + EDGE), window.innerWidth - w / 2 - EDGE)
   const cmd = overlay.querySelector<HTMLElement>('.cmd')!
-  const mid = r.y + r.height / 2
+  const mid = at.y + at.height / 2
   const up = mid > window.innerHeight * 0.55 // the address bar was dragged to the bottom: the suggestions open upwards
-  const top = Math.min(Math.max(mid - 20, EDGE), window.innerHeight - 40 - EDGE) // the field is 40px high, centred on the bar row
+  const top = Math.min(Math.max(mid - 20, 2), window.innerHeight - 40 - EDGE) // the field is 40px high, centred on the bar row
   cmd.toggleAttribute('data-up', up)
   cmd.style.setProperty('--cmd-x', `${cx}px`)
   cmd.style.setProperty('--cmd-y', `${top}px`)
   cmd.style.setProperty('--cmd-b', `${window.innerHeight - (top + 40)}px`)
   cmd.style.setProperty('--cmd-room', `${Math.max(160, up ? top - EDGE : window.innerHeight - top - 40 - EDGE - 24)}px`)
   cmd.style.setProperty('--cmd-w', `${w}px`)
+}
+function growCommand(): void {
+  const pill = $('pill').getBoundingClientRect()
+  if (!pill.width || !motionOn()) return
+  const timing = { duration: 220, easing: 'cubic-bezier(.23, 1, .32, 1)' }
+  overlay.querySelector('.cmd')!.animate([{ width: `${pill.width}px` }, {}], timing)
+  overlay.querySelector('.cmd-field')!.animate([{ height: `${pill.height}px`, translate: `0 ${(40 - pill.height) / 2}px` }, {}], timing)
 }
 window.addEventListener('resize', () => { if (screen === 'command') placeCommand() })
 
@@ -811,6 +839,7 @@ function applyScreen(ev: ScreenEvent): void {
   setShown(overlay, screen === 'command')
   setShown($('settings'), screen === 'settings')
   setShown($('layout-bar'), screen === 'layout')
+  notes.screen(screen === 'notes')
   renderBlocks()
   renderTopbar() // buttons that are disabled in daily use are live while arranging
   if (screen === 'settings') {
@@ -821,6 +850,7 @@ function applyScreen(ev: ScreenEvent): void {
   $('btn-settings').setAttribute('aria-pressed', String(screen === 'settings'))
   if (screen === 'command') {
     placeCommand()
+    growCommand()
     const cmdBox = overlay.querySelector<HTMLElement>('.cmd')!
     cmdBox.setAttribute('data-fresh', '') // the first list runs in row by row, later ones (every keystroke) do not
     window.setTimeout(() => cmdBox.removeAttribute('data-fresh'), 520)
@@ -834,6 +864,7 @@ function applyScreen(ev: ScreenEvent): void {
     void refresh()
   }
   reportRect()
+  paintToast() // the command bar takes the place under the address
 }
 
 // ───── settings ─────
@@ -899,6 +930,8 @@ $<HTMLSelectElement>('app-language').addEventListener('change', (e) => {
   const language = (e.currentTarget as HTMLSelectElement).value
   void gus.invoke('config:set', 'appearance', 'language', language)
 })
+for (const kind of ['vpn', 'blocker']) $(`btn-${kind}`).addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); void gus.invoke('shield:menu', kind) })
+gus.on('settings-page', (page: string) => document.querySelector<HTMLElement>(`[data-page-go="${page}"]`)?.click())
 $('btn-vpn').addEventListener('click', () => void gus.invoke('config:set', 'privacy', 'vpn', !cfg?.config.privacy.vpn))
 vpnCountry.addEventListener('change', () => void gus.invoke('config:set', 'privacy', 'vpn_country', vpnCountry.value))
 // Same kind of switch for the ad blocker, right next to it. It applies to the whole browser and to requests from now on.
@@ -908,8 +941,9 @@ function renderBlocker(): void {
   const on = cfg.config.privacy.blocker
   const bb = $('btn-blocker')
   bb.dataset.state = on ? 'on' : 'off'
-  bb.setAttribute('aria-label', on ? 'Werbeblocker an. Klick schaltet ihn aus' : 'Werbeblocker aus. Klick schaltet ihn an')
+  bb.setAttribute('aria-label', `${on ? 'Werbeblocker an. Klick schaltet ihn aus' : 'Werbeblocker aus. Klick schaltet ihn an'}\nRechtsklick: Infos und Ausnahmen`)
 }
+let vpnPhase = ''
 function renderVpn(): void {
   if (!cfg) return
   const v = cfg.vpn
@@ -922,7 +956,10 @@ function renderVpn(): void {
   vbar.querySelector('i')!.style.transform = `scaleX(${v.percent / 100})`
   const vb = $('btn-vpn')
   vb.dataset.state = v.phase
-  vb.setAttribute('aria-label', v.phase === 'on' ? 'VPN verbunden. Klick schaltet es aus' : v.phase === 'installing' ? `VPN wird geladen … ${v.percent} %. Klick bricht ab` : v.phase === 'connecting' ? `VPN verbindet … ${v.percent} %. Klick bricht ab` : v.phase === 'error' ? `VPN-Fehler: ${v.message}` : 'VPN aus. Klick schaltet es an')
+  const vpnTip = v.phase === 'on' ? 'VPN verbunden. Klick schaltet es aus' : v.phase === 'installing' ? `VPN wird geladen … ${v.percent} %. Klick bricht ab` : v.phase === 'connecting' ? `VPN verbindet … ${v.percent} %. Klick bricht ab` : v.phase === 'error' ? `VPN-Fehler: ${v.message}` : 'VPN aus. Klick schaltet es an'
+  vb.setAttribute('aria-label', `${vpnTip}\nRechtsklick: Infos`)
+  if (v.phase === 'error' && vpnPhase !== 'error') showToast({ id: 'vpn', text: `VPN-Fehler: ${v.message}`, done: true, ok: false })
+  vpnPhase = v.phase
   msg.textContent = v.phase === 'installing' ? `Tor wird einmalig geladen … ${v.percent} %` : v.phase === 'connecting' ? `Verbindet … ${v.percent} %` : v.phase === 'on' ? 'Verbunden. Dieser Browser läuft über das Tor-Netz' : v.phase === 'error' ? v.message : 'Gratis, ohne Konto. Nur dieser Browser, langsamer'
 }
 
@@ -953,7 +990,8 @@ document.querySelectorAll<HTMLInputElement>('#settings input.field[data-set]').f
     msg.classList.toggle('bad', !r.ok)
     clearTimeout(Number(msg.dataset.t))
     if (r.ok) msg.dataset.t = String(window.setTimeout(() => { msg.textContent = msg.dataset.was ?? '' }, 2500)) // the confirmation steps back, the hint under the label returns
-    if (!r.ok) input.value = String(getPath(input.dataset.set!))
+    if (r.ok) input.removeAttribute('aria-invalid')
+    else input.setAttribute('aria-invalid', 'true') // what was typed stays, so one letter can be corrected
   })
 })
 // Shortcut editor: main stops handling shortcuts while we listen, then we write the combination into [keys].
@@ -963,7 +1001,8 @@ async function captureKey(action: ActionName, kbd: HTMLElement, btn: HTMLElement
   btn.textContent = 'Abbrechen'
   await gus.invoke('keys:capture', true)
   const done = await new Promise<string | null>((resolve) => {
-    const stop = () => { window.removeEventListener('keydown', onKey, true); btn.removeEventListener('click', cancel) }
+    const stop = () => { window.removeEventListener('keydown', onKey, true); window.removeEventListener('blur', cancel); document.removeEventListener('mousedown', away, true); btn.removeEventListener('click', cancel) }
+    const away = (e: MouseEvent) => { if (!btn.contains(e.target as Node)) cancel() }
     const cancel = () => { stop(); resolve(null) }
     const onKey = (e: KeyboardEvent) => {
       e.preventDefault()
@@ -973,6 +1012,8 @@ async function captureKey(action: ActionName, kbd: HTMLElement, btn: HTMLElement
       if (accel) { stop(); resolve(accel) }
     }
     window.addEventListener('keydown', onKey, true)
+    window.addEventListener('blur', cancel)
+    document.addEventListener('mousedown', away, true)
     btn.addEventListener('click', cancel)
   })
   await gus.invoke('keys:capture', false)
@@ -1332,7 +1373,9 @@ function libX(label: string): HTMLButtonElement {
   return b
 }
 let libKind: 'bookmark' | 'history' | 'download' | 'snapshot' | 'collected' = 'bookmark'
+let libSeq = 0
 async function renderLibrary(fresh = false): Promise<void> {
+  const n = ++libSeq
   const q = $<HTMLInputElement>('lib-q').value
   $('snap-bar').hidden = libKind !== 'snapshot'
   $('snap-hint').hidden = libKind !== 'snapshot'
@@ -1340,6 +1383,7 @@ async function renderLibrary(fresh = false): Promise<void> {
   list.toggleAttribute('data-fresh', fresh) // a new list runs in; typing in the filter or deleting a row redraws without it
   if (libKind === 'snapshot') {
     const snaps = await gus.invoke<{ id: string; name: string; ts: number; tabs: { url: string; title: string }[] }[]>('snap:list')
+    if (n !== libSeq) return
     const filtered = snaps.filter((s) => !q || s.name.toLowerCase().includes(q.toLowerCase()))
     if (!filtered.length) { list.replaceChildren(Object.assign(document.createElement('p'), { className: 'lib-empty', textContent: q ? 'Nichts gefunden.' : 'Noch keine Sitzung. Speichere deine offenen Tabs, dann holst du sie jederzeit zurück.' })); return }
     list.replaceChildren(...filtered.map((s) => {
@@ -1363,6 +1407,7 @@ async function renderLibrary(fresh = false): Promise<void> {
   }
   if (libKind === 'collected') {
     const rows = await gus.invoke<CollectedRow[]>('collected:list', q)
+    if (n !== libSeq) return
     if (!rows.length) {
       list.replaceChildren(Object.assign(document.createElement('p'), { className: 'lib-empty', textContent: q ? 'Nichts gefunden.' : 'Noch nichts gesammelt. Seitennotizen und Markierungen erscheinen hier; Links kannst du zur Leseliste hinzufügen.' }))
       return
@@ -1380,13 +1425,14 @@ async function renderLibrary(fresh = false): Promise<void> {
         Object.assign(document.createElement('small'), { textContent: `${kind} · ${date}` }),
         Object.assign(document.createElement('small'), { textContent: description, title: description }),
       )
-      open.addEventListener('click', () => void gus.invoke('nav:go', r.url, true))
+      extras.linkTo(open, r.url, true)
       row.append(open)
       return row
     }))
     return
   }
   const rows = await gus.invoke<{ url: string; title: string }[]>('lib:list', libKind, q)
+  if (n !== libSeq) return
   if (!rows.length) { list.replaceChildren(Object.assign(document.createElement('p'), { className: 'lib-empty', textContent: q ? 'Nichts gefunden. Versuch ein anderes Wort.' : libKind === 'bookmark' ? 'Noch keine Lesezeichen. Der Stern oben rechts merkt sich die Seite, auf der du gerade bist.' : libKind === 'download' ? 'Noch nichts heruntergeladen. Was du lädst, liegt hier und lässt sich pausieren.' : 'Der Verlauf ist leer. Was du besuchst, bleibt nur auf diesem Rechner.' })); return }
   list.replaceChildren(...rows.map((r) => {
     const row = document.createElement('div')
@@ -1394,7 +1440,8 @@ async function renderLibrary(fresh = false): Promise<void> {
     const open = document.createElement('button')
     open.className = 'lib-open'
     open.append(Object.assign(document.createElement('b'), { textContent: r.title || displayUrl(r.url) }), Object.assign(document.createElement('small'), { textContent: displayUrl(r.url) }))
-    open.addEventListener('click', () => void (libKind === 'download' ? gus.invoke('download:reveal', r.url) : gus.invoke('nav:go', r.url, true))) // a download opens its folder, not a tab
+    if (libKind === 'download') open.addEventListener('click', () => void gus.invoke('download:reveal', r.url)) // a download opens its folder, not a tab
+    else extras.linkTo(open, r.url, true)
     const rm = libX(`${r.title || displayUrl(r.url)} entfernen`)
     rm.addEventListener('click', () => void dismiss(row, async () => { await gus.invoke('lib:remove', libKind, r.url); void renderLibrary() }))
     row.append(open, rm)
@@ -1403,8 +1450,9 @@ async function renderLibrary(fresh = false): Promise<void> {
 }
 $('snap-save').addEventListener('click', async () => {
   const input = $<HTMLInputElement>('snap-name')
-  await gus.invoke('snap:save', input.value)
+  if (!await gus.invoke('snap:save', input.value)) { showToast({ id: 'snap', text: 'Keine offenen Webseiten zum Speichern', done: true, ok: false }); return }
   input.value = ''
+  extras.flash($('snap-save'), 'Gespeichert')
   void renderLibrary()
 })
 $('lib-kind').addEventListener('click', (e) => {
@@ -1427,7 +1475,7 @@ function renderSync(s: SyncStatus): void {
   $('sync-error-row').hidden = !s.lastError
   $('sync-error').textContent = s.lastError ?? ''
   $('sync-blocked-row').hidden = s.blocked.length === 0
-  const names = { bookmark: 'Lesezeichen', space: 'Spaces', pin: 'Pins', snapshot: 'Sitzungen' }
+  const names = { bookmark: 'Lesezeichen', space: 'Spaces', pin: 'Pins', snapshot: 'Sitzungen', note: 'Notizen' }
   $('sync-blocked').textContent = `${s.blocked.map((k) => names[k]).join(', ')}: Nichts wurde auf dem Server gelöscht.`
   ;($('sync-now') as HTMLButtonElement).disabled = s.busy
 }
@@ -1448,6 +1496,8 @@ $('sync-enable').addEventListener('click', async () => {
   const msg = $('sync-msg')
   const btn = $('sync-enable')
   if (btn.dataset.busy) return // connecting takes a moment: one try at a time, and the button says so
+  const url = $<HTMLInputElement>('sync-url')
+  if (!url.value.trim()) { url.setAttribute('aria-invalid', 'true'); url.focus(); return }
   btn.dataset.busy = ''
   btn.textContent = 'Verbindet …'
   const r = await gus.invoke<{ ok: boolean; error?: string }>('sync:enable', $<HTMLInputElement>('sync-url').value, $<HTMLInputElement>('sync-key').value || undefined).finally(() => { delete btn.dataset.busy; btn.textContent = 'Verbinden' })
@@ -1458,19 +1508,24 @@ $('sync-enable').addEventListener('click', async () => {
 $('sync-now').addEventListener('click', () => void gus.invoke('sync:now'))
 const force = async (action: 'restore' | 'delete') => { for (const k of tabsSyncBlocked()) await gus.invoke('sync:force', k, action) }
 $('sync-restore').addEventListener('click', () => void force('restore'))
-$('sync-delete').addEventListener('click', () => void force('delete'))
 let lastSync: SyncStatus | null = null
 const tabsSyncBlocked = () => lastSync?.blocked ?? []
+const syncKeyHint = $('sync-key-show').textContent
 $('sync-reveal').addEventListener('click', async () => {
+  const btn = $('sync-reveal')
+  if (btn.getAttribute('aria-pressed') === 'true') { $('sync-key-show').textContent = syncKeyHint; btn.textContent = 'Anzeigen'; btn.setAttribute('aria-pressed', 'false'); return }
   const k = await gus.invoke<string | null>('sync:key')
   $('sync-key-show').textContent = k ? `Schlüssel: ${k}` : 'Schlüssel nicht lesbar'
   if (k) {
+    btn.textContent = 'Verbergen'
+    btn.setAttribute('aria-pressed', 'true')
     const copied = await extras.copyText(k)
     $('sync-key-show').textContent = copied ? `Schlüssel (kopiert): ${k}` : `Schlüssel: ${k} (Kopieren fehlgeschlagen)`
   }
 })
 $('sync-disable').addEventListener('click', () => void gus.invoke('sync:disable'))
 twoStep($('sync-wipe'), 'Wirklich löschen?', () => void gus.invoke('sync:wipe'))
+twoStep($('sync-delete'), 'Wirklich löschen?', () => void force('delete'))
 
 async function renderPerms(): Promise<void> {
   const list = await gus.invoke<{ origin: string; perm: string; label: string; decision: string }[]>('perm:list')
@@ -1493,7 +1548,7 @@ async function renderExtensions(): Promise<void> {
     const lbl = Object.assign(document.createElement('div'), { className: 'lbl' })
     lbl.append(Object.assign(document.createElement('b'), { textContent: e.name }), Object.assign(document.createElement('small'), { textContent: `Version ${e.version}` }))
     const rm = Object.assign(document.createElement('button'), { className: 'ghost', textContent: 'Entfernen' })
-    rm.addEventListener('click', () => void dismiss(row, async () => { await gus.invoke('ext:remove', e.id); void renderExtensions() }))
+    twoStep(rm, 'Wirklich entfernen?', () => void dismiss(row, async () => { await gus.invoke('ext:remove', e.id); void renderExtensions() }))
     const pin = extras.pinSwitch(e.id)
     const side = Object.assign(document.createElement('div'), { className: 'inline' })
     side.append(...(pin ? [pin] : []), rm)
@@ -1504,6 +1559,8 @@ async function renderExtensions(): Promise<void> {
 $('ext-install').addEventListener('click', async () => {
   const btn = $<HTMLButtonElement>('ext-install')
   const msg = $('ext-msg')
+  const field = $<HTMLInputElement>('ext-input')
+  if (!field.value.trim()) { field.focus(); return } // nothing to ask Google for
   btn.disabled = true
   msg.classList.remove('bad')
   msg.textContent = 'Lädt von Google …'
@@ -1621,17 +1678,19 @@ function showToast(t: Toast): void {
   toastOpen = !!t.open
   if (t.open) { $('toast-reveal').textContent = t.open; $('toast-reveal').hidden = false }
   $('toast-pause').hidden = !t.pausable || !!t.done
+  $('toast-cancel').hidden = !t.cancellable || !!t.done
   $('toast-pause').textContent = t.paused ? 'Fortsetzen' : 'Pausieren'
   if (!!t.done !== toastDone) { toastDone = !!t.done; if (toastDone) { slideIn($('toast-text')); bump($('toast-reveal'), 1.12) } } // the result arrives with a little motion
   clearTimeout(toastTimer)
   toastEnd = t.done ? { id: t.id, ms: t.undo ? 6000 : t.open ? 30_000 : 10_000 } : null
   toastRun(toastEnd?.ms ?? 0)
+  paintToast()
 }
 // A message that is being read or aimed at does not vanish under the pointer or the keyboard focus; it leaves a moment after both are gone.
 let toastEnd: { id: string; ms: number } | null = null
 function toastRun(ms: number): void {
   clearTimeout(toastTimer)
-  if (!toastEnd || toastEl.matches(':hover, :focus-within')) return
+  if (!toastEnd || toastEl.matches(':hover, :focus-within') || 'held' in toastEl.dataset) return
   const { id } = toastEnd
   toastTimer = window.setTimeout(() => { setShown(toastEl, false); void gus.invoke('toast:dismiss', id) }, ms)
 }
@@ -1639,7 +1698,40 @@ toastEl.addEventListener('mouseenter', () => clearTimeout(toastTimer))
 toastEl.addEventListener('focusin', () => clearTimeout(toastTimer))
 for (const ev of ['mouseleave', 'focusout']) toastEl.addEventListener(ev, () => toastRun(Math.min(toastEnd?.ms ?? 0, 4000)))
 toastEl.addEventListener('keydown', (e) => { if (e.key === 'Escape' && toastEnd) { e.stopPropagation(); setShown(toastEl, false); void gus.invoke('toast:dismiss', toastEnd.id); toastEnd = null } })
+// What is seen floats over the page in a view of its own (main/toastview.ts); this element stays the source of truth.
+let toastSent = 'null'
+function paintToast(): void {
+  let model: Record<string, unknown> | null = null
+  if (!toastEl.hidden && !toastEl.hasAttribute('data-leaving') && screen !== 'command') {
+    const pill = $('pill').getBoundingClientRect()
+    const at = pill.width ? pill : $('site').getBoundingClientRect() // find bar or permission prompt in its place
+    const width = toastEl.offsetWidth
+    const height = toastEl.offsetHeight
+    const x = Math.max(8, Math.min(window.innerWidth - width - 8, (at.width ? at.x + at.width / 2 : window.innerWidth / 2) - width / 2))
+    const below = at.bottom + 8
+    const y = below + height > window.innerHeight - 8 ? at.top - height - 8 : below // address bar at the bottom: above it
+    toastEl.style.left = `${x}px`
+    toastEl.style.top = `${y}px`
+    const copy = toastEl.cloneNode(true) as HTMLElement
+    for (const n of [copy, ...copy.querySelectorAll('[style]')]) n.removeAttribute('style') // the CSP of the copy refuses style attributes
+    model = { x, y, width, height, zoom: (cfg?.config.appearance.ui_scale ?? 100) / 100, html: copy.outerHTML, p: Number($('toast-fill').style.getPropertyValue('--p') || 0),
+      theme: { ...document.documentElement.dataset }, vars: document.documentElement.style.cssText, focus: toastEl.contains(document.activeElement) ? document.activeElement!.id : '' }
+  } else if ('held' in toastEl.dataset) { delete toastEl.dataset.held; toastRun(4000) } // it went away under the pointer
+  const next = JSON.stringify(model)
+  if (next === toastSent) return
+  toastSent = next
+  void gus.invoke('toast:paint', model)
+}
+new MutationObserver(paintToast).observe(toastEl, { attributes: true, attributeFilter: ['hidden', 'data-leaving'], childList: true, characterData: true, subtree: true })
+window.addEventListener('resize', paintToast)
+for (const ev of ['focusin', 'focusout']) toastEl.addEventListener(ev, () => queueMicrotask(paintToast))
+gus.on('toast-act', (act: string) => {
+  if (act === 'enter') { toastEl.dataset.held = ''; clearTimeout(toastTimer) }
+  else if (act === 'leave') { delete toastEl.dataset.held; toastRun(Math.min(toastEnd?.ms ?? 0, 4000)) }
+  else [...toastEl.querySelectorAll('button')].find((b) => b.id === act)?.click()
+})
 $('toast-pause').addEventListener('click', () => void gus.invoke('toast:pause', toastId))
+$('toast-cancel').addEventListener('click', () => void gus.invoke('toast:cancel', toastId))
 $('toast-reveal').addEventListener('click', () => {
   if (toastOpen) void gus.invoke('toast:open', toastId)
   else if (toastUndo) { setShown(toastEl, false); void gus.invoke('tab:reopen') } else void gus.invoke('toast:reveal', toastId)
@@ -1653,13 +1745,19 @@ function reportRect(): void {
   const nw = $('notes-drawer').hidden ? 0 : $('notes-drawer').offsetWidth + 8
   const k = (cfg?.config.appearance.ui_scale ?? 100) / 100 // the shell is zoomed; the page view is placed in real window pixels
   const w = Math.max(0, r.width - nw)
-  const s = `${r.x * k},${r.y * k},${w * k},${r.height * k}`
+  const side = body.dataset.sidebar === 'hidden' || body.hasAttribute('data-focus') ? null : body.dataset.layout === 'right' ? 'right' : body.dataset.layout === 'top' ? 'top' : 'left' // the two round corners face the tabs
+  const color = getComputedStyle(document.documentElement).getPropertyValue('--chrome').trim()
+  const s = `${r.x * k},${r.y * k},${w * k},${r.height * k},${side},${color}`
   if (s === lastRect) return
   lastRect = s
-  void gus.invoke('page:rect', { x: r.x * k, y: r.y * k, width: w * k, height: r.height * k })
+  void gus.invoke('page:rect', { x: r.x * k, y: r.y * k, width: w * k, height: r.height * k, side, color })
 }
-new ResizeObserver(reportRect).observe(stage)
-new MutationObserver(reportRect).observe(body, { attributes: true, attributeFilter: ['data-layout', 'data-sidebar'] })
+const onMove = (): void => { reportRect(); paintToast() } // the message follows the address bar wherever it goes
+const moved = new ResizeObserver(onMove)
+moved.observe(stage)
+moved.observe($('site'))
+new MutationObserver(onMove).observe(body, { attributes: true, attributeFilter: ['data-layout', 'data-sidebar', 'data-focus'] })
+new MutationObserver(onMove).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style'] }) // the corners take the frame colour
 
 // ───── peek bar & split handle ─────
 $('peek-keep').addEventListener('click', () => void gus.invoke('peek:keep'))
@@ -1803,51 +1901,8 @@ $('qr-copy').addEventListener('click', async () => {
   extras.flash($('qr-copy'), await extras.copyText(qrUrl) ? 'Kopiert' : 'Kopieren fehlgeschlagen') // the toast sits behind the dialog: the button itself confirms
 })
 
-// ───── marginalia & notes drawer ─────
-const notesDrawer = $('notes-drawer')
-let notesUrl = ''
-let notesTimer: number | undefined
-function renderNotes(p: NotesPayload): void {
-  notesUrl = p.url
-  $('notes-title').textContent = p.title
-  $('notes-url').textContent = displayUrl(p.url) || p.url
-  const pageArea = $<HTMLTextAreaElement>('notes-page')
-  const scratchArea = $<HTMLTextAreaElement>('notes-scratch')
-  if (document.activeElement !== pageArea) pageArea.value = p.pageNote
-  if (document.activeElement !== scratchArea) scratchArea.value = p.scratchpad
-  $('notes-hl-head').hidden = p.highlights.length === 0
-  $('notes-hl-list').replaceChildren(...p.highlights.map((h) => {
-    const item = document.createElement('div')
-    item.className = 'notes-hl-item'
-    const jump = Object.assign(document.createElement('button'), { textContent: `„${h.text}“` })
-    jump.addEventListener('click', () => void gus.invoke('notes:scroll', h.text))
-    const rm = Object.assign(document.createElement('button'), { className: 'icon-btn sm', title: 'Markierung entfernen' })
-    rm.append(svg('i-x'))
-    rm.addEventListener('click', () => void gus.invoke<NotesPayload>('notes:highlight-rm', p.url, h.id).then(renderNotes))
-    item.append(jump, rm)
-    return item
-  }))
-}
-function toggleNotesDrawer(force?: boolean): void {
-  const open = force ?? (!!notesDrawer.hidden || notesDrawer.hasAttribute('data-leaving'))
-  setShown(notesDrawer, open)
-  $('btn-notes').setAttribute('aria-pressed', String(open))
-  reportRect()
-  if (!open) window.setTimeout(reportRect, EXIT_MS + 30) // the page takes the room back once the drawer has slid out
-  if (open) void gus.invoke<NotesPayload>('notes:get').then(renderNotes)
-}
-$('btn-notes').addEventListener('click', () => toggleNotesDrawer())
-$('notes-close').addEventListener('click', () => toggleNotesDrawer(false))
-gus.on('notes', (p: NotesPayload) => { toggleNotesDrawer(true); renderNotes(p) })
-const saveNotesSoon = () => {
-  clearTimeout(notesTimer)
-  notesTimer = window.setTimeout(() => {
-    void gus.invoke('notes:save', notesUrl, $<HTMLTextAreaElement>('notes-page').value, $<HTMLTextAreaElement>('notes-scratch').value)
-  }, 300)
-}
-notesDrawer.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); toggleNotesDrawer(false); $('btn-notes').focus() } })
-$('notes-page').addEventListener('input', saveNotesSoon)
-$('notes-scratch').addEventListener('input', saveNotesSoon)
+// ───── notes: the drawer beside a page and the note tab (notes.ts) ─────
+const notes = mountNotes({ gus, setShown: (el, shown) => setShown(el, shown), reportRect: () => { reportRect(); window.setTimeout(reportRect, EXIT_MS + 30) }, svg, confirm: twoStep, activeNote: () => noteIdOf(tabsState.tabs.find((t) => t.id === tabsState.active)?.url ?? '') })
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { closeSiteInfo(); closeQr() }
 })
@@ -1858,7 +1913,7 @@ gus.on('tabs', (s: TabsState) => {
   applyColors()
   renderSpaces(); renderPins(); renderTabs(); renderTopbar(); renderSpaceSettings(); updateLive()
   if (!tabOverlay.hidden) renderTabOverlay() // the overview follows the tabs: a tab closed from it leaves the list
-  if (!notesDrawer.hidden) void gus.invoke<NotesPayload>('notes:get').then(renderNotes)
+  notes.refresh()
 })
 gus.on('profile', (s: ProfileState) => { profileInfo = s; renderProfile() })
 $('profile-switch').addEventListener('click', () => void gus.invoke('profile:menu'))
@@ -1971,7 +2026,6 @@ tabOverlayInput.addEventListener('keydown', (e) => {
 })
 
 $('tab-overlay-close').addEventListener('click', closeTabOverlay)
-$('tab-overlay-done').addEventListener('click', closeTabOverlay)
 tabOverlayInput.addEventListener('input', renderTabOverlay)
 tabOverlay.addEventListener('mousedown', (e) => { if (e.target === tabOverlay) closeTabOverlay() })
 
@@ -2023,6 +2077,7 @@ window.addEventListener('keydown', (e) => {
 })
 
 // ───── forms: Enter does what the button beside the field does; the text of a switch is part of the switch ─────
+document.addEventListener('input', (e) => { if (e.target instanceof HTMLInputElement && e.target !== findInput) e.target.removeAttribute('aria-invalid') })
 for (const [field, button] of [['space-new', 'space-add'], ['profile-new', 'profile-add'], ['snap-name', 'snap-save'], ['start-link-url', 'start-link-add'], ['ext-input', 'ext-install'], ['sync-url', 'sync-enable'], ['sync-key', 'sync-enable']] as const) {
   $(field).addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); $(button).click() } })
 }

@@ -28,6 +28,7 @@ export const ACTIONS = {
   devtools: 'F12',
   search_tabs: 'Ctrl+Shift+A',
   notes: 'Ctrl+Shift+M',
+  new_note: 'Ctrl+Shift+E',
   open_file: 'Ctrl+O',
   save_page: 'Ctrl+Shift+S', // plain Ctrl+S belongs to web apps (Docs, Figma)
   view_source: 'Ctrl+U',
@@ -55,7 +56,7 @@ export const ACTION_LABELS: Record<ActionName, string> = {
   settings: 'Einstellungen', toggle_sidebar: 'Seitenleiste ein/aus', reopen_tab: 'Geschlossenen Tab wiederherstellen',
   private_tab: 'Privater Tab', pin_tab: 'Tab anpinnen oder lösen', print: 'Seite drucken', next_space: 'Nächster Space', prev_space: 'Vorheriger Space',
   reload_hard: 'Ohne Cache neu laden', library: 'Verlauf', fullscreen: 'Vollbild', devtools: 'Entwicklerwerkzeuge',
-  search_tabs: 'Tabs durchsuchen (Titel & Inhalt)', notes: 'Seitennotizen & Markierungen',
+  search_tabs: 'Tabs durchsuchen (Titel & Inhalt)', notes: 'Seitennotizen & Markierungen', new_note: 'Neue Notiz',
   open_file: 'Datei öffnen …', save_page: 'Seite speichern (komplett)', view_source: 'Seitenquelltext anzeigen',
   find_next: 'Nächster Treffer', find_prev: 'Vorheriger Treffer', home: 'Startseite', up_level: 'Eine Ebene höher in der Adresse',
   downloads: 'Downloads', wipe: 'Browserdaten löschen …', focus_mode: 'Fokus-Modus (nur die Seite)', link_hints: 'Links mit der Tastatur anklicken',

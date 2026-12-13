@@ -77,7 +77,7 @@ test('tidy-up closes a duplicate and the undo button brings it back', async () =
 
 test('collected search: a page note is found with "?" in the command bar', async () => {
   const url = `http://${h.origin}/links`
-  await h.ui.evaluate((u) => window.gus.invoke('notes:save', u, 'Merke: Tierheim anrufen', ''), url)
+  await h.ui.evaluate((u) => window.gus.invoke('notes:put', { id: 'ntierheim', url: u, text: 'Merke: Tierheim anrufen' }), url)
   const rows = await h.ui.evaluate(() => window.gus.invoke('suggest', '? tierheim'))
   assert.ok(rows.some((r) => r.kind === 'note' && r.snippet.includes('Tierheim')), JSON.stringify(rows))
 })

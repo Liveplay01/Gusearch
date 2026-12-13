@@ -6,6 +6,7 @@
 |---|---|
 | [Anpassen](10-anpassen.md) | Handbuch: alles ändern |
 | [Bausteine](14-bausteine.md) | Eigene UI-Bausteine als Textdateien |
+| [Notizen](27-notizen.md) | Note-Tab, Notizbuch, Zettel auf Seiten |
 | [Erweiterungen](12-erweiterungen.md) | Was getestet ist |
 | [Sync](11-sync.md) | Sync-Client, Verschlüsselung, Schnittstelle für einen eigenen Server |
 | [Schnittstellen](19-schnittstellen.md) | REST, MCP und DevTools-Port, mit Sicherheitsregeln |

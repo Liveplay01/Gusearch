@@ -10,6 +10,7 @@ import { MAX_START_LINKS, normalizeLinkUrl } from '../core/start.ts'
 import { LOOKS } from '../core/looks.ts'
 import { isHex, PRESETS } from '../core/color.ts'
 import type { ApiInfo, ConfigState, DefaultBrowserState, ProfileState, Shelf, ShelfItem, StartData, StartLink, UpdateState } from '../shared/types.ts'
+import { float } from './float.ts'
 
 export type Ctx = {
   gus: { invoke: <T = unknown>(ch: string, ...a: unknown[]) => Promise<T>; on: (ch: string, cb: (p: never) => void) => () => void }
@@ -40,6 +41,12 @@ export function mountExtras(ctx: Ctx) {
   const cfg = () => ctx.getCfg()
   const dateLocale = () => cfg()?.config.appearance.language === 'en' ? 'en-US' : 'de-DE'
   const accentHex = (): string => { const a = cfg()?.config.appearance.accent; return a && isHex(a) ? a : PRESETS[a ?? ''] ?? PRESETS.orange! }
+
+  const linkTo = (node: HTMLElement, url: string, always = false): void => {
+    node.addEventListener('click', (e) => void gus.invoke('nav:go', url, always || e.ctrlKey || e.metaKey))
+    node.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault() }) // no autoscroll cursor
+    node.addEventListener('auxclick', (e) => { if (e.button === 1) void gus.invoke('nav:go', url, true) })
+  }
 
   // ───── settings: one page at a time ─────
   let page: Page = 'allgemein'
@@ -149,7 +156,7 @@ export function mountExtras(ctx: Ctx) {
     else say(`Fertig: ${count} Cookies übernommen. Du bist jetzt angemeldet.`)
   }
   $('cx-start').addEventListener('click', () => void startCookieGuide())
-  $('cx-copy').addEventListener('click', () => { void gus.invoke('clipboard:copy', 'chrome://extensions'); $('cx-copy').textContent = 'Kopiert' })
+  $('cx-copy').addEventListener('click', () => void copyWithFeedback('chrome://extensions', $('cx-copy')))
   $('cx-folder').addEventListener('click', () => void gus.invoke('cookies:ext-folder'))
   $('s-import').addEventListener('click', async (e) => {
     const id = (e.target as HTMLElement).closest<HTMLElement>('[data-cmd]')?.dataset.cmd
@@ -253,7 +260,7 @@ export function mountExtras(ctx: Ctx) {
         for (const it of items) {
           const b = el('button', { className: 'shelf-item', type: 'button' })
           b.append(el('span', { className: 't', textContent: it.title }), el('span', { className: 'n', textContent: it.note }))
-          b.addEventListener('click', () => void gus.invoke('nav:go', it.url, false))
+          linkTo(b, it.url)
           c.append(b)
         }
         return c
@@ -269,7 +276,6 @@ export function mountExtras(ctx: Ctx) {
       : 'Noch leer hier. Tipp etwas ein, danach füllt sich das von selbst. Strg+L öffnet die Suche überall.'
     const proof = $('start-proof')
     const st = await gus.invoke<{ today: number; total: number; since: string; time?: string }>('stats:get')
-    const asleep = document.querySelectorAll('.tab[data-state="sleeping"]').length
     const item = (icon: string, text: string, tip: string): HTMLElement => {
       const ico = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
       ico.setAttribute('class', 'ico')
@@ -284,7 +290,6 @@ export function mountExtras(ctx: Ctx) {
     }
     const bits = [
       st.today ? item('shield', st.today.toLocaleString(dateLocale()), `Heute ${st.today.toLocaleString(dateLocale())} Tracker gestoppt`) : null,
-      asleep ? item('sleep', String(asleep), `${asleep} ${asleep === 1 ? 'Tab schläft' : 'Tabs schlafen'}: ohne Arbeitsspeicher und CPU, bis du sie öffnest`) : null,
       st.time ? el('span', { className: 'proof-item', textContent: st.time }) : null,
     ].filter((b): b is HTMLElement => !!b)
     proof.hidden = !bits.length
@@ -301,7 +306,7 @@ export function mountExtras(ctx: Ctx) {
         fav.setAttribute('aria-hidden', 'true')
         ctx.paintFav(fav, r.url, (r.title || displayUrl(r.url) || '·').trim().charAt(0))
         b.append(fav, el('span', { textContent: r.title || displayUrl(r.url) }))
-        b.addEventListener('click', () => void gus.invoke('nav:go', r.url, false))
+        linkTo(b, r.url)
         if (!fromHistory) return b
         // chips that come from the history carry a cross on hover: forget the visit, the next one takes its place
         const wrap = el('span', { className: 'chip-wrap' })
@@ -369,7 +374,7 @@ export function mountExtras(ctx: Ctx) {
     const url = $<HTMLInputElement>('start-link-url')
     const msg = $('start-link-msg')
     const norm = normalizeLinkUrl(url.value)
-    if (!norm) { msg.textContent = 'Das ist keine gültige Adresse (http oder https)'; msg.classList.add('bad'); return }
+    if (!norm) { msg.textContent = 'Das ist keine gültige Adresse (http oder https)'; msg.classList.add('bad'); url.setAttribute('aria-invalid', 'true'); url.focus(); return }
     msg.classList.remove('bad')
     msg.textContent = `Name und Adresse, höchstens ${MAX_START_LINKS}`
     const cur = (await loadStart())?.links ?? []
@@ -629,7 +634,8 @@ export function mountExtras(ctx: Ctx) {
   const tip = $('tip')
   let tipTimer: number | undefined
   let tipFor: Element | null = null
-  const hideTip = () => { clearTimeout(tipTimer); tipFor = null; tip.hidden = true }
+  let tipGone = -1e9
+  const hideTip = () => { clearTimeout(tipTimer); tipFor = null; if (!tip.hidden) tipGone = performance.now(); tip.hidden = true; float('tip', null) }
   const textOf = (t: HTMLElement): string => {
     if (t.hasAttribute('title')) { t.dataset.tip = t.getAttribute('title') ?? ''; t.removeAttribute('title') } // the native tooltip would double up
     return t.dataset.tip || (t.matches('.lbl') ? t.querySelector(':scope > small.hint')?.textContent ?? '' : '') || (t.matches('.icon-btn, .pill, .new-tab') ? t.getAttribute('aria-label') ?? '' : '')
@@ -654,9 +660,10 @@ export function mountExtras(ctx: Ctx) {
       tip.style.left = `${Math.max(4, Math.min(window.innerWidth - w - 4, r.left + r.width / 2 - w / 2))}px`
       const below = r.bottom + 8
       tip.style.top = `${below + tip.offsetHeight > window.innerHeight ? Math.max(4, r.top - tip.offsetHeight - 8) : below}px`
+      float('tip', tip)
     }, delay)
   }
-  document.addEventListener('mouseover', (e) => { if (e.target instanceof Element) arm(e.target.closest<HTMLElement>(TIP_SEL), TIP_DELAY) })
+  document.addEventListener('mouseover', (e) => { if (e.target instanceof Element) arm(e.target.closest<HTMLElement>(TIP_SEL), performance.now() - tipGone < 500 ? 0 : TIP_DELAY) })
   document.addEventListener('focusin', (e) => { if (e.target instanceof HTMLElement && e.target.matches(':focus-visible')) arm(e.target.closest<HTMLElement>(TIP_SEL) ?? e.target.closest('.row')?.querySelector<HTMLElement>(':scope > .lbl:has(> small.hint)') ?? null, 0) }) // keyboard users get the name at once
   for (const ev of ['mousedown', 'wheel', 'blur']) window.addEventListener(ev, hideTip, true)
   window.addEventListener('keydown', (e) => { if (e.key !== 'Tab' && e.key !== 'Shift') hideTip() }, true) // Tab moves focus, which shows the next label; any other key dismisses it
@@ -741,6 +748,7 @@ export function mountExtras(ctx: Ctx) {
     hideTip,
     flash,
     copyText,
+    linkTo,
     /** Called after every config event. */
     onConfig(): void {
       const c = cfg()

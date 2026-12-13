@@ -96,7 +96,7 @@ test('qr code modal, site info inspector, and notes drawer work', async () => {
   await until(() => h.ui.evaluate(() => !document.getElementById('notes-drawer').hidden), 'notes drawer open')
   await h.ui.fill('#notes-page', 'Wichtige Erkenntnis')
   await until(() => {
-    try { return /Wichtige Erkenntnis/.test(readFileSync(join(h.profile, 'annotations.json'), 'utf8')) } catch { return false }
+    try { return /Wichtige Erkenntnis/.test(readFileSync(join(h.profile, 'notes.json'), 'utf8')) } catch { return false }
   }, 'notes saved to disk')
   await h.ui.click('#notes-close')
 })

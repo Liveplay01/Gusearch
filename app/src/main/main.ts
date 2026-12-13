@@ -1,6 +1,6 @@
 // Gusearch main process: window, UI view, config, shortcuts, IPC. Phase 1.
 import * as electron from 'electron'
-import { SETTINGS_URL } from '../core/address.ts'
+import { isOwnPage, noteIdOf, noteUrl, SETTINGS_URL } from '../core/address.ts'
 import { app, powerMonitor, screen as displays, clipboard, ClipboardItem, BaseWindow, Menu, dialog, nativeImage, WebContentsView, globalShortcut, ipcMain, nativeTheme, session, shell } from 'electron'
 import { watch, readFileSync, readdirSync, existsSync, writeFileSync, mkdirSync, rmSync, renameSync, statSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
@@ -19,12 +19,16 @@ import { PRESETS, nearestPreset } from '../core/color.ts'
 import { msToNextMinute, scheduleDark } from '../core/schedule.ts'
 import { matches, parseAccel, toElectronAccel, type Accel } from '../core/keys.ts'
 import { proxyConfig } from '../core/proxy.ts'
-import { effectiveProxy, VPN_OFF } from '../core/vpn.ts'
+import { effectiveProxy, VPN_COUNTRIES, VPN_OFF } from '../core/vpn.ts'
 import { Vpn } from './vpn.ts'
+import { SCROLLBAR_CSS } from '../core/scrollbar.ts'
+import { paintToast, restackToast, type ToastPaint } from './toastview.ts'
+import { fullscreenCorners, paintCorners, restackCorners } from './corners.ts'
+import { translate } from '../ui/i18n.ts'
 import { DUSK_CSS, duskOn, toggleDusk } from '../core/dusk.ts'
 import { bookmarksToHtml, historyToJson } from '../core/exporter.ts'
 import { qrSvg } from '../core/qr.ts'
-import { addHighlight, emptyNotes, normalizePageKey, parseNotes, removeHighlight, setPageNote, type NotesStore } from '../core/notes.ts'
+import { addQuote, cleanNote, emptyNotes, imageLine, imagesOf, newNoteId, normalizePageKey, noteTitle, pageNotes, parseNotes, plainLines, putNote, setFolder, reconcile, removeNote, type NotesStore } from '../core/notes.ts'
 import { createSnapshot, parseSnapshots, type Snapshot } from '../core/snapshots.ts'
 import { suggest } from '../core/suggest.ts'
 import { ALIASES } from '../core/actions.ts'
@@ -44,7 +48,7 @@ import { askCredentials, setupHeaders, setupScreenShare } from './webguard.ts'
 import { Data } from './data.ts'
 import { TabManager, type TabHost } from './tabs.ts'
 import { installMenus, menuPicked } from './menus.ts'
-import { setupDownloads, togglePause, uniquePath, type Download } from './downloads.ts'
+import { cancelDownload, setupDownloads, togglePause, uniquePath, type Download } from './downloads.ts'
 import { Extensions } from './extensions.ts'
 import { Blocker } from './blocker.ts'
 import { SyncService } from './sync.ts'
@@ -54,7 +58,7 @@ import { Updater } from './updater.ts'
 import { buildRequest, parseReply } from '../core/summarize.ts'
 import { isBlocked, parseHosts, remainingText } from '../core/focus.ts'
 import { hintLabels } from '../core/hints.ts'
-import { EXTRACT_TEXT, linkHintsScript, OPENSEARCH, PICKER, READER, PIP, READ_ALOUD, REGION, applyHighlightsScript, scrollHighlightScript } from './pagescripts.ts'
+import { EXTRACT_TEXT, linkHintsScript, OPENSEARCH, PICKER, READER, PIP, READ_ALOUD, REGION, markAtScript, markPassagesScript, scrollPassageScript, SELECTION_CONTEXT, unmarkScript } from './pagescripts.ts'
 import { apiCommands, canRunViaApi } from '../core/apicommands.ts'
 import { gestureTarget } from '../core/gestures.ts'
 import { suggestKey, templateFromOpenSearch, withBuiltinKeywords } from '../core/keywords.ts'
@@ -83,7 +87,7 @@ import { exemptHost, isExempt, MAX_EXEMPT, toggleExempt } from '../core/exempt.t
 import { underPressure } from '../core/tabs.ts'
 import { preconnectTarget } from '../core/preconnect.ts'
 import { activeProfile, addProfile, DEFAULT_PROFILE_ID, emptyProfiles, parseProfiles, profileFromArgs, removeProfile, renameProfile, setProfileColor, validProfileId, type Profiles } from '../core/profiles.ts'
-import type { Suggestion, ApiInfo, BlockInfo, ConfigState, DefaultBrowserState, FindState, InvokeChannel, NotesPayload, PermissionPrompt, ProfileState, Screen, SiteInfoState, StartData, Toast } from '../shared/types.ts'
+import type { Suggestion, ApiInfo, BlockInfo, ConfigState, DefaultBrowserState, FindState, InvokeChannel, NotesPayload, PermissionPrompt, ProfileState, Screen, SiteInfoState, StartData, Toast, NoteRow } from '../shared/types.ts'
 
 // Only what the shell itself needs; the tokens live in ui/tokens.css. Duplicated here for the native caption buttons.
 const CHROME = { light: { bg: '#F6F6F7', fg: '#1D1D1F' }, dark: { bg: '#0F0D0B', fg: '#EDE8E0' } }
@@ -147,6 +151,7 @@ let awakeHosts: string[] = [] // hosts that must not be put to sleep
 let noHistoryHosts: string[] = [] // hosts whose visits are not written to the history
 let blockerOffHosts: string[] = [] // sites on which the blocker stands down (site inspector)
 let notes: NotesStore = emptyNotes()
+let noteTyping = false // the caret is in a note: its format shortcuts win over the browser's
 let snapshots: Snapshot[] = []
 const configuredSessions = new Set<Electron.Session>()
 let appliedProxy = ''
@@ -503,6 +508,7 @@ function applySiteRules(wc: Electron.WebContents): void {
   // A config.toml rule is intentional and therefore wins over the quick site setting.
   // Reset explicitly on every navigation: WebContents otherwise keeps the previous site's zoom.
   wc.setZoomFactor((r.zoom ?? (host ? siteZoom[host] : undefined) ?? 100) / 100)
+  void wc.insertCSS(SCROLLBAR_CSS, { cssOrigin: 'user' }).catch(() => {})
   if (r.css) void wc.insertCSS(r.css).catch(() => {})
   if (r.dark || (host && duskOn(dusk, host))) void wc.insertCSS(DUSK_CSS).catch(() => {})
   const hide = host ? cssFor(hidden[host] ?? []) : ''
@@ -517,9 +523,12 @@ function applySiteRules(wc: Electron.WebContents): void {
       wc.debugger.detach()
     }
   } catch { /* debugger may already be attached (e.g. DevTools) */ }
-  const pageKey = normalizePageKey(url)
-  const hl = pageKey ? notes.pages[pageKey]?.highlights.map((x) => x.text) ?? [] : []
-  if (hl.length) void wc.executeJavaScript(applyHighlightsScript(hl), true).catch(() => {})
+  const jump = () => {
+    if (!passageWanted || passageWanted.url !== normalizePageKey(url) || wc.isDestroyed()) return
+    void wc.executeJavaScript(scrollPassageScript(passageWanted.id), true).then((found) => { if (found) passageWanted = null }).catch(() => {})
+  }
+  void markPage(wc, url).then(jump)
+  setTimeout(() => { if (!wc.isDestroyed() && wc.getURL() === url) void markPage(wc, url).then(jump) }, 1500) // text that a script brings in later
 }
 
 function buildSiteInfo(): SiteInfoState | null {
@@ -550,21 +559,70 @@ function buildSiteInfo(): SiteInfoState | null {
   }
 }
 
-function buildNotesPayload(): NotesPayload {
+function buildNotesPayload(focus?: string): NotesPayload {
   const cur = tabs.current()
   const url = cur?.url ?? ''
-  const key = normalizePageKey(url)
-  const page = key ? notes.pages[key] : undefined
   return {
-    url: key || url,
+    url: normalizePageKey(url),
     title: cur?.customTitle || cur?.title || hostOf(url) || 'Notizen',
-    pageNote: page?.note ?? '',
-    scratchpad: notes.scratchpad,
-    highlights: page?.highlights ?? [],
+    notes: pageNotes(notes, url),
+    ...(focus ? { focus } : {}),
   }
 }
+let passageWanted: { id: string; url: string } | null = null // where to scroll once that page is there
+const marksOf = (url: string) => pageNotes(notes, url).flatMap((n) => (n.quote ? [{ id: n.id, quote: n.quote, prefix: n.prefix, suffix: n.suffix }] : []))
+async function markPage(wc: Electron.WebContents, url = wc.getURL()): Promise<void> {
+  const marks = marksOf(url)
+  if (marks.length && !wc.isDestroyed()) await wc.executeJavaScript(markPassagesScript(marks), true).catch(() => {})
+}
+// The selection in a page becomes a note tied to that passage.
+function highlightSelection(wc: Electron.WebContents, text: string, write: boolean): void {
+  const url = wc.getURL()
+  const cur = tabs.current()
+  void wc.executeJavaScript(SELECTION_CONTEXT, true).catch(() => null).then(async (around: { prefix?: string; suffix?: string } | null) => {
+    const res = addQuote(notes, url, cur?.title ?? '', { ...around, quote: text }, Date.now(), !!cur?.priv)
+    if (!res) return
+    notes = res.store
+    saveNotes()
+    await markPage(wc, url)
+    if (write) send('notes', buildNotesPayload(res.note.id))
+    else toast({ id: 'hl' + Date.now(), text: 'Textstelle markiert', done: true, ok: false })
+  })
+}
+// A picture file goes away with the last note that shows it.
+function dropImages(text: string): void {
+  for (const name of imagesOf(text)) if (!notes.notes.some((n) => n.text.includes(name))) rmSync(data.path(`shots/${name}`), { force: true })
+}
+// Pictures taken out of a note while editing stay until the next start, so undo can bring them back.
+function sweepImages(): void {
+  const used = new Set(notes.notes.flatMap((n) => imagesOf(n.text)))
+  let files: string[] = []
+  try { files = readdirSync(data.path('shots')) } catch { return }
+  for (const f of files) if (!used.has(f)) rmSync(data.path(`shots/${f}`), { force: true })
+}
+// Stores a picture as PNG; the name goes into the note's Markdown.
+function storeImage(img: Electron.NativeImage): string {
+  if (img.isEmpty()) return ''
+  const name = `${newNoteId(Date.now())}.png`
+  mkdirSync(data.path('shots'), { recursive: true })
+  writeFileSync(data.path(`shots/${name}`), (img.getSize().width > 1600 ? img.resize({ width: 1600 }) : img).toPNG())
+  return name
+}
+function openNoteTab(id: string, here = false): void {
+  const n = notes.notes.find((x) => x.id === id)
+  const title = (n && noteTitle(n)) || 'Neue Notiz'
+  if (!(here && tabs.showNote(id, title))) tabs.openNote(id, title)
+  setScreen('notes')
+  void sync?.now() // what another device wrote should be here while the notebook is open
+}
+// A blank note tab in front is used again instead of piling up empty ones.
+function newNote(): void {
+  const cur = noteIdOf(tabs.current()?.url ?? '')
+  openNoteTab(cur && !notes.notes.some((n) => n.id === cur) ? cur : newNoteId(Date.now()))
+}
 const collectedRows = (): CollectedRow[] => collected(notes, readLater, (u) => data.bookmarks.all().find((b) => b.u === u)?.t ?? '')
-const saveNotes = () => data.write('annotations.json', JSON.stringify(notes))
+const writeNotes = () => data.write('notes.json', JSON.stringify(notes))
+const saveNotes = () => { writeNotes(); sync?.kick() }
 const saveSnapshots = () => data.write('snapshots.json', JSON.stringify(snapshots))
 
 function hostOf(url: string): string {
@@ -619,6 +677,14 @@ function hintDrm(url: string): void {
   toast({ id: 'drm' + drmHinted.size, text: `${name} braucht Widevine (DRM), das diese Gusearch-Version nicht enthält`, done: true, ok: false })
 }
 const toast = (t: Toast) => send('toast', t)
+const reveal = (p: string) => { if (existsSync(p)) shell.showItemInFolder(p); else tell('Die Datei liegt nicht mehr an diesem Ort') }
+const tell = (text: string) => toast({ id: 'say' + Date.now(), text, done: true, ok: false })
+const copied = (text: string, done = 'Adresse kopiert') => { clipboard.writeText(text); tell(done) }
+// The palette runs with one Enter: what cannot be taken back asks first.
+const sure = (message: string, detail: string, yes: string): boolean => {
+  const t = (s: string) => translate(config.appearance.language, s)
+  return dialog.showMessageBoxSync(win as never, { type: 'question', buttons: [t(yes), t('Abbrechen')], defaultId: 1, cancelId: 1, title: t(message), message: t(message), detail: t(detail) }) === 0
+}
 
 // Auto-update: quiet checks, background download, silent install on exit. The menu entry stays as a manual check.
 const updater = new Updater({
@@ -706,9 +772,12 @@ function openLib(): void {
   libWin.show()
 }
 
+// Shell views that a dialog or menu has put above the page.
+const uiHeld = new WeakSet<WebContentsView>()
+
 // ───── screens ─────
 function setScreen(s: Screen, prefill?: string): void {
-  if (s === 'browse' && tabs.current()?.url === SETTINGS_URL) s = 'settings' // what shows follows the tab in front
+  if (s === 'browse') s = ownScreen() // what shows follows the tab in front
   screen = s
   if (s === 'settings') tabs.openSettings()
   if (s === 'layout') openLib()
@@ -728,15 +797,19 @@ function setScreen(s: Screen, prefill?: string): void {
 
 // Switching, closing or opening tabs also switches between the settings and the pages.
 function followTab(): void {
-  const on = tabs.current()?.url === SETTINGS_URL
-  if (on ? screen === 'browse' : screen === 'settings') setScreen(on ? 'settings' : 'browse')
+  const want = ownScreen()
+  if ((screen === 'browse' || screen === 'settings' || screen === 'notes') && screen !== want) setScreen(want)
   else pushTabs()
+}
+function ownScreen(): 'browse' | 'settings' | 'notes' {
+  const url = tabs.current()?.url ?? ''
+  return url === SETTINGS_URL ? 'settings' : noteIdOf(url) !== null ? 'notes' : 'browse'
 }
 
 // ───── actions & shortcuts ─────
 function toggleBookmark(): void {
   const t = tabs.current()
-  if (!t || t.url === 'about:blank' || t.url === SETTINGS_URL) return
+  if (!t || t.url === 'about:blank' || isOwnPage(t.url)) return
   data.bookmarks.toggle(t.url, t.title, Date.now())
   data.saveBookmarks()
   pushTabs()
@@ -749,13 +822,13 @@ function run(a: ActionName): void {
     case 'new_window': openSecondWindow(); break
     case 'new_tab': tabs.deselect(); setScreen('command', ''); break // "Neuer Tab" lights up; the tab itself is made when an address is entered
     case 'close_tab': if (tabs.active !== null) tabs.close(tabs.active); break
-    case 'focus_bar': setScreen('command', cur && cur.url !== 'about:blank' && cur.url !== SETTINGS_URL ? cur.url : ''); break
+    case 'focus_bar': setScreen('command', cur && cur.url !== 'about:blank' && !isOwnPage(cur.url) ? cur.url : ''); break
     case 'next_tab': tabs.cycle(1); break
     case 'prev_tab': tabs.cycle(-1); break
     case 'reload': tabs.reload(); break
     case 'back': tabs.back(); break
     case 'forward': tabs.forward(); break
-    case 'find': if (tabs.currentWc()) { find = { open: true, active: 0, total: 0 }; send('find', find); ui.webContents.focus() } break
+    case 'find': if (tabs.currentWc()) { find = { open: true, active: 0, total: 0 }; send('find', { ...find, focus: true }); ui.webContents.focus() } break
     case 'zoom_in': tabs.zoom(1); break
     case 'zoom_out': tabs.zoom(-1); break
     case 'zoom_reset': tabs.zoom(0); break
@@ -763,10 +836,15 @@ function run(a: ActionName): void {
     case 'settings': if (screen === 'settings') tabs.closeSettings(); else setScreen('settings'); break
     case 'toggle_sidebar': send('sidebar'); break
     case 'focus_mode': send('focus'); break
-    case 'link_hints': { const wc = tabs.currentWc(); if (wc && /^https?:/i.test(wc.getURL())) { wc.focus(); void wc.executeJavaScript(linkHintsScript(hintLabels(120)), true).catch(() => null) } break }
+    case 'link_hints': { const wc = tabs.currentWc(); if (wc && /^https?:/i.test(wc.getURL())) { wc.focus(); void wc.executeJavaScript(linkHintsScript(hintLabels(120)), true).then((r) => { if (r === 'none') tell('Keine Links auf dieser Seite') }).catch(() => null) } break }
     case 'reopen_tab': tabs.reopen(); break
     case 'private_tab': tabs.create('about:blank', true, '', { priv: true }); setScreen('command', ''); break
-    case 'print': tabs.currentWc()?.print(); break
+    case 'print': {
+      const wc = tabs.currentWc()
+      if (!wc || screen !== 'browse' || tabs.current()?.error) tell('Hier gibt es nichts zu drucken. Drucken geht auf Webseiten')
+      else wc.print({}, (ok, reason) => { if (!ok && !/cancel/i.test(reason)) tell(`Drucken fehlgeschlagen: ${reason}`) })
+      break
+    }
     case 'reload_hard': tabs.currentWc()?.reloadIgnoringCache(); break
     case 'library': setScreen('settings'); send('library', 'history'); break
     case 'fullscreen': win.setFullScreen(!win.isFullScreen()); break // the shell stays; html fullscreen (video) is separate
@@ -775,7 +853,8 @@ function run(a: ActionName): void {
     case 'next_space': tabs.setSpace(neighbourSpace(ws, cur?.spaceId ?? ws.spaces[0]!.id, 1)); break
     case 'prev_space': tabs.setSpace(neighbourSpace(ws, cur?.spaceId ?? ws.spaces[0]!.id, -1)); break
     case 'search_tabs': setScreen('command', '? '); break
-    case 'notes': send('notes', buildNotesPayload()); break
+    case 'notes': if (ownScreen() === 'browse') send('notes', buildNotesPayload()); break
+    case 'new_note': newNote(); break
     case 'open_file': void openFileDialog(); break
     case 'save_page': void savePageDialog(); break
     case 'view_source': if (cur && /^https?:/i.test(cur.url)) tabs.create('view-source:' + cur.url, true, '', { afterTabId: cur.id }); break
@@ -823,7 +902,7 @@ function openPin(id: unknown): void {
 
 function togglePin(tabId: number): void {
   const t = tabs.list().find((x) => x.id === tabId)
-  if (!t || t.priv || t.url === SETTINGS_URL) return
+  if (!t || t.priv || isOwnPage(t.url)) return
   if (t.pinId) { const pid = t.pinId; ws = removePin(ws, pid); unpinEverywhere(pid) }
   else {
     const r = addPin(ws, t.spaceId, t.url, t.title)
@@ -857,6 +936,7 @@ const aliasAccels: [ActionName, Accel][] = ALIASES.flatMap(([k, a]) => { const p
 // Returns true when the key was a shortcut (the page must not see it).
 function onKey(input: Electron.Input): boolean {
   if (capturing) return false // the shortcut editor is listening: let the key through untouched
+  if (input.key === 'Escape' && !input.control && !input.alt && !input.shift && screen === 'browse' && tabs.current()?.loading) tabs.stop() // Esc stops loading, as everywhere; the page still gets the key
   if ((input.control || (process.platform === 'darwin' && input.meta)) && !input.shift && !input.alt && /^[1-9]$/.test(input.key)) { tabs.selectNth(Number(input.key)); return true }
   let key = input.key
   let shift = input.shift
@@ -1079,6 +1159,7 @@ function forgetHistory(n: number, what: string): void {
 // Memory per tab in MB, for the "%" list. Tabs of one site can share a process: then they show the same number.
 // Small pictures of tabs that were left, for the card when the pointer rests on a tab. In memory only, a few KB each, gone with the tab.
 const thumbs = new Map<number, string>()
+const PAGE_ONLY = new Set(['copy_url', 'copy_markdown', 'screenshot', 'screenshot_region', 'save_pdf', 'dusk', 'hide_element', 'reset_hidden', 'reader', 'pip', 'translate', 'archive', 'read_later', 'site_root'])
 function takeThumb(id: number, wc: Electron.WebContents): void {
   if (wc.isDestroyed()) return
   void wc.capturePage(undefined, { stayHidden: true }).then((img) => {
@@ -1156,6 +1237,7 @@ async function runCommand(id: string): Promise<void> {
   const host = hostOf(wc?.getURL() ?? '')
   if (ALL_COMMANDS.some((c) => c.id === id && c.action)) { setScreen('browse'); run(id as ActionName); return }
   setScreen('browse')
+  if (PAGE_ONLY.has(id) && !/^(https?|file):/i.test(tabs.current()?.url ?? '')) { tell('Das geht nur auf einer Webseite'); return }
   if (id.startsWith('read:')) { // a row of the reading list: open it and take it off
     const u = id.slice(5)
     readLater = removeRead(readLater, u)
@@ -1250,7 +1332,12 @@ async function runCommand(id: string): Promise<void> {
       return
     }
     case 'check_update': void checkForUpdate(true); return
-    case 'mute_all': for (const t of tabs.list()) if (!t.muted) tabs.toggleMute(t.id); return
+    case 'mute_all': {
+      const loud = tabs.list().filter((t) => !t.muted)
+      for (const t of loud) tabs.toggleMute(t.id)
+      tell(loud.length ? `${loud.length} ${loud.length === 1 ? 'Tab' : 'Tabs'} stumm` : 'Alle Tabs sind schon stumm')
+      return
+    }
     case 'show_welcome': send('welcome'); return
     case 'import_bookmarks': {
       const r = await dialog.showOpenDialog(win as never, { title: 'Lesezeichen importieren', properties: ['openFile'], filters: [{ name: 'Lesezeichen (Chrome, Edge, Brave: Bookmarks; Firefox, Zen: HTML)', extensions: ['json', 'html', 'htm', '*'] }] })
@@ -1442,8 +1529,9 @@ async function runCommand(id: string): Promise<void> {
         const res = await electron.net.fetch(req.url, { ...req.init, signal: AbortSignal.timeout(45_000) })
         const out = parseReply(res.status, await res.json().catch(() => null))
         if (!out.ok) { toast({ id: 'ai' + Date.now(), text: `Zusammenfassen fehlgeschlagen: ${out.error}`, done: true, ok: false }); return }
-        const prev = notes.pages[normalizePageKey(cur.url)]?.note ?? ''
-        notes = { ...setPageNote(notes, cur.url, `${prev ? `${prev}\n\n` : ''}Zusammenfassung:\n${out.text}`, Date.now()), scratchpad: notes.scratchpad }
+        const prev = pageNotes(notes, cur.url).find((n) => !n.quote)
+        const put = putNote(notes, { id: prev?.id ?? newNoteId(Date.now()), text: `${prev?.text ? `${prev.text}\n\n` : ''}Zusammenfassung:\n${out.text}`, url: normalizePageKey(cur.url), title: cur.title, local: cur.priv || undefined }, Date.now())
+        notes = put.store
         saveNotes()
         send('notes', buildNotesPayload())
       } catch (e) { toast({ id: 'ai' + Date.now(), text: `Zusammenfassen fehlgeschlagen: ${e instanceof Error ? e.message.split('\n')[0] : 'Netzwerkfehler'}`, done: true, ok: false }) }
@@ -1511,8 +1599,13 @@ async function runCommand(id: string): Promise<void> {
     case 'edit_layout': setScreen('layout'); return
     case 'open_config': void shell.openPath(configPath()); return
     case 'open_profile': void shell.openPath(data.dir); return
-    case 'clear_history': data.history.clear(); data.saveHistory(); usage = {}; usageDirty = true; saveUsage(); return
+    case 'clear_history': {
+      if (!sure('Verlauf löschen?', 'Alle Einträge dieses Profils. Das lässt sich nicht rückgängig machen.', 'Löschen')) return
+      data.history.clear(); data.saveHistory(); usage = {}; usageDirty = true; saveUsage(); tell('Verlauf gelöscht')
+      return
+    }
     case 'clear_data': { // cookies and cache only: a wider wipe would also take the extensions' own storage
+      if (!sure('Cookies und Cache löschen?', 'Du wirst auf allen Websites abgemeldet.', 'Löschen')) return
       const s = session.fromPartition('persist:main')
       await s.clearStorageData({ storages: ['cookies'] })
       await s.clearCache()
@@ -1537,10 +1630,10 @@ async function runCommand(id: string): Promise<void> {
       return
     }
     case 'screenshot': {
-      if (!wc || !host) return
+      if (!wc) return
       const img = await wc.capturePage()
-      const file = uniquePath(app.getPath('downloads'), `Gusearch ${fileSafe(host)} ${stamp()}.png`)
-      writeFileSync(file, img.toPNG())
+      const file = uniquePath(app.getPath('downloads'), `Gusearch ${fileSafe(host || 'Datei')} ${stamp()}.png`)
+      try { writeFileSync(file, img.toPNG()) } catch { tell('Bild nicht gespeichert: Der Download-Ordner ist nicht beschreibbar'); return }
       void clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(img.toPNG())], { type: 'image/png' }) })]).catch(() => {}) // the file is saved either way
       savedToast(file)
       return
@@ -1558,10 +1651,9 @@ async function runCommand(id: string): Promise<void> {
       return
     }
     case 'save_pdf': {
-      if (!wc || !host) return
-      const file = uniquePath(app.getPath('downloads'), `Gusearch ${fileSafe(host)} ${stamp()}.pdf`)
-      writeFileSync(file, await wc.printToPDF({ printBackground: true }))
-      savedToast(file)
+      if (!wc) return
+      const file = uniquePath(app.getPath('downloads'), `Gusearch ${fileSafe(host || 'Datei')} ${stamp()}.pdf`)
+      try { writeFileSync(file, await wc.printToPDF({ printBackground: true })); savedToast(file) } catch { tell('PDF nicht gespeichert') }
       return
     }
     case 'export_bookmarks': await exportTo('Lesezeichen exportieren', 'lesezeichen.html', 'html', () => bookmarksToHtml(data.bookmarks.all())); return
@@ -1586,9 +1678,9 @@ async function runCommand(id: string): Promise<void> {
     case 'duplicate_tab': if (tabs.active !== null) tabs.duplicate(tabs.active); return
     case 'close_others': if (tabs.active !== null) tabs.closeOthers(tabs.active); return
     case 'mute_tab': if (tabs.active !== null) tabs.toggleMute(tabs.active); return
-    case 'reader': void wc?.executeJavaScript(READER, true).catch(() => {}); return
+    case 'reader': void wc?.executeJavaScript(READER, true).then((r) => { if (r === 'none') tell('Hier gibt es keinen Artikel für die Leseansicht') }).catch(() => {}); return
     case 'split': if (!tabs.toggleSplit()) send('toast', { id: 'spl' + Date.now(), text: 'Für die geteilte Ansicht braucht es einen zweiten Tab im selben Space', done: true, ok: false }); return
-    case 'pip': void wc?.executeJavaScript(PIP, true).catch(() => {}); return
+    case 'pip': void wc?.executeJavaScript(PIP, true).then((r) => { if (r === 'none') tell('Auf dieser Seite läuft kein Video') }).catch(() => {}); return
     case 'hide_element': {
       if (!wc || !host) return
       wc.focus()
@@ -1635,6 +1727,7 @@ function mainMenu(): Menu {
     passwordMenu(),
     item('Verlauf', 'library'),
     item('Downloads', 'downloads'),
+    item('Neue Notiz', 'new_note'),
     item('Notizen und Markierungen', 'notes', web),
     { type: 'separator' },
     { label: 'Zoom', submenu: [item('Vergrößern', 'zoom_in', web), item('Verkleinern', 'zoom_out', web), item('Zurücksetzen', 'zoom_reset', web), { type: 'separator' }, item('Vollbild', 'fullscreen')] },
@@ -1674,7 +1767,7 @@ function shellMenu(): Menu {
     { type: 'separator' },
     { label: 'Tab-Leiste', submenu: choose('appearance', 'layout', [['Links', 'left'], ['Rechts', 'right'], ['Schmal (nur Symbole)', 'compact'], ['Oben', 'top']], a.layout) },
     { label: 'Farbschema', submenu: choose('appearance', 'theme', [['Hell', 'light'], ['Dunkel', 'dark'], ['System', 'system']], a.theme) },
-    { label: 'Stil', submenu: choose('appearance', 'style', [['Standard', 'solid'], ['Glas (durchsichtig)', 'glass']], a.style) },
+    { label: 'Fenstermaterial', submenu: choose('appearance', 'style', [['Fest', 'solid'], ['Aero', 'aero'], ['Mica', 'mica'], ['Acrylic', 'acrylic']], a.style) },
     { label: 'Höhe der Leisten', submenu: choose('appearance', 'density', [['Niedrig', 'compact'], ['Normal', 'normal'], ['Hoch', 'roomy']], a.density) },
     { type: 'separator' },
     { label: 'Lesezeichen und Verlauf', click: () => { setScreen('settings'); send('library', 'bookmark') } },
@@ -1933,8 +2026,8 @@ function registerIpc(): void {
     })
   installMenus(() => win && ui && !win.isDestroyed() ? {
     win, ui,
-    raise: () => { win.contentView.addChildView(ui); ui.webContents.focus() },
-    lower: () => { tabs.syncVisibility(); if (screen === 'browse') tabs.focusPage() },
+    raise: () => { uiHeld.add(ui); win.contentView.addChildView(ui); ui.webContents.focus() },
+    lower: () => { uiHeld.delete(ui); tabs.syncVisibility(); if (screen === 'browse') tabs.focusPage() },
   } : null)
   on('menu:pick', (id) => menuPicked(id === null ? null : num(id)))
   on('tab:new', () => { tabs.deselect(); setScreen('command', '') })
@@ -1968,9 +2061,17 @@ function registerIpc(): void {
     }
   })
   on('ui:top', (top) => {
-    if (top === true) { win.contentView.addChildView(ui); ui.webContents.focus() }
-    else { tabs.syncVisibility(); if (screen === 'browse') tabs.focusPage() }
+    if (top === true) { uiHeld.add(ui); win.contentView.addChildView(ui); ui.webContents.focus() }
+    else { uiHeld.delete(ui); tabs.syncVisibility(); if (screen === 'browse') tabs.focusPage() }
   })
+  // Tooltips and tab cards: on top without taking the keyboard, and never while a dialog, menu or the command bar holds the top.
+  on('ui:float', (up) => {
+    if (uiHeld.has(ui) || screen === 'command') return
+    if (up === true) { win.contentView.addChildView(ui); restackToast(win) }
+    else tabs.syncVisibility()
+  })
+  on('toast:paint', (m) => paintToast(win, ui.webContents, m as ToastPaint | null))
+  on('shield:menu', (kind) => shieldMenu(kind === 'vpn' ? 'vpn' : 'blocker'))
   on('pin:toggle', (id) => togglePin(num(id)))
   on('pin:open', (id) => openPin(id))
   on('pin:remove', (id) => { const pid = str(id, 20); unpinEverywhere(pid); ws = removePin(ws, pid); saveWorkspace() })
@@ -1985,6 +2086,8 @@ function registerIpc(): void {
   on('win:new', () => openSecondWindow())
   on('nav:go', (input, newTab) => {
     const text = str(input)
+    const note = noteIdOf(text) // a note found by the search opens as a note tab
+    if (note !== null) { if (cleanNote({ id: note, text: '' })) openNoteTab(note); return }
     if (newTab === true) tabs.create(text, true)
     else tabs.navigate(text)
     setScreen('browse')
@@ -1999,7 +2102,10 @@ function registerIpc(): void {
   } })
   on('page:rect', (r) => {
     const o = r as Record<string, unknown>
-    tabs.setRect({ x: Math.round(num(o.x)), y: Math.round(num(o.y)), width: Math.max(0, Math.round(num(o.width))), height: Math.max(0, Math.round(num(o.height))) })
+    const rect = { x: Math.round(num(o.x)), y: Math.round(num(o.y)), width: Math.max(0, Math.round(num(o.width))), height: Math.max(0, Math.round(num(o.height))) }
+    tabs.setRect(rect)
+    paintCorners(win, rect, o.side === 'left' || o.side === 'right' || o.side === 'top' ? o.side : null, str(o.color, 60))
+    restackToast(win)
   })
   on('tab:card', (id) => {
     const t = tabs.list().find((x) => x.id === num(id))
@@ -2008,7 +2114,7 @@ function registerIpc(): void {
     const kb = w && !w.isDestroyed() ? app.getAppMetrics().find((m) => m.pid === w.getOSProcessId())?.memory.workingSetSize : undefined
     return { thumb: thumbs.get(t.id) ?? null, mb: kb ? Math.round(kb / 1024) : null, sleeping: t.sleeping }
   })
-  on('suggest', (q) => warmUp(str(q, 512), suggest(str(q, 512), { tabs: tabs.list().filter((t) => t.url !== SETTINGS_URL), history: data.history, bookmarks: data.bookmarks, engine: config.search.engine, httpsUpgrade: config.privacy.https_upgrade, recent: config.start.recent, keywords: config.keywords, tabText: tabs.contentMap(), readLater, snoozed, collected: collectedRows(), downloads, memory: String(q).trim().startsWith('%') ? memoryMap() : undefined, now: Date.now() })))
+  on('suggest', (q) => warmUp(str(q, 512), suggest(str(q, 512), { tabs: tabs.list().filter((t) => !isOwnPage(t.url)), history: data.history, bookmarks: data.bookmarks, engine: config.search.engine, httpsUpgrade: config.privacy.https_upgrade, recent: config.start.recent, keywords: config.keywords, tabText: tabs.contentMap(), readLater, snoozed, collected: collectedRows(), downloads, memory: String(q).trim().startsWith('%') ? memoryMap() : undefined, now: Date.now() })))
   on('find:start', (text) => { find = { open: true, active: 0, total: 0 }; tabs.find(str(text, 512)) })
   on('find:next', (fwd) => { const t = tabs.currentWc(); if (t && find.total) t.findInPage('', { forward: fwd !== false, findNext: true }) })
   on('find:stop', () => { find = { open: false, active: 0, total: 0 }; tabs.stopFind(); tabs.focusPage(); send('find', find) })
@@ -2016,7 +2122,8 @@ function registerIpc(): void {
   on('config:open', () => shell.openPath(configPath()))
   on('config:state', () => configState())
   on('bookmark:toggle', () => toggleBookmark())
-  on('toast:reveal', (id) => { const p = revealable.get(str(id, 20)); if (p) shell.showItemInFolder(p) })
+  on('toast:reveal', (id) => { const p = revealable.get(str(id, 20)); if (p) reveal(p) })
+  on('toast:cancel', (id) => cancelDownload(str(id, 20)))
   on('toast:dismiss', (id) => { const key = str(id, 20); revealable.delete(key); toastActions.delete(key) })
   on('toast:open', (id) => {
     const key = str(id, 20)
@@ -2037,6 +2144,11 @@ function registerIpc(): void {
       ui.webContents.sendInputEvent({ type: 'keyUp', keyCode, modifiers })
     })
     on('test:blank-tab', () => { tabs.create('about:blank', true) }) // the app starts without a tab; tests want one
+    on('test:highlight', (text) => { const wc = tabs.currentWc(); if (wc) highlightSelection(wc, str(text, 600), false) }) // the context menu is native
+    on('test:page-click', (x, y) => { // CDP clicks skip before-mouse-event, sendInputEvent goes the way of a real one
+      const wc = tabs.currentWc()
+      for (const type of ['mouseDown', 'mouseUp'] as const) wc?.sendInputEvent({ type, button: 'left', x: num(x), y: num(y), clickCount: 1 })
+    })
     on('test:essential', (id, v) => toggleEssential(str(id, 20), v === true)) // the pin menu is native, tests cannot click it
     on('test:external', () => lastExternal)
     on('test:lib', () => !!libWin && !libWin.isDestroyed() && libWin.isVisible())
@@ -2056,7 +2168,7 @@ function registerIpc(): void {
         ...(pin && web && t.url !== pin.url ? [{ label: 'Zurück zur Pin-Seite', click: () => { tabs.navigate(pin.url, t.id); tabs.activate(t.id) } }, { label: 'Pin auf diese Seite setzen', click: () => { ws = setPinUrl(ws, pin.id, t.url, t.title); saveWorkspace() } }] : []),
       ],
       [
-        ...(t.priv || t.url === SETTINGS_URL ? [] : [{ label: t.pinId ? 'Pin lösen' : 'Anpinnen', click: () => togglePin(t.id) }]),
+        ...(t.priv || isOwnPage(t.url) ? [] : [{ label: t.pinId ? 'Pin lösen' : 'Anpinnen', click: () => togglePin(t.id) }]),
         ...(t.priv || t.pinId || !/^https?:/i.test(t.url) ? [] : [{ label: 'Zu Essentials hinzufügen', click: () => { togglePin(t.id); const pinId = tabs.list().find((x) => x.id === t.id)?.pinId; if (pinId) toggleEssential(pinId, true) } }]),
         { label: 'Tab umbenennen', click: () => send('rename', { id: t.id, title: t.customTitle || t.title || '' }) },
         { label: 'In geteilter Ansicht öffnen', enabled: tabs.active !== null && tabs.active !== t.id && tabs.list().some((x) => x.id === tabs.active && x.spaceId === t.spaceId && x.priv === t.priv), click: () => tabs.splitWith(t.id) },
@@ -2070,8 +2182,8 @@ function registerIpc(): void {
       ],
       web ? [
         { label: 'Tab duplizieren', click: () => tabs.duplicate(t.id) },
-        { label: 'Adresse kopieren', click: () => clipboard.writeText(t.url) },
-        { label: 'Als Markdown-Link kopieren', click: () => clipboard.writeText(`[${(t.customTitle || t.title || t.url).replace(/[[\]]/g, '')}](${t.url})`) },
+        { label: 'Adresse kopieren', click: () => copied(t.url) },
+        { label: 'Als Markdown-Link kopieren', click: () => copied(`[${(t.customTitle || t.title || t.url).replace(/[[\]]/g, '')}](${t.url})`, 'Markdown-Link kopiert') },
         { label: 'Zur Leseliste und schließen', click: () => { addToReadLater(t.url, t.customTitle || t.title); tabs.close(t.id) } },
       ] : [],
       [
@@ -2101,7 +2213,7 @@ function registerIpc(): void {
         if (!snap) { toast({ id: 'gs' + Date.now(), text: 'Keine Webseiten in dieser Gruppe', done: true, ok: false }); return }
         snapshots = [snap, ...snapshots].slice(0, 100)
         saveSnapshots()
-        toast({ id: 'gs' + Date.now(), text: `Gruppe „${snap.name}“ als Sitzung gespeichert (${snap.tabs.length} Tabs). Öffnen: Verlauf > Sitzungen`, done: true, ok: false })
+        toast({ id: 'gs' + Date.now(), text: `Gruppe „${snap.name}“ als Sitzung gespeichert (${snap.tabs.length} Tabs). Öffnen: Ablage > Sitzungen`, done: true, ok: false })
       } },
       { label: 'Alle Tabs der Gruppe schlafen legen', enabled: members.some((id) => id !== tabs.active), click: () => tabs.sleepGroup(g.id) },
       { type: 'separator' },
@@ -2117,9 +2229,10 @@ function registerIpc(): void {
       { label: 'Einfügen und öffnen', enabled: !!clip && clip.length < 2000, click: () => { tabs.navigate(clip); setScreen('browse') } },
       { label: 'Einfügen und in neuem Tab öffnen', enabled: !!clip && clip.length < 2000, click: () => { tabs.create(clip, true); setScreen('browse') } },
       { type: 'separator' },
-      { label: 'Adresse kopieren', enabled: web, click: () => clipboard.writeText(cur!.url) },
-      { label: 'Adresse ohne Tracking kopieren', enabled: web, click: () => clipboard.writeText(cleanUrl(cur!.url)) },
-      { label: 'Als Markdown-Link kopieren', enabled: web, click: () => clipboard.writeText(`[${(cur!.customTitle || cur!.title || cur!.url).replace(/[[\]]/g, '')}](${cur!.url})`) },
+      { label: 'Adresse kopieren', enabled: web, click: () => copied(cur!.url) },
+      { label: 'Adresse ohne Tracking kopieren', enabled: web, click: () => copied(cleanUrl(cur!.url), 'Adresse ohne Tracking kopiert') },
+      { label: 'Als Markdown-Link kopieren', enabled: web, click: () => copied(`[${(cur!.customTitle || cur!.title || cur!.url).replace(/[[\]]/g, '')}](${cur!.url})`, 'Markdown-Link kopiert') },
+      { label: 'Link per E-Mail senden', enabled: web, click: () => tabs.openMail(`mailto:?subject=${encodeURIComponent(cur!.customTitle || cur!.title || '')}&body=${encodeURIComponent(cur!.url)}`) },
       { label: 'QR-Code dieser Seite', enabled: web, click: () => void runCommand('qr_code') },
       { label: 'In Vorschau öffnen', enabled: web, click: () => { void openPeek(str(cur!.url, 512), str(cur!.customTitle || cur!.title || '', 200)) } },
       { type: 'separator' },
@@ -2135,7 +2248,7 @@ function registerIpc(): void {
       { label: 'Öffnen', click: () => openPin(pin.id) },
       ...(t && t.url !== pin.url ? [{ label: 'Zurück zur Pin-Seite', click: () => { tabs.navigate(pin.url, t.id); tabs.activate(t.id) } }, { label: 'Pin auf die aktuelle Seite setzen', click: () => { ws = setPinUrl(ws, pin.id, t.url, t.title); saveWorkspace() } }] : []),
       ...(t && !t.sleeping && tabs.active !== t.id ? [{ label: 'Schlafen legen', click: () => tabs.sleep(t.id) }] : []),
-      { label: 'Adresse kopieren', click: () => clipboard.writeText(pin.url) },
+      { label: 'Adresse kopieren', click: () => copied(pin.url) },
       { label: pin.essential ? 'Aus Essentials entfernen' : 'Zu Essentials hinzufügen', click: () => toggleEssential(pin.id, !pin.essential) },
       { type: 'separator' },
       { label: 'Pin entfernen', click: () => { const x = tabs.tabForPin(pin.id); if (x !== undefined) tabs.setPin(x, undefined); ws = removePin(ws, pin.id); saveWorkspace() } },
@@ -2165,7 +2278,16 @@ function registerIpc(): void {
     if (kind === 'bookmark') { data.bookmarks.remove(u); data.saveBookmarks(); sync?.kick() } else { data.history.remove(u); data.saveHistory() }
     pushTabs()
   })
-  on('download:reveal', (path) => { const p = str(path, 4096); if (downloads.some((d) => d.path === p)) shell.showItemInFolder(p) }) // only files this browser listed
+  on('download:reveal', (path) => { const p = str(path, 4096); if (downloads.some((d) => d.path === p)) reveal(p) }) // only files this browser listed
+  // Right click on back or forward: where the button would lead, several steps at once.
+  on('menu:history', (dir) => {
+    const h = tabs.currentWc()?.navigationHistory
+    if (!h) return
+    const at = h.getActiveIndex()
+    const all = h.getAllEntries().map((e, i) => ({ label: (e.title || e.url).slice(0, 60).replace(/&/g, '&&'), i }))
+    const rows = (dir === 'back' ? all.slice(0, at).reverse() : all.slice(at + 1)).slice(0, 12)
+    if (rows.length) Menu.buildFromTemplate(rows.map((r) => ({ label: r.label, click: () => h.goToIndex(r.i) }))).popup()
+  })
   on('cmd:run', (id) => runCommand(str(id, 2100)))
   on('favicon:get', (host) => favicons.get(str(host, 253)))
   on('permission:answer', (id, allow) => answerPermission(num(id), allow === true))
@@ -2286,23 +2408,84 @@ function registerIpc(): void {
   })
   on('phone:stop', () => phone?.stop())
   on('notes:get', () => buildNotesPayload())
-  on('notes:save', (url, pageNote, scratchpad) => {
-    const u = str(url, 4096)
-    notes = { ...setPageNote(notes, u, str(pageNote, 20_000), Date.now()), scratchpad: str(scratchpad, 50_000) }
+  on('notes:list', (query) => {
+    const words = str(query, 200).toLowerCase().split(/\s+/).filter(Boolean)
+    // shortcut: every note's row goes to the shell; page the list when someone has thousands
+    return notes.notes.map((n): NoteRow => {
+      const [title = '', ...rest] = plainLines(n.text)
+      const image = imagesOf(n.text)[0]
+      const hay = `${n.text} ${n.quote ?? ''} ${n.title ?? ''} ${n.url ?? ''} ${n.folder ?? ''}`.toLowerCase()
+      return { id: n.id, title: (title || n.quote || '').slice(0, 80), preview: rest.join(' ').slice(0, 120), ...(image ? { image } : {}), url: n.url, folder: n.folder, updated: n.updated, hit: words.every((w) => hay.includes(w)) }
+    })
+  })
+  on('notes:read', (id) => notes.notes.find((n) => n.id === str(id, 80)) ?? null)
+  // The shell sends text only (and page and folder for a new note); passage and private flag are decided here.
+  on('notes:put', (raw, was) => {
+    const o = (raw ?? {}) as { id?: unknown; text?: unknown; url?: unknown; folder?: unknown }
+    const id = str(o.id ?? '', 80)
+    const prev = notes.notes.find((n) => n.id === id)
+    const url = prev ? '' : normalizePageKey(str(o.url ?? '', 4096))
+    const cur = tabs.current()
+    const page = url ? { url, title: cur && normalizePageKey(cur.url) === url ? cur.customTitle || cur.title : undefined, local: cur?.priv || undefined } : {}
+    const folder = !prev && o.folder ? { folder: str(o.folder, 60) } : {}
+    const r = putNote(notes, { id, text: str(o.text ?? '', 50_000), ...page, ...folder }, Date.now(), typeof was === 'string' ? str(was, 50_000) : undefined)
+    if (r.store === notes) return null
+    notes = r.store
+    saveNotes()
+    if (prev && !r.note) dropImages(prev.text)
+    tabs.titleOwnPage(noteUrl(id), (r.note && noteTitle(r.note)) || 'Neue Notiz')
+    return r.note
+  })
+  on('notes:meta', (id, patch) => {
+    const folder = (patch as { folder?: unknown } | null)?.folder
+    if (typeof folder !== 'string') return
+    notes = setFolder(notes, str(id, 80), str(folder, 60), Date.now())
     saveNotes()
   })
-  on('notes:highlight-rm', (url, id) => {
-    notes = removeHighlight(notes, str(url, 4096), str(id, 60))
+  on('notes:remove', (id) => {
+    const n = notes.notes.find((x) => x.id === str(id, 80))
+    if (!n) return
+    notes = removeNote(notes, n.id)
     saveNotes()
-    tabs.reload()
-    return buildNotesPayload()
+    dropImages(n.text)
+    if (n.quote) void tabs.currentWc()?.executeJavaScript(unmarkScript(n.id), true).catch(() => {})
+    tabs.titleOwnPage(noteUrl(n.id), 'Neue Notiz')
   })
-  on('notes:scroll', (text) => {
+  on('notes:image', (url) => { const s = str(url ?? '', 30_000_000); return /^data:image\/[a-z+]+;base64,/i.test(s) ? storeImage(nativeImage.createFromDataURL(s)) : '' })
+  on('notes:typing', (on) => { noteTyping = on === true })
+  on('notes:scroll', (id) => {
+    const n = notes.notes.find((x) => x.id === str(id, 80))
+    if (!n?.url) return
     const wc = tabs.currentWc()
-    if (wc) void wc.executeJavaScript(scrollHighlightScript(str(text, 600)), true).catch(() => {})
+    if (wc && normalizePageKey(wc.getURL()) === n.url) { void wc.executeJavaScript(scrollPassageScript(n.id), true).catch(() => {}); return }
+    passageWanted = n.quote ? { id: n.id, url: n.url } : null
+    tabs.create(n.url, true)
+    setScreen('browse')
+  })
+  on('notes:new', () => newNote())
+  on('notes:open', (id, here) => { const n = str(id, 80); if (cleanNote({ id: n, text: '' })) openNoteTab(n, here === true) })
+  on('notes:shot', async (id) => {
+    const wc = tabs.currentWc()
+    const cur = tabs.current()
+    const url = normalizePageKey(cur?.url ?? '')
+    if (!wc || !cur || !url) return null
+    const name = storeImage(await wc.capturePage())
+    if (!name) return null
+    const prev = notes.notes.find((n) => n.id === str(id ?? '', 80) && n.url === url)
+    const text = prev?.text ? `${prev.text}\n${imageLine(name)}` : imageLine(name)
+    const r = putNote(notes, { id: prev?.id ?? newNoteId(Date.now()), text, url, title: cur.customTitle || cur.title, local: cur.priv || undefined }, Date.now())
+    notes = r.store
+    saveNotes()
+    return r.note
+  })
+  on('notes:shot-data', (name) => {
+    const n = str(name ?? '', 90)
+    if (!/^[a-z0-9~-]+\.png$/i.test(n)) return ''
+    try { return `data:image/png;base64,${readFileSync(data.path(`shots/${n}`)).toString('base64')}` } catch { return '' }
   })
   on('site:info', () => buildSiteInfo())
-  on('site:toggle-blocker', () => {
+  on('site:toggle-blocker', () => toggleSiteBlocker())
+  const toggleSiteBlocker = () => {
     const wc = tabs.currentWc()
     const host = exemptHost(wc?.getURL() ?? '')
     if (!wc || !host) return buildSiteInfo()
@@ -2313,7 +2496,29 @@ function registerIpc(): void {
     blocker.reset(wc.id)
     wc.reload()
     return buildSiteInfo()
-  })
+  }
+  // Right click on the VPN or blocker button: what it is doing now, and the switches for it.
+  const shieldMenu = (kind: 'vpn' | 'blocker') => {
+    const wc = tabs.currentWc()
+    const url = wc?.getURL() ?? ''
+    const t = (s: string) => translate(config.appearance.language, s)
+    const info = (label: string): Electron.MenuItemConstructorOptions => ({ label: t(label), enabled: false })
+    const items: Electron.MenuItemConstructorOptions[] = []
+    if (kind === 'blocker') {
+      const on = config.privacy.blocker
+      // Switches only. What was blocked is counted in one place: Website-Info.
+      items.push({ label: t('Werbeblocker an'), type: 'checkbox', checked: on, click: () => void setConfigValue('privacy', 'blocker', !on) })
+      if (on && wc && exemptHost(url)) items.push({ label: t('Auf dieser Website blockieren'), type: 'checkbox', checked: !isExempt(url, blockerOffHosts), click: () => void toggleSiteBlocker() })
+      items.push({ type: 'separator' }, { label: t('Website-Info und Datenschutz'), enabled: /^https?:/i.test(url), click: () => void runCommand('site_info') })
+    } else {
+      const on = config.privacy.vpn
+      const country = VPN_COUNTRIES[config.privacy.vpn_country] ?? 'Automatisch'
+      items.push(info(`${t('Land')}: ${t(country)}`), info('Gratis, ohne Konto. Nur dieser Browser, langsamer'),
+        { type: 'separator' }, { label: t('VPN an'), type: 'checkbox', checked: on, click: () => void setConfigValue('privacy', 'vpn', !on) })
+    }
+    items.push({ label: t('Datenschutz-Einstellungen'), click: () => { setScreen('settings'); send('settings-page', 'datenschutz') } })
+    Menu.buildFromTemplate(items).popup()
+  }
   on('site:toggle-dusk', () => {
     const wc = tabs.currentWc()
     const host = hostOf(wc?.getURL() ?? '')
@@ -2510,15 +2715,15 @@ function openWindow(state: SavedWindow, first: boolean): Shell {
     autoPip: () => config.tabs.auto_pip,
     mouseGestures: () => config.tabs.mouse_gestures,
     onOpenCommand: () => setScreen('command', ''),
-    onContextHighlight: (wc, text) => {
-      const res = addHighlight(notes, wc.getURL(), text, Date.now())
-      if (!res) return
-      notes = res.store
-      saveNotes()
-      void wc.executeJavaScript(applyHighlightsScript([res.highlight.text]), true).catch(() => {})
-      toast({ id: 'hl' + Date.now(), text: 'Textstelle markiert', done: true, ok: false })
+    onContextHighlight: highlightSelection,
+    // A click on a marked passage opens its note. Read from main with a trusted mouse event: pages get no channel into the browser.
+    onPageClick: (wc, x, y) => {
+      if (!marksOf(wc.getURL()).length) return
+      const zoom = wc.getZoomFactor() || 1
+      void wc.executeJavaScript(markAtScript(x / zoom, y / zoom)).then((id: string) => { if (id && notes.notes.some((n) => n.id === id)) send('notes', buildNotesPayload(id)) }).catch(() => {})
     },
     onPopupBlocked: () => toast({ id: 'popup', text: 'Pop-up blockiert', done: true, ok: false }),
+    say: tell,
     onExternal: (url) => askExternal(url),
     readLater: (url, title) => addToReadLater(url, title),
     focusBlock,
@@ -2537,9 +2742,10 @@ function openWindow(state: SavedWindow, first: boolean): Shell {
     onVisit: (url, title) => { hintDrm(url); if (noHistoryHosts.some((h) => hostMatches(hostOf(url), h))) return; const v = data.history.add(url, title, Date.now()); if (v) data.appendVisit(v) },
     onTitle: (url, title) => { if (noHistoryHosts.some((h) => hostMatches(hostOf(url), h))) return; data.history.setTitle(url, title); const v = data.history.get(url); if (v) data.appendVisit(v) },
     onKey: (input) => onKey(input),
-    onFullscreen: (on) => { w.setFullScreen(on); u.setVisible(!on); tabs.setFullscreen(on) },
+    onFullscreen: (on) => { w.setFullScreen(on); u.setVisible(!on); tabs.setFullscreen(on); fullscreenCorners(w, on) },
     isBookmarked: (u) => data.bookmarks.has(u),
     settingsOpen: () => screen === 'settings' || screen === 'layout', // both replace the page
+    restack: () => { restackCorners(w); restackToast(w) },
   }))
   shells.push(s)
   focused ??= s
@@ -2568,7 +2774,10 @@ function openWindow(state: SavedWindow, first: boolean): Shell {
   const uiWc = u.webContents
   uiWc.setWindowOpenHandler(() => ({ action: 'deny' }))
   uiWc.on('will-navigate', (e) => e.preventDefault())
-  uiWc.on('before-input-event', (e, input) => { if (input.type === 'keyDown' && within(s, () => onKey(input))) e.preventDefault() })
+  uiWc.on('before-input-event', (e, input) => {
+    if (noteTyping && input.control && !input.shift && !input.alt && /^[biu]$/i.test(input.key)) return
+    if (input.type === 'keyDown' && within(s, () => onKey(input))) e.preventDefault()
+  })
 
   within(s, () => {
   layoutUi()
@@ -2628,7 +2837,7 @@ function createWindow(): void {
     if (!priv) s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, 'passwords.js') })
     s.setPermissionRequestHandler((wc, p, cb, details) => (wc ? askPermission(wc, p, (details as { requestingUrl?: string }).requestingUrl ?? '', priv, cb) : cb(false)))
     s.setPermissionCheckHandler((_wc, p, origin) => decide(p, originOf(origin), perms) === 'allow')
-    setupDownloads(s, (t) => { send('toast', t) }, (id, p) => revealable.set(id, p), recordDownload, { dir: () => config.downloads.dir, ask: () => config.downloads.ask, sort: () => config.downloads.sort, parent: () => win })
+    setupDownloads(s, (t) => { send('toast', t) }, (id, p) => revealable.set(id, p), recordDownload, { dir: () => config.downloads.dir, ask: () => config.downloads.ask, sort: () => config.downloads.sort, parent: () => win, retry: (id, run) => toastActions.set(id, run) })
     setupHeaders(s, { engineUa, gpc: () => config.privacy.send_gpc, blockThirdPartyCookies: () => config.privacy.block_third_party_cookies })
     setupScreenShare(s)
     s.setSpellCheckerEnabled(spellLangs().length > 0)
@@ -2825,7 +3034,13 @@ app.whenReady().then(async () => {
   try { const a: unknown = JSON.parse(data.read('awake.json') ?? '[]'); awakeHosts = Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string' && /^[a-z0-9.-]+$/i.test(x)).slice(-500) : [] } catch { awakeHosts = [] }
   try { const a: unknown = JSON.parse(data.read('nohistory.json') ?? '[]'); noHistoryHosts = Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string' && /^[a-z0-9.-]+$/i.test(x)).slice(-500) : [] } catch { noHistoryHosts = [] }
   try { const a: unknown = JSON.parse(data.read('blockeroff.json') ?? '[]'); blockerOffHosts = Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string' && /^[a-z0-9.-]+$/i.test(x)).slice(-MAX_EXEMPT) : [] } catch { blockerOffHosts = [] }
-  try { notes = parseNotes(JSON.parse(data.read('annotations.json') ?? 'null')) } catch { notes = emptyNotes() }
+  // notes.json replaces annotations.json, which is only read and stays as it was.
+  const savedNotes = data.read('notes.json')
+  try {
+    notes = parseNotes(JSON.parse(savedNotes ?? data.read('annotations.json') ?? 'null'))
+    if (notes.notes.length) writeNotes()
+    sweepImages()
+  } catch { notes = emptyNotes(); if (savedNotes) data.write('notes.broken.json', savedNotes) } // no sweep: the pictures may belong to the broken file
   try { snapshots = parseSnapshots(JSON.parse(data.read('snapshots.json') ?? '[]')) } catch { snapshots = [] }
   try { readLater = parseReadLater(JSON.parse(data.read('readlater.json') ?? '[]')) } catch { readLater = [] }
   try { snoozed = parseSnoozed(JSON.parse(data.read('snoozed.json') ?? '[]')) } catch { snoozed = [] }
@@ -2864,8 +3079,17 @@ app.whenReady().then(async () => {
   watch(data.dir, (_ev, name) => { const n = String(name); if (n === 'themes' || n === 'blocks') watchSub(n); onFile(n) }).on('error', () => {})
   watchSub('themes'); watchSub('blocks')
   sync = new SyncService(data, {
-    read: () => ({ bookmarks: data.bookmarks.all(), spaces: ws.spaces, pins: ws.pins, snapshots }),
-    write: (s) => {
+    read: () => ({ bookmarks: data.bookmarks.all(), spaces: ws.spaces, pins: ws.pins, snapshots, notes: notes.notes }),
+    write: (s, before) => {
+      if (s.notes) {
+        const texts = notes.notes.map((n) => n.text).join('\n')
+        notes = { notes: reconcile(before.notes ?? [], notes.notes, s.notes) }
+        writeNotes()
+        dropImages(texts)
+        const wc = tabs.currentWc()
+        if (wc) void markPage(wc)
+        send('notes-changed')
+      }
       data.bookmarks.load(s.bookmarks)
       data.saveBookmarks()
       ws = { spaces: s.spaces, pins: s.pins }

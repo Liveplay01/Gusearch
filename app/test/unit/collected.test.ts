@@ -6,11 +6,11 @@ import type { NotesStore } from '../../src/core/notes.ts'
 import { History, Bookmarks } from '../../src/core/history.ts'
 
 const notes: NotesStore = {
-  scratchpad: '',
-  pages: {
-    'https://example.org/a': { note: 'Merken: Frist im Mai', highlights: [{ id: 'h1', text: 'Der Hund bellt laut', ts: 200 }], updated: 300 },
-    'https://example.org/b': { note: '', highlights: [{ id: 'h2', text: 'Katze', note: 'siehe Tierheim', ts: 100 }], updated: 100 },
-  },
+  notes: [
+    { id: 'n-a', text: 'Merken: Frist im Mai', url: 'https://example.org/a', ts: 300, updated: 300 },
+    { id: 'h1', text: '', quote: 'Der Hund bellt laut', url: 'https://example.org/a', ts: 200, updated: 200 },
+    { id: 'h2', text: 'siehe Tierheim', quote: 'Katze', url: 'https://example.org/b', ts: 100, updated: 100 },
+  ],
 }
 const read = [{ u: 'https://news.example/x', t: 'Langer Artikel', ts: 250 }]
 
