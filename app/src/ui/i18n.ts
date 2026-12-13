@@ -17,6 +17,8 @@ const EN: Record<string, string> = {
   'Gefiltert wird auf diesem PC mit uBlock Origin. Gusearch sendet keine Telemetrie': 'Filtering happens on this PC with uBlock Origin. Gusearch sends no telemetry',
   'Hält Dienste auf, die dir über Websites hinweg folgen': 'Stops services that follow you across websites',
   'Tab schläft': 'Tab is sleeping',
+  'Claude ist in diesem Tab geöffnet': 'Claude is open in this tab',
+  'Claude arbeitet in diesem Tab': 'Claude is working in this tab',
   'Neuer privater Tab': 'New private tab',
   'Neue Tab-Gruppe': 'New tab group',
   'Alle Tabs als Lesezeichen speichern': 'Bookmark all tabs',

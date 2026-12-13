@@ -39,6 +39,12 @@ if (existsSync('vendor/tor')) cpSync('vendor/tor', 'dist/tor', { recursive: true
 // uBlock Origin; `npm run ubo` fetches it. Without it the built-in blocker covers every tab.
 if (existsSync('vendor/ubo')) {
   cpSync('vendor/ubo', 'dist/ubo', { recursive: true })
+  // The extension library hands out storage.local as storage.managed, and uBlock caches managed storage inside
+  // storage.local: it doubled on every start until the app ran out of memory. Gusearch has no managed storage.
+  const webext = 'dist/ubo/js/webext.js', source = readFileSync(webext, 'utf8')
+  const patched = source.replace('chrome.storage.managed instanceof Object', 'false')
+  if (patched === source) throw new Error('uBlock: the storage.managed check is gone, see build.mjs')
+  writeFileSync(webext, patched)
   await build({ ...common, entryPoints: ['src/preload/ubo-control.ts'], outfile: 'dist/ubo/js/gusearch.js', platform: 'browser', format: 'esm', target: 'chrome140', external: ['./background.js', './broadcast.js'] })
 }
 // With a prebuilt engine the text lists stay out of the app (4 MB less, nothing to parse at start).

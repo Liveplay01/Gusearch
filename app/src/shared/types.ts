@@ -19,6 +19,7 @@ export type TabInfo = {
   audible: boolean
   muted?: boolean
   loading: boolean
+  claude?: 'open' | 'working' // Claude for Chrome: its side panel belongs to the tab, or it is driving it
   spaceId: string
   pinId?: string
   groupId?: string

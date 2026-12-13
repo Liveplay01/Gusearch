@@ -92,6 +92,7 @@ export type TabHost = {
   settingsOpen: () => boolean
   restack?: () => void // views that float above the page go back on top
   blockedCount?: (wcId: number) => number
+  claudeMark?: (wcId: number) => TabInfo['claude']
   onMainNavigation?: (wcId: number) => void
   onFavicon?: (wc: WebContents, urls: string[], priv: boolean) => void
   onPageReady?: (wc: WebContents) => void
@@ -138,7 +139,8 @@ export class TabManager {
 
   // ───── state ─────
   private info(t: Tab): TabInfo {
-    return { id: t.id, url: t.url, title: t.title, ...(t.customTitle ? { customTitle: t.customTitle } : {}), sleeping: !t.view && hasPage(t.url), audible: t.audible, muted: t.muted, loading: t.loading, spaceId: t.spaceId, pinId: t.pinId, ...(t.groupId ? { groupId: t.groupId } : {}), priv: t.priv, keepAwake: t.keepAwake, ...(t.themeColor ? { themeColor: t.themeColor } : {}), error: t.error }
+    const wc = t.view?.webContents, claude = wc && this.h.claudeMark?.(wc.id)
+    return { ...(claude ? { claude } : {}), id: t.id, url: t.url, title: t.title, ...(t.customTitle ? { customTitle: t.customTitle } : {}), sleeping: !t.view && hasPage(t.url), audible: t.audible, muted: t.muted, loading: t.loading, spaceId: t.spaceId, pinId: t.pinId, ...(t.groupId ? { groupId: t.groupId } : {}), priv: t.priv, keepAwake: t.keepAwake, ...(t.themeColor ? { themeColor: t.themeColor } : {}), error: t.error }
   }
 
   state(): Omit<TabsState, 'spaces' | 'pins' | 'space'> {
@@ -241,6 +243,7 @@ export class TabManager {
     this.h.onSidePanel?.(width)
   }
   setSide(side: TabManager['side']): void {
+    if (this.h.win.isDestroyed()) return // the panel's tab goes away after its window
     if (this.side) this.h.win.contentView.removeChildView(this.side.view)
     this.side = side
     this.layout()
@@ -260,9 +263,11 @@ export class TabManager {
   }
 
   layout(): void {
+    if (this.h.win.isDestroyed()) return
     this.layoutPeek()
     const t = this.current()
     const rect = this.placeSide(t)
+    this.park()
     if (!t?.view) return
     if (this.fullscreen) {
       const [w = 0, h = 0] = this.h.win.getContentSize()
@@ -285,18 +290,33 @@ export class TabManager {
     t.view.setBorderRadius(0)
   }
 
+  private driven(t: Tab): boolean { const wc = t.view?.webContents; return !!wc && this.h.claudeMark?.(wc.id) === 'working' }
+
+  private shownTabs(): number[] { return this.pair && this.active !== null && this.pair.includes(this.active) ? this.pair : this.active !== null ? [this.active] : [] }
+
+  // A view that is not in the window draws nothing, and Claude takes pictures of the tabs it drives. Those are kept
+  // in the window, beyond its right edge. Runs on every layout: a wider window must not bring them into sight.
+  private park(): void {
+    const shown = this.shownTabs(), [beyond = 0] = this.h.win.getContentSize()
+    for (const t of this.tabs.values()) {
+      if (!t.view || (shown.includes(t.id) && this.showsPage(t))) continue
+      const keep = this.driven(t)
+      t.view.setVisible(keep)
+      if (!keep) { this.h.win.contentView.removeChildView(t.view); continue }
+      t.view.setBounds({ x: beyond, y: 0, width: this.rect.width, height: this.rect.height })
+      this.h.win.contentView.addChildView(t.view)
+    }
+  }
+
   private showsPage(t: Tab | undefined): boolean {
     return !!t?.view && t.url !== BLANK && !t.error && !this.h.settingsOpen()
   }
 
   // Page on top of UI (normal browsing). The UI view goes on top again only while the command bar is open.
   syncVisibility(): void {
-    const shown = this.pair && this.active !== null && this.pair.includes(this.active) ? this.pair : this.active !== null ? [this.active] : []
+    const shown = this.shownTabs()
     for (const t of this.tabs.values()) {
-      if (!t.view) continue
-      const on = shown.includes(t.id) && this.showsPage(t)
-      t.view.setVisible(on)
-      if (!on) this.h.win.contentView.removeChildView(t.view) // a view that is not on screen is not in the window either
+      if (t.view && shown.includes(t.id) && this.showsPage(t)) t.view.setVisible(true) // the others: park(), from layout()
     }
     for (const id of shown) {
       const t = this.tabs.get(id)
@@ -799,7 +819,7 @@ export class TabManager {
     if (prev && prev !== t) {
       prev.lastActive = Date.now()
       if (prev.view && !prev.priv) this.h.onLeave?.(prev.id, prev.view.webContents)
-      if (prev.view && this.h.autoPip?.()) void prev.view.webContents.executeJavaScript(AUTO_PIP_ENTER, true).catch(() => {})
+      if (prev.view && this.h.autoPip?.()) void prev.view.webContents?.executeJavaScript(AUTO_PIP_ENTER, true).catch(() => {})
     }
     if (this.pair && !this.pair.includes(id)) this.pair = null // leaving the pair ends the split
     this.active = id
@@ -825,7 +845,7 @@ export class TabManager {
     if (max <= 0) return
     const awake = [...this.tabs.values()].filter((x) => x.view).map((x) => ({
       id: x.id, lastActive: x.lastActive,
-      keep: x.id === this.active || !!this.pair?.includes(x.id) || x.audible || x.loading || !!x.keepAwake || !!this.h.keepAwakeFor?.(x.url),
+      keep: this.driven(x) || x.id === this.active || !!this.pair?.includes(x.id) || x.audible || x.loading || !!x.keepAwake || !!this.h.keepAwakeFor?.(x.url),
     }))
     for (const id of overflowToSleep(awake, max)) this.sleep(id)
   }
@@ -900,7 +920,7 @@ export class TabManager {
     for (const t of this.tabs.values()) {
       const minutes = sleepMinutesFor(this.h.sleepAfterMinutes(t.spaceId), pressure)
       // awake = has a renderer (only those can be put to sleep); keepAwake = the person or a site exception wants it awake.
-      const keep = !!t.keepAwake || !!this.h.keepAwakeFor?.(t.url)
+      const keep = !!t.keepAwake || !!this.h.keepAwakeFor?.(t.url) || this.driven(t)
       if (shouldSleep({ active: t.id === this.active || !!this.pair?.includes(t.id), audible: t.audible, loading: t.loading, lastActive: t.lastActive, awake: !!t.view, keepAwake: keep }, now, minutes)) {
         if (this.sleep(t.id)) n++
       } else if (t.view && needsTrim({ active: t.id === this.active || !!this.pair?.includes(t.id), awake: true, lastActive: t.lastActive, trimmedFor: t.trimmedFor }, now)) {
@@ -1223,7 +1243,7 @@ export class TabManager {
     if (hours <= 0) return 0
     let n = 0
     for (const t of [...this.tabs.values()]) {
-      if (t.id === this.active || this.pair?.includes(t.id) || t.pinId || t.keepAwake || t.audible || t.url === BLANK) continue
+      if (t.id === this.active || this.pair?.includes(t.id) || t.pinId || t.keepAwake || t.audible || t.url === BLANK || this.driven(t)) continue
       if (now - t.lastActive > hours * 3_600_000) { this.close(t.id, true); n++ }
     }
     return n
