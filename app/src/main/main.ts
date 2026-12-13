@@ -70,6 +70,8 @@ import { bump, parseStats, roll, type Stats } from '../core/stats.ts'
 import * as browserImport from './browserimport.ts'
 import { refreshLists } from './listupdate.ts'
 import { parseCookies, toSetDetails, type Cookie } from '../core/cookiefile.ts'
+import { openBridge, type Bridge } from './cookiebridge.ts'
+import { applyStaged, readStorage, stageStorage, type StorageFiles } from './logins.ts'
 import { hostMatches, rulesFor } from '../core/sites.ts'
 import { addSplitPin, addPin, addSpace, emptyWorkspace, MAX_ESSENTIALS, neighbourSpace, parseWorkspace, removePin, removeSpace, renameSpace, setEssential, setPinUrl, setSpaceColor, setSpaceSearchEngine, setSpaceSleepAfter, toggleSpaceIsolation, type Workspace } from '../core/spaces.ts'
 import { newerRelease, releaseApi } from '../core/update.ts'
@@ -653,11 +655,15 @@ async function switchProfile(id: string): Promise<void> {
   if (r.response !== 1) return
   profiles = { ...profiles, active: id }
   writeProfiles(profiles)
+  restart(id)
+}
+
+function restart(profileId: string): void {
   relaunching = true
   try { if (data && tabs && win && !win.isDestroyed()) data.flush('session.json', saveSession) } catch { /* the session is a convenience, not a must */ }
   try { saveStats() } catch { /* stats may not exist yet */ }
   try { globalShortcut.unregisterAll() } catch { /* none registered */ }
-  app.relaunch({ args: relaunchArgs(id) })
+  app.relaunch({ args: relaunchArgs(profileId) })
   app.exit(0)
 }
 
@@ -930,16 +936,104 @@ function cookieSession(): Electron.Session {
   const sp = ws.spaces.find((s) => s.id === tabs.currentSpace(ws.spaces[0]!.id))
   return session.fromPartition(sp?.isolated ? `persist:space-${sp.id}` : 'persist:main')
 }
+// Cookies marked with a space go to the space of that name if it keeps its own; they must never overwrite the shared logins.
+const isolatedSpace = (name: string) => ws.spaces.find((s) => s.isolated && s.name === name)
+async function setCookies(cookies: Cookie[], shared: () => Electron.Session): Promise<{ ok: number; refused: number; homeless: Set<string> }> {
+  const homeless = new Set<string>()
+  const jobs: { ses: Electron.Session; d: Electron.CookiesSetDetails }[] = []
+  for (const c of cookies) {
+    const sp = c.space ? isolatedSpace(c.space) : undefined
+    if (c.space && !sp) { homeless.add(c.space); continue }
+    const d = toSetDetails(c, Date.now())
+    if (d) jobs.push({ ses: sp ? session.fromPartition(`persist:space-${sp.id}`) : shared(), d })
+  }
+  const done = await Promise.allSettled(jobs.map((j) => j.ses.cookies.set(j.d)))
+  await Promise.all([...new Set(jobs.map((j) => j.ses))].map((s) => s.cookies.flushStore()))
+  const ok = done.filter((r) => r.status === 'fulfilled').length
+  return { ok, refused: jobs.length - ok, homeless }
+}
+const homelessText = (names: Set<string>): string => names.size ? ` Ausgelassen: ${[...names].join(', ')}. Space so nennen, „Eigene Cookies“ einschalten, neu importieren.` : ''
 async function importCookies(load: () => Cookie[], from?: string): Promise<void> {
   try {
-    const ses = cookieSession()
-    const set = load().map((c) => toSetDetails(c, Date.now())).filter((d) => d !== null)
-    const done = await Promise.allSettled(set.map((d) => ses.cookies.set(d)))
-    await ses.cookies.flushStore()
-    const ok = done.filter((r) => r.status === 'fulfilled').length
-    toast({ id: 'ck' + Date.now(), text: `${ok} Cookies ${from ? `aus ${from} ` : ''}importiert${ok < set.length ? `, ${set.length - ok} abgelehnt` : ''}. Seite neu laden.`, done: true, ok: false })
+    const r = await setCookies(load(), cookieSession)
+    toast({ id: 'ck' + Date.now(), text: `${r.ok} Cookies ${from ? `aus ${from} ` : ''}importiert${r.refused ? `, ${r.refused} abgelehnt` : ''}. Seite neu laden.${homelessText(r.homeless)}`, done: true, ok: false })
   } catch (e) {
     toast({ id: 'ck' + Date.now(), text: `Cookie-Import fehlgeschlagen: ${e instanceof Error ? e.message : 'Datei nicht lesbar'}`, done: true, ok: false })
+  }
+}
+// Logins of the shared session and of every space with its own cookies. Never the private one.
+function loginSessions(): { space?: string; ses: Electron.Session }[] {
+  return [{ ses: session.fromPartition('persist:main') }, ...ws.spaces.filter((s) => s.isolated).map((s) => ({ space: s.name, ses: session.fromPartition(`persist:space-${s.id}`) }))]
+}
+async function exportLogins(): Promise<void> {
+  const r = await dialog.showMessageBox(win as never, { type: 'warning', buttons: ['Abbrechen', 'Alles', 'Nur Cookies'], defaultId: 0, cancelId: 0, message: 'Anmeldungen unverschlüsselt speichern?', detail: 'Wer die Datei hat, ist auf deinen Websites als du angemeldet. Gib sie nicht weiter und lösche sie nach dem Import.\n\n„Alles“: Cookies und Website-Speicher, für ein anderes Gusearch.\n„Nur Cookies“: Format der Cookie-Editoren.' })
+  if (r.response === 0) return
+  const all = r.response === 1
+  const cookies: object[] = []
+  const storage: { space?: string; files: StorageFiles }[] = []
+  let skipped = 0
+  for (const { space, ses } of loginSessions()) {
+    cookies.push(...(await ses.cookies.get({})).map((c) => ({ ...c, ...(space && { space }) })))
+    if (!all || !ses.storagePath) continue
+    ses.flushStorageData()
+    await new Promise((done) => setTimeout(done, 500)) // flushStorageData does not say when it is done
+    const read = readStorage(ses.storagePath)
+    skipped += read.skipped
+    storage.push({ ...(space && { space }), files: read.files })
+  }
+  if (skipped) toast({ id: 'lgs' + Date.now(), text: `${skipped} große Website-Speicher bleiben außen vor`, done: true, ok: false })
+  await exportTo('Anmeldungen exportieren', all ? 'logins.json' : 'cookies.json', 'json', () => JSON.stringify(all ? { gusearch: 'logins', version: 1, cookies, storage } : cookies))
+}
+async function importLogins(file: string): Promise<void> {
+  let text: string
+  let storage: { space?: unknown; files?: unknown }[]
+  try {
+    if (statSync(file).size > 450_000_000) throw new Error('Datei zu groß')
+    text = readFileSync(file, 'utf8').replace(/^\uFEFF/, '')
+    const json: unknown = text.trimStart().startsWith('{') ? JSON.parse(text) : null
+    const s = (json as { storage?: unknown } | null)?.storage
+    storage = Array.isArray(s) ? s.filter((x) => !!x && typeof x === 'object') : []
+  } catch (e) {
+    toast({ id: 'ck' + Date.now(), text: `Import fehlgeschlagen: ${e instanceof Error ? e.message : 'Datei nicht lesbar'}`, done: true, ok: false })
+    return
+  }
+  if (!storage.length) return importCookies(() => parseCookies(text))
+  const ask = await dialog.showMessageBox(win as never, { type: 'warning', buttons: ['Abbrechen', 'Importieren und neu starten'], defaultId: 0, cancelId: 0, message: 'Anmeldungen übernehmen?', detail: 'Der Website-Speicher dieses Profils wird durch den aus der Datei ersetzt. Gusearch startet danach neu. Nimm nur Dateien, die du selbst exportiert hast.' })
+  if (ask.response !== 1) return
+  try {
+    const r = await setCookies(parseCookies(text), () => session.fromPartition('persist:main'))
+    const parts = storage.flatMap(({ space, files }) => {
+      const sp = typeof space === 'string' ? isolatedSpace(space) : undefined
+      if ((space && !sp) || !files || typeof files !== 'object') { if (typeof space === 'string') r.homeless.add(space); return [] }
+      return [{ partition: sp ? `space-${sp.id}` : 'main', files: files as StorageFiles }]
+    })
+    stageStorage(app.getPath('userData'), parts)
+    if (r.homeless.size) await dialog.showMessageBox(win as never, { type: 'info', message: 'Nicht alles übernommen', detail: homelessText(r.homeless).trim() })
+    restart(profiles.active)
+  } catch (e) {
+    toast({ id: 'ck' + Date.now(), text: `Import fehlgeschlagen: ${e instanceof Error ? e.message : 'Datei nicht lesbar'}`, done: true, ok: false })
+  }
+}
+// Chrome, Edge and Brave keep their cookies to themselves, but they hand them to an extension the user installs there.
+let cookieBridge: Bridge | undefined
+async function importFromExtension(): Promise<void> {
+  try {
+    const target = cookieSession()
+    const source = join(__dirname, 'chrome-export')
+    const dir = join(app.getPath('userData'), 'chrome-export')
+    mkdirSync(dir, { recursive: true })
+    for (const f of readdirSync(source)) writeFileSync(join(dir, f), readFileSync(join(source, f))) // file by file: cpSync cannot read out of app.asar
+    cookieBridge?.close()
+    cookieBridge = await openBridge(async (json) => {
+      const r = await setCookies(parseCookies(json), () => target)
+      toast({ id: 'ck' + Date.now(), text: `${r.ok} Cookies übernommen${r.refused ? `, ${r.refused} abgelehnt` : ''}. Seite neu laden.`, done: true, ok: false })
+      return r.ok
+    })
+    clipboard.writeText(cookieBridge.code)
+    const r = await dialog.showMessageBox(win as never, { type: 'info', buttons: ['Ordner öffnen', 'Schließen'], defaultId: 0, cancelId: 1, message: 'Cookies aus Chrome, Edge oder Brave holen', detail: `1. Nur beim ersten Mal: dort chrome://extensions öffnen (Edge: edge://extensions), „Entwicklermodus“ einschalten, „Entpackte Erweiterung laden“ und diesen Ordner wählen:\n${dir}\n\n2. Auf „Gusearch Umzug“ klicken, Code einfügen (liegt in der Zwischenablage), „Senden“.\n\nDer Code gilt einmal und 10 Minuten.` })
+    if (r.response === 0) void shell.openPath(dir)
+  } catch (e) {
+    toast({ id: 'ck' + Date.now(), text: `Geht nicht: ${e instanceof Error ? e.message : 'unbekannter Fehler'}`, done: true, ok: false })
   }
 }
 function wakeSnoozed(): void {
@@ -1179,20 +1273,15 @@ async function runCommand(id: string): Promise<void> {
       await importCookies(() => { if (!src) throw new Error('Kein Firefox oder Zen auf diesem PC gefunden'); return browserImport.readCookies(src) }, src?.name)
       return
     }
+    case 'import_cookies_extension': void importFromExtension(); return
     case 'import_cookies': {
-      const r = await dialog.showOpenDialog(win as never, { title: 'Cookies importieren', properties: ['openFile'], filters: [{ name: 'Cookies (JSON oder cookies.txt)', extensions: ['json', 'txt', '*'] }] })
+      const r = await dialog.showOpenDialog(win as never, { title: 'Anmeldungen oder Cookies importieren', properties: ['openFile'], filters: [{ name: 'JSON oder cookies.txt', extensions: ['json', 'txt', '*'] }] })
       const file = r.filePaths[0]
       if (r.canceled || !file) return
-      await importCookies(() => { if (statSync(file).size > 20_000_000) throw new Error('Datei zu groß'); return parseCookies(readFileSync(file, 'utf8')) })
+      await importLogins(file)
       return
     }
-    case 'export_cookies': {
-      const r = await dialog.showMessageBox(win as never, { type: 'warning', buttons: ['Abbrechen', 'Exportieren'], defaultId: 0, cancelId: 0, message: 'Cookies unverschlüsselt speichern?', detail: 'Wer die Datei hat, ist auf deinen Websites als du angemeldet. Gib sie nicht weiter und lösche sie nach dem Import.' })
-      if (r.response !== 1) return
-      const all = await cookieSession().cookies.get({})
-      await exportTo('Cookies exportieren', 'cookies.json', 'json', () => JSON.stringify(all, null, 1))
-      return
-    }
+    case 'export_cookies': await exportLogins(); return
     case 'import_passwords': void importPasswords(); return
     case 'import_extensions': void importExtensions(); return
     case 'import_arc': {
@@ -2157,7 +2246,7 @@ function registerIpc(): void {
   on('start:get', () => startData())
   on('start:shelf', () => config.start.shelf ? { later: laterItems(readLater, Date.now()), closed: closedItems(tabs.recentlyClosed(12), new Set(tabs.list().map((t) => t.url))) } : { later: [], closed: [] })
   on('import:detect', () => browserImport.detect().map(({ id, name }) => ({ id, name })))
-  on('import:run', (id) => {
+  on('import:run', async (id) => {
     const src = browserImport.detect().find((x) => x.id === str(id, 20))
     if (!src) return { ok: false, error: 'Browser nicht gefunden' }
     try {
@@ -2170,7 +2259,10 @@ function registerIpc(): void {
       data.saveHistory()
       sync?.kick()
       pushTabs()
-      return { ok: true, bookmarks: m.added, history: fresh.length }
+      // Firefox and Zen hand out their cookies too; a locked cookie file must not undo the rest.
+      let cookies = 0
+      if (src.kind === 'firefox') try { cookies = (await setCookies(browserImport.readCookies(src), cookieSession)).ok } catch { /* no cookie file */ }
+      return { ok: true, bookmarks: m.added, history: fresh.length, cookies }
     } catch (e) { return { ok: false, error: e instanceof Error ? e.message : 'Import fehlgeschlagen' } }
   })
   on('welcome:state', () => ({ show: !data.has('welcome.done') && data.history.all().length === 0 && data.bookmarks.all().length === 0 && (!process.env.GUS_TEST_PORT || !!process.env.GUS_WELCOME) })) // tests start with fresh profiles: the card stays away unless a test asks for it
@@ -2710,6 +2802,7 @@ function loadWidevine(): void {
   })
 }
 app.whenReady().then(async () => {
+  applyStaged(app.getPath('userData')) // before any session opens its storage
   loadWidevine()
   T('ready')
   data = new Data(app.getPath('userData'))

@@ -25,9 +25,15 @@ test('reads a JSON export and a cookies.txt', () => {
 
 test('host cookies carry no domain, expired ones are dropped', () => {
   const base = { name: '__Host-a', value: '1', path: '/', secure: true, httpOnly: false }
-  assert.deepEqual(toSetDetails({ ...base, domain: 'example.org' }, NOW), { url: 'https://example.org/', name: '__Host-a', value: '1', path: '/', secure: true, httpOnly: false })
+  assert.deepEqual(toSetDetails({ ...base, domain: 'example.org' }, NOW), { url: 'https://example.org/', name: '__Host-a', value: '1', path: '/', secure: true, httpOnly: false, sameSite: 'unspecified', expirationDate: NOW / 1000 + 30 * 86_400 })
   assert.equal(toSetDetails({ ...base, domain: '.example.org' }, NOW)?.domain, '.example.org')
   assert.equal(toSetDetails({ ...base, domain: 'example.org', expirationDate: NOW / 1000 - 1 }, NOW), null)
+})
+
+test('a logins file carries its cookies, with their space and SameSite as they were', () => {
+  const c = { domain: '.example.org', name: 'a', value: '1', path: '/', secure: true, httpOnly: false, sameSite: 'unspecified', expirationDate: later, space: 'Arbeit' }
+  assert.deepEqual(parseCookies(JSON.stringify({ gusearch: 'logins', cookies: [c], storage: [] })), [c])
+  assert.equal('space' in toSetDetails(parseCookies(JSON.stringify([c]))[0]!, NOW)!, false)
 })
 
 test('reads Firefox cookies, old seconds and new milliseconds, without container cookies', () => {
@@ -47,7 +53,7 @@ test('reads Firefox cookies, old seconds and new milliseconds, without container
 
 test('the outside interface can never touch cookies', () => {
   const ids = apiCommands(EXTRA_COMMANDS).map((c) => c.id)
-  assert.equal(EXTRA_COMMANDS.filter((c) => c.id.includes('cookie')).length, 3)
+  assert.equal(EXTRA_COMMANDS.filter((c) => c.id.includes('cookie')).length, 4)
   assert.deepEqual(ids.filter((id) => id.includes('cookie')), [])
 })
 
