@@ -1,0 +1,20 @@
+// Where windows may open and where a dragged edge settles. Pure.
+export type Box = { x: number; y: number; width: number; height: number }
+
+/** The box inside `area`: shrunk if larger than it, then moved in from whichever side it sticks out. */
+export function fitRect(box: Box, area: Box, pad = 8): Box {
+  const width = Math.min(box.width, area.width - pad * 2)
+  const height = Math.min(box.height, area.height - pad * 2)
+  const inside = (v: number, from: number, size: number, own: number) => Math.round(Math.max(from + pad, Math.min(v, from + size - own - pad)))
+  return { x: inside(box.x, area.x, area.width, width), y: inside(box.y, area.y, area.height, height), width, height }
+}
+
+export type Snap = { at: number; name: string }
+export const SIDEBAR_SNAPS: Snap[] = [{ at: 150, name: 'Schmal' }, { at: 196, name: 'Normal' }, { at: 260, name: 'Breit' }, { at: 340, name: 'Sehr breit' }]
+export const PANEL_SNAPS: Snap[] = [{ at: 320, name: 'Schmal' }, { at: 400, name: 'Normal' }, { at: 520, name: 'Breit' }, { at: 680, name: 'Sehr breit' }]
+
+/** A width near a common point settles on it; `name` is set only then. */
+export function snap(width: number, points: Snap[], reach = 12): { width: number; name: string } {
+  const near = points.find((p) => Math.abs(p.at - width) <= reach)
+  return near ? { width: near.at, name: near.name } : { width: Math.round(width), name: '' }
+}

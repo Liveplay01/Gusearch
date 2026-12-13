@@ -13,7 +13,7 @@ import { float } from './float.ts'
 import { mountMenus } from './menu.ts'
 import { setLanguage } from './i18n.ts'
 import { mountNotes } from './notes.ts'
-import type { BlockInfo, PermissionPrompt, CollectedRow, SyncStatus, ConfigState, FindState, ProfileState, Screen, ScreenEvent, SiteInfoState, Suggestion, TabInfo, TabsState, Toast } from '../shared/types.ts'
+import type { BlockInfo, PermissionPrompt, CollectedRow, SyncStatus, ConfigState, FindState, ProfileState, Screen, ScreenEvent, SiteInfoState, Suggestion, TabInfo, TabsState, Toast, ExtDetails, ExtInfo } from '../shared/types.ts'
 
 type Gus = { invoke: <T = unknown>(ch: string, ...a: unknown[]) => Promise<T>; on: (ch: string, cb: (p: never) => void) => () => void }
 declare global { interface Window { gus: Gus } }
@@ -1540,22 +1540,92 @@ async function renderPerms(): Promise<void> {
     return row
   }))
 }
+// Which permissions and sites in words a person can weigh; what is not listed shows its own name.
+const PERMISSION_TEXT: Record<string, string> = {
+  tabs: 'Offene Tabs sehen', scripting: 'Seiten verändern', storage: 'Eigene Daten speichern', unlimitedStorage: 'Unbegrenzt speichern', cookies: 'Cookies lesen und ändern',
+  webRequest: 'Netzwerkverkehr beobachten', webNavigation: 'Seitenwechsel sehen', contextMenus: 'Einträge im Rechtsklick-Menü', notifications: 'Benachrichtigungen', clipboardRead: 'Zwischenablage lesen',
+  clipboardWrite: 'In die Zwischenablage schreiben', downloads: 'Downloads verwalten', history: 'Verlauf lesen', bookmarks: 'Lesezeichen lesen und ändern', privacy: 'Datenschutz-Einstellungen ändern',
+  debugger: 'Seiten fernsteuern (Debugger)', nativeMessaging: 'Mit Programmen auf dem PC sprechen', activeTab: 'Zugriff auf den aktiven Tab', alarms: 'Zeitgesteuerte Aufgaben', idle: 'Erkennen, ob du am PC bist',
+  offscreen: 'Unsichtbar im Hintergrund arbeiten', sidePanel: 'Eigene Seitenleiste zeigen', webRequestAuthProvider: 'Anmeldefenster von Servern beantworten', tabGroups: 'Tabs gruppieren', identity: 'Dich bei Diensten anmelden', favicon: 'Website-Symbole lesen', declarativeNetRequestWithHostAccess: 'Netzwerkanfragen ändern',
+}
+function extensionDetails(e: ExtInfo, d: ExtDetails): HTMLElement {
+  const box = Object.assign(document.createElement('div'), { className: 'ext-details' })
+  const line = (title: string, text: string): void => {
+    if (!text) return
+    const p = document.createElement('p')
+    p.append(Object.assign(document.createElement('b'), { textContent: title }), Object.assign(document.createElement('span'), { textContent: text }))
+    box.append(p)
+  }
+  const sites = d.sites.includes('<all_urls>') || d.sites.some((s) => /^(\*|https?):\/\/\*\//.test(s)) ? 'Alle Websites' : d.sites.join(', ')
+  line('Darf', d.permissions.map((p) => PERMISSION_TEXT[p] ?? p).join(', '))
+  line('Websites', sites || 'Keine')
+  line('Kurzbefehle', d.shortcuts.map((s) => `${s.key}: ${s.what}`).join(', '))
+  line('Private Tabs', 'Aus. Die Browser-Engine lädt Erweiterungen dort nicht.')
+  line('Kennung', e.id)
+  const actions = Object.assign(document.createElement('div'), { className: 'inline' })
+  const button = (text: string, run: () => void): void => { const b = Object.assign(document.createElement('button'), { type: 'button', className: 'ghost', textContent: text }); b.addEventListener('click', run); actions.append(b) }
+  if (d.options) button('Optionen öffnen', () => void gus.invoke('ext:options', e.id))
+  if (!e.builtin) button('Im Web Store ansehen', () => void gus.invoke('ext:store', e.id))
+  box.append(actions)
+  return box
+}
+const openDetails = new Set<string>()
 async function renderExtensions(): Promise<void> {
-  const list = await gus.invoke<{ id: string; name: string; version: string }[]>('ext:list')
+  const list = await gus.invoke<ExtInfo[]>('ext:list')
+  $('ext-auto').setAttribute('aria-checked', String(await gus.invoke<boolean>('ext:auto')))
   $('ext-list').replaceChildren(...list.map((e) => {
-    const row = document.createElement('div')
-    row.className = 'row ext-row'
+    const item = Object.assign(document.createElement('div'), { className: 'ext-item' })
+    const row = Object.assign(document.createElement('div'), { className: 'row ext-row' })
     const lbl = Object.assign(document.createElement('div'), { className: 'lbl' })
-    lbl.append(Object.assign(document.createElement('b'), { textContent: e.name }), Object.assign(document.createElement('small'), { textContent: `Version ${e.version}` }))
-    const rm = Object.assign(document.createElement('button'), { className: 'ghost', textContent: 'Entfernen' })
-    twoStep(rm, 'Wirklich entfernen?', () => void dismiss(row, async () => { await gus.invoke('ext:remove', e.id); void renderExtensions() }))
-    const pin = extras.pinSwitch(e.id)
+    lbl.append(Object.assign(document.createElement('b'), { textContent: e.name }), Object.assign(document.createElement('small'), { textContent: e.enabled ? `Version ${e.version}` : 'Ausgeschaltet' }))
     const side = Object.assign(document.createElement('div'), { className: 'inline' })
-    side.append(...(pin ? [pin] : []), rm)
+    if (e.enabled) {
+      const more = Object.assign(document.createElement('button'), { type: 'button', className: 'ghost', textContent: 'Details' })
+      const show = async (open: boolean): Promise<void> => {
+        more.setAttribute('aria-expanded', String(open))
+        item.querySelector('.ext-details')?.remove()
+        if (!open) { openDetails.delete(e.id); return }
+        openDetails.add(e.id)
+        const d = await gus.invoke<ExtDetails | null>('ext:details', e.id)
+        if (d && openDetails.has(e.id) && !item.querySelector('.ext-details')) item.append(extensionDetails(e, d))
+      }
+      more.addEventListener('click', () => void show(more.getAttribute('aria-expanded') !== 'true'))
+      void show(openDetails.has(e.id))
+      side.append(more)
+    }
+    if (!e.builtin) {
+      const rm = Object.assign(document.createElement('button'), { className: 'ghost', textContent: 'Entfernen' })
+      twoStep(rm, 'Wirklich entfernen?', () => void dismiss(item, async () => { await gus.invoke('ext:remove', e.id); void renderExtensions() }))
+      side.append(rm)
+      const pin = e.enabled ? extras.pinSwitch(e.id) : null
+      if (pin) side.append(Object.assign(document.createElement('span'), { className: 'ext-label', textContent: 'In der Leiste' }), pin)
+      const power = Object.assign(document.createElement('button'), { type: 'button', className: 'switch' })
+      power.setAttribute('role', 'switch')
+      power.setAttribute('aria-checked', String(e.enabled))
+      power.setAttribute('aria-label', `${e.name} einschalten`)
+      power.addEventListener('click', async () => {
+        power.disabled = true
+        power.setAttribute('aria-checked', String(!e.enabled))
+        if (!await gus.invoke('ext:enable', e.id, !e.enabled)) showToast({ id: 'ext', text: 'Erweiterung ließ sich nicht umschalten. Nach einem Neustart erneut versuchen', done: true, ok: false })
+        void renderExtensions()
+      })
+      side.append(Object.assign(document.createElement('span'), { className: 'ext-label', textContent: 'Aktiv' }), power)
+    }
     row.append(lbl, side)
-    return row
+    item.append(row)
+    return item
   }))
 }
+$('ext-auto').addEventListener('click', async () => { $('ext-auto').setAttribute('aria-checked', String(await gus.invoke<boolean>('ext:auto', $('ext-auto').getAttribute('aria-checked') !== 'true'))) })
+$('ext-update').addEventListener('click', async () => {
+  const btn = $<HTMLButtonElement>('ext-update')
+  btn.disabled = true
+  $('ext-update-msg').textContent = 'Lädt von Google …'
+  const n = await gus.invoke<number>('ext:update')
+  btn.disabled = false
+  $('ext-update-msg').textContent = n < 0 ? 'Update-Suche fehlgeschlagen. Internetverbindung prüfen' : n ? `${n} aktualisiert` : 'Alles ist aktuell'
+  void renderExtensions()
+})
 $('ext-install').addEventListener('click', async () => {
   const btn = $<HTMLButtonElement>('ext-install')
   const msg = $('ext-msg')

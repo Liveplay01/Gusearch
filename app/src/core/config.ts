@@ -18,7 +18,7 @@ import { validRepo } from './update.ts'
 export { ACTIONS, type ActionName }
 
 export type Config = {
-  appearance: { language: 'de' | 'en'; theme: 'light' | 'dark' | 'system' | 'schedule'; dark_from: string; dark_until: string; style: 'solid' | 'aero' | 'mica' | 'acrylic' | 'glass'; accent: string; accent_from_page: boolean; sidebar_tint: 'off' | 'soft' | 'bold'; icon: 'accent' | 'white' | 'black'; tab_radius: string | number; layout: 'left' | 'right' | 'compact' | 'top'; density: 'compact' | 'normal' | 'roomy'; ui_scale: number; sidebar_width: number; shortcut_hints: boolean; theme_css: string; fast_mode: boolean; liquid: boolean; hide_controls: boolean }
+  appearance: { language: 'de' | 'en'; theme: 'light' | 'dark' | 'system' | 'schedule'; dark_from: string; dark_until: string; style: 'solid' | 'aero' | 'mica' | 'acrylic' | 'glass'; accent: string; accent_from_page: boolean; sidebar_tint: 'off' | 'soft' | 'bold'; icon: 'accent' | 'white' | 'black'; tab_radius: string | number; layout: 'left' | 'right' | 'compact' | 'top'; density: 'compact' | 'normal' | 'roomy'; ui_scale: number; sidebar_width: number; panel_width: number; shortcut_hints: boolean; theme_css: string; fast_mode: boolean; liquid: boolean; hide_controls: boolean }
   start: { background: 'none' | 'dawn' | 'ocean' | 'forest' | 'dusk' | 'graphite' | 'image'; links: 'bookmarks' | 'custom' | 'off'; clock: boolean; shelf: boolean; recent: boolean }
   api: { enabled: boolean; port: number; allow_control: boolean; remote_debugging: boolean; debug_port: number }
   search: { engine: string; mail: string; translate: string; auto_translate: boolean; builtin_keywords: boolean }
@@ -76,6 +76,7 @@ const SCHEMA: Record<string, Record<string, Rule>> = {
     density: { t: 'enum', values: ['compact', 'normal', 'roomy'], def: 'normal' },
     ui_scale: { t: 'int', min: 70, max: 160, def: 90 },
     sidebar_width: { t: 'int', min: 150, max: 420, def: 196 },
+    panel_width: { t: 'int', min: 280, max: 900, def: 400 },
     shortcut_hints: { t: 'bool', def: true },
     theme_css: { t: 'name', def: '' },
     fast_mode: { t: 'bool', def: false },
