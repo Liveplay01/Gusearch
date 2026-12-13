@@ -10,7 +10,6 @@ const common = { bundle: true, sourcemap: false, logLevel: 'warning', target: 'n
 const importMeta = { banner: { js: "const __importMetaUrl = require('node:url').pathToFileURL(__filename).href;" }, define: { 'import.meta.url': '__importMetaUrl' } }
 await build({ ...common, ...importMeta, entryPoints: ['src/main/main.ts'], outfile: 'dist/main.js', platform: 'node', format: 'cjs', external: ['electron', 'electron-chrome-extensions', 'electron-chrome-web-store', 'electron-updater'] }) // they locate their own preload files next to themselves, so they stay in node_modules
 await build({ ...common, entryPoints: ['src/main/listworker.ts'], outfile: 'dist/listworker.js', platform: 'node', format: 'cjs' })
-await build({ ...common, entryPoints: ['src/main/blockerworker.ts'], outfile: 'dist/blockerworker.js', platform: 'node', format: 'cjs' })
 await build({ ...common, entryPoints: ['src/preload/preload.ts'], outfile: 'dist/preload.js', platform: 'node', format: 'cjs', external: ['electron'] })
 await build({ ...common, entryPoints: ['src/preload/compat.ts'], outfile: 'dist/compat.js', platform: 'node', format: 'cjs', external: ['electron'] })
 await build({ ...common, entryPoints: ['src/preload/passwords.ts'], outfile: 'dist/passwords.js', platform: 'node', format: 'cjs', external: ['electron'] })

@@ -766,9 +766,12 @@ export class TabManager {
     if (t.url === SETTINGS_URL) t.title = '' // the tab turns into a normal page
     t.url = url
     t.lastActive = Date.now()
-    if (!t.view) { this.makeView(t); t.view!.webContents.loadURL(url).catch(() => {}) }
-    else t.view.webContents.loadURL(url).catch(() => {})
+    const woken = !t.view
+    if (woken) this.makeView(t)
+    t.view!.webContents.loadURL(url).catch(() => {})
     if (id === this.active) this.syncVisibility()
+    // A new renderer counts against the awake cap, and the tab in front is now a page others can ask for.
+    if (woken && id === this.active) { this.h.onActivated?.(t.view!.webContents); this.enforceCap() }
     this.h.onChange()
   }
 
