@@ -13,16 +13,24 @@ export type ClaudeHost = {
   setPanel: (tab: WebContents, panel: Panel | null) => void
   /** Sign-in diagnosis (claude.log): message types and outcomes, never their content. */
   log: (line: string) => void
+  /** What `mark` says about a tab may have changed. */
+  changed: () => void
 }
+
+// Once a view's page is gone (window.close() in it, or closed by us), view.webContents is undefined.
+const live = (view: WebContentsView): WebContents | undefined => (view.webContents?.isDestroyed() === false ? view.webContents : undefined)
 
 type Group = { id: number; title: string; color: string; collapsed: boolean; windowId: number }
 const fromSite = (url: string): boolean => { try { const u = new URL(url); return u.protocol === 'https:' && /(^|\.)claude\.ai$/.test(u.hostname) } catch { return false } }
 
-export function setupClaude(ses: Session, host: ClaudeHost): { close: () => void } {
+export type Mark = 'open' | 'working'
+
+export function setupClaude(ses: Session, host: ClaudeHost): { close: () => void; mark: (tabId: number) => Mark | undefined } {
   const paths = new Map<number, string>()
   const groups = new Map<number, Group>()
   const groupOf = new Map<number, number>()
   const watched = new WeakSet<WebContents>()
+  const driven = new Set<number>() // tabs Claude has the debugger on
   const pending = new Map<number, (r: unknown) => void>()
   let nextGroup = 1
   let nextRequest = 1
@@ -31,7 +39,7 @@ export function setupClaude(ses: Session, host: ClaudeHost): { close: () => void
 
   const emit = (name: string, args: unknown[]): void => {
     try { worker?.send('claude:event', name, args) } catch { /* the worker stopped */ }
-    if (panel && !panel.view.webContents.isDestroyed()) panel.view.webContents.send('claude:event', name, args)
+    if (panel) live(panel.view)?.send('claude:event', name, args)
   }
 
   const tab = (tabId: unknown): WebContents => {
@@ -41,21 +49,25 @@ export function setupClaude(ses: Session, host: ClaudeHost): { close: () => void
     return wc
   }
 
+  const sameGroup = (a: number, b: number): boolean => a === b || (groupOf.has(a) && groupOf.get(a) === groupOf.get(b))
+
   const closePanel = (): void => {
     const p = panel
     if (!p) return
     panel = null
     if (!p.tab.isDestroyed()) host.setPanel(p.tab, null)
-    if (!p.view.webContents.isDestroyed()) p.view.webContents.close()
+    live(p.view)?.close()
+    host.changed()
   }
 
   const openPanel = (tabId: number): void => {
     const wc = tab(tabId)
     const url = new URL(paths.get(tabId) ?? 'sidepanel.html', ROOT).href
     if (!url.startsWith(ROOT)) throw new Error('not a page of this extension')
-    if (panel?.id === tabId && !panel.view.webContents.isDestroyed()) return
+    if (panel?.id === tabId && live(panel.view)) return
     closePanel()
-    const view = new WebContentsView({ webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false } })
+    // claude.ai runs in a frame inside the panel and asks the extension from there: the preloads must reach that frame.
+    const view = new WebContentsView({ webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true } })
     const mine = { view, tab: wc, id: tabId }
     panel = mine
     view.webContents.once('destroyed', () => { if (panel === mine) closePanel() }) // the panel closes itself with window.close()
@@ -63,16 +75,19 @@ export function setupClaude(ses: Session, host: ClaudeHost): { close: () => void
     view.webContents.on('dom-ready', () => { void view.webContents.insertCSS(SCROLLBAR_CSS, { cssOrigin: 'user' }).catch(() => {}) })
     void view.webContents.loadURL(url)
     // The panel stays while the tab it belongs to, or one Claude grouped with it, is in front.
-    host.setPanel(wc, { view, shows: (id) => id === tabId || (groupOf.has(id) && groupOf.get(id) === groupOf.get(tabId)) })
+    host.setPanel(wc, { view, shows: (id) => sameGroup(id, tabId) })
+    host.changed()
   }
 
   const attach = (target: { tabId?: number }, version: string): void => {
     const wc = tab(target.tabId)
     wc.debugger.attach(version)
+    driven.add(wc.id)
+    host.changed()
     if (watched.has(wc)) return
     watched.add(wc)
     wc.debugger.on('message', (_e, method, params, sessionId) => emit('debugger.onEvent', [{ tabId: target.tabId, ...(sessionId ? { sessionId } : {}) }, method, params]))
-    wc.debugger.on('detach', (_e, reason) => emit('debugger.onDetach', [{ tabId: target.tabId }, reason]))
+    wc.debugger.on('detach', (_e, reason) => { driven.delete(target.tabId!); host.changed(); emit('debugger.onDetach', [{ tabId: target.tabId }, reason]) })
   }
 
   const calls: Record<string, (...a: any[]) => unknown> = {
@@ -83,9 +98,12 @@ export function setupClaude(ses: Session, host: ClaudeHost): { close: () => void
     },
     'panel.open': (o: { tabId?: number }) => openPanel(o.tabId!),
     'panel.closeIfOpen': (tabId: number) => { const open = panel?.id === tabId; if (open) closePanel(); return open },
-    'panel.contexts': () => (panel && !panel.view.webContents.isDestroyed() ? [{ contextType: 'SIDE_PANEL', documentUrl: panel.view.webContents.getURL(), tabId: -1, windowId: -1, frameId: 0 }] : []),
+    'panel.contexts': () => {
+      const web = panel && live(panel.view)
+      return web ? [{ contextType: 'SIDE_PANEL', documentUrl: web.getURL(), tabId: -1, windowId: -1, frameId: 0 }] : []
+    },
     'debugger.attach': attach,
-    'debugger.detach': (t: { tabId?: number }) => { const wc = tab(t.tabId); if (wc.debugger.isAttached()) wc.debugger.detach() },
+    'debugger.detach': (t: { tabId?: number }) => { const wc = tab(t.tabId); if (wc.debugger.isAttached()) wc.debugger.detach(); driven.delete(wc.id); host.changed() },
     'debugger.send': async (t: { tabId?: number; sessionId?: string }, method: string, params?: Record<string, unknown>) => {
       const wc = tab(t.tabId)
       if (method === 'Page.navigate' && !/^(https?:|about:blank)/i.test(String(params?.url ?? ''))) throw new Error('Cannot navigate to this address.')
@@ -97,9 +115,10 @@ export function setupClaude(ses: Session, host: ClaudeHost): { close: () => void
       const id = o.groupId ?? nextGroup++
       if (!groups.has(id)) groups.set(id, { id, title: '', color: 'grey', collapsed: false, windowId: -1 })
       for (const t of ids) { tab(t); groupOf.set(t, id) }
+      host.changed()
       return id
     },
-    'groups.ungroup': (ids: number | number[]) => { for (const t of [ids].flat()) groupOf.delete(t) },
+    'groups.ungroup': (ids: number | number[]) => { for (const t of [ids].flat()) groupOf.delete(t); host.changed() },
     'groups.of': (ids: number[]) => Object.fromEntries(ids.flatMap((id) => (groupOf.has(id) ? [[id, groupOf.get(id)]] : []))),
     'groups.get': (id: number) => { const g = groups.get(id); if (!g) throw new Error(`No group with id: ${id}.`); return g },
     'groups.query': (q: Partial<Group> = {}) => [...groups.values()].filter((g) => [...groupOf.values()].includes(g.id) && (q.title === undefined || g.title === q.title) && (q.color === undefined || g.color === q.color)),
@@ -117,8 +136,9 @@ export function setupClaude(ses: Session, host: ClaudeHost): { close: () => void
     return run(method, args)
   })
   ipcMain.on('claude:installed', (e) => {
-    e.returnValue = e.sender.session === ses && !!ses.extensions.getExtension(CLAUDE_ID)
-    host.log(`claude.ai page loaded, bridge ${e.returnValue ? 'on' : 'off'}`)
+    const on = e.sender.session === ses && !!ses.extensions.getExtension(CLAUDE_ID)
+    e.returnValue = on // write-only: reading it back gives undefined
+    host.log(`claude.ai page loaded, bridge ${on ? 'on' : 'off'}`)
   })
   ipcMain.handle('claude:external', async (e, message) => {
     const url = e.senderFrame?.url ?? ''
@@ -127,7 +147,9 @@ export function setupClaude(ses: Session, host: ClaudeHost): { close: () => void
     host.log(`page -> extension: ${kind}`)
     worker = await ses.serviceWorkers.startWorkerForScope(ROOT)
     const id = nextRequest++
-    const sender = { url, origin: new URL(url).origin, frameId: 0, tab: { id: e.sender.id, url: e.sender.getURL(), title: e.sender.getTitle(), windowId: -1 } }
+    // As in Chrome, a message from the side panel names no tab. The extension tells the panel apart by that.
+    const tab = panel && live(panel.view) === e.sender ? undefined : { id: e.sender.id, url: e.sender.getURL(), title: e.sender.getTitle(), windowId: -1 }
+    const sender = { url, origin: new URL(url).origin, frameId: 0, ...(tab && { tab }) }
     return new Promise((resolve) => {
       const timer = setTimeout(() => { pending.delete(id); host.log(`extension -> page: ${kind} no answer`); resolve(undefined) }, 120_000)
       pending.set(id, (r) => {
@@ -147,7 +169,7 @@ export function setupClaude(ses: Session, host: ClaudeHost): { close: () => void
     w.ipc.removeHandler('claude:call')
     w.ipc.handle('claude:call', (_e, method, args) => run(method, args))
   })
-  return { close: closePanel }
+  return { close: closePanel, mark: (id) => (driven.has(id) ? 'working' : panel && sameGroup(id, panel.id) ? 'open' : undefined) }
 }
 
 /** Call before the extension library starts and once more after it (see preload/claude.ts). */

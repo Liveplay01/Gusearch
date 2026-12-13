@@ -50,9 +50,12 @@ function extensionApis(b: typeof bridge, id: string): void {
   const get = tabs.get.bind(tabs), query = tabs.query.bind(tabs), create = tabs.create.bind(tabs), update = tabs.update.bind(tabs)
   const one = async (t: any) => (t ? (await grouped([t]))[0] : t)
   tabs.get = dual(async (n: number) => one(await get(n)))
-  tabs.create = dual(async (p: any) => one(await create(p)))
+  // The library refuses chrome: addresses, without an error. A blank tab is Gusearch's new tab page.
+  tabs.create = dual(async (p: any) => one(await create(p?.url?.startsWith('chrome://newtab') ? { ...p, url: 'about:blank' } : p)))
   tabs.update = dual(async (...a: any[]) => one(await update(...a)))
   tabs.query = dual(async ({ groupId, ...q }: any = {}) => { const r = await grouped(await query(q)); return groupId === undefined ? r : r.filter((t) => t.groupId === groupId) })
+  // Electron lacks this constant. The extension puts it into a network rule, and the rule's type error broke every reply to the side panel.
+  tabs.TAB_ID_NONE ??= -1
   tabs.group = api('groups.group')
   tabs.ungroup = api('groups.ungroup')
 
@@ -69,6 +72,20 @@ function extensionApis(b: typeof bridge, id: string): void {
   if (clicked) {
     const real = clicked.addListener.bind(clicked)
     clicked.addListener = (f: (tab: any) => void) => real(async (tab: any) => { if (!await b.call('panel.closeIfOpen', [tab?.id])) f(tab) })
+  }
+
+  // Chrome names no tab for the side panel and the extension refuses a panel that has one. Electron names one.
+  const untab = (s: any): void => {
+    if (s?.tab && s.url?.startsWith(`chrome-extension://${id}/sidepanel.html`) && !/[?&](mode=window|mcpPermissionOnly=true)/.test(s.url)) delete s.tab
+  }
+  for (const [name, senderOf] of [['onMessage', (a: any[]) => a[1]], ['onConnect', (a: any[]) => a[0]?.sender]] as const) {
+    const real = c.runtime[name]
+    if (!real) continue
+    const add = real.addListener.bind(real), remove = real.removeListener.bind(real), has = real.hasListener.bind(real)
+    const wrapped = new WeakMap<Function, Function>()
+    real.addListener = (f: any) => { const w = wrapped.get(f) ?? ((...a: any[]) => { untab(senderOf(a)); return f(...a) }); wrapped.set(f, w); add(w) }
+    real.removeListener = (f: any) => remove(wrapped.get(f) ?? f)
+    real.hasListener = (f: any) => has(wrapped.get(f) ?? f)
   }
 
   // Messages from claude.ai arrive here: Electron never fires the real event.
@@ -104,7 +121,8 @@ function siteApi(b: typeof bridge, id: string): void {
     const cb = rest.find((x) => typeof x === 'function') as ((r?: unknown) => void) | undefined
     const p = to === id ? b.external(message) : Promise.reject(new Error('Could not establish connection. Receiving end does not exist.'))
     if (!cb) return p
-    p.then((r) => cb(r), () => cb())
+    // As in Chrome: without lastError a failed send reads as success, and claude.ai stops at the first ID of its list.
+    p.then((r) => cb(r), (e: Error) => { w.chrome.runtime.lastError = { message: e.message }; try { cb() } finally { delete w.chrome.runtime.lastError } })
   }
 }
 

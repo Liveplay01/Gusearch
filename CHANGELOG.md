@@ -4,6 +4,8 @@ Alle Installer liegen auf der [Release-Seite](https://github.com/Liveplay01/Guse
 
 ## Nächste Version
 
+- Absturz behoben: Mit installierten Erweiterungen wuchs der Speicher des Werbeblockers bei jedem Start, bis der Browser hing und abstürzte.
+- Claude for Chrome: Die Anmeldung hängt nach „Autorisieren“ nicht mehr im Lade-Kreis, und das Schließen der Seitenleiste bringt den Browser nicht mehr zum Absturz. Die Seitenleiste verbindet sich wieder, statt „Claude in Chrome ist nicht erreichbar“ zu zeigen. Tabs mit Claude haben einen Ring und einen Punkt, der pulsiert, während Claude dort arbeitet. Claude kann Seiten wieder lesen, anklicken, ausfüllen und in neuen Tabs arbeiten, auch während du in einem anderen Tab bist.
 - Erweiterungen: In den Einstellungen ein- und ausschalten, Details mit Berechtigungen und Kurzbefehlen, Optionen, Updates suchen oder automatisch. Aus der Leiste nehmen blendet sie nur aus.
 - Erweiterungs-Fenster öffnen sichtbar am Knopf, bleiben auf dem Bildschirm und lassen sich oben ziehen. Tastenkürzel (z. B. Strg+Umschalt+L bei Bitwarden), Rechtsklick-Einträge, eigene Fenster und eigene Seiten von Erweiterungen funktionieren.
 - Seitenleiste und Erweiterungsleiste rasten beim Ziehen an üblichen Breiten ein; schlafende Tabs haben einen dunkleren Hintergrund.

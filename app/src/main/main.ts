@@ -144,7 +144,7 @@ let libView: WebContentsView | undefined
 let peekWin: BaseWindow | undefined // flüchtiges Vorschaufenster für Links (Peek)
 let tabs: TabManager
 let ext: Extensions
-let claude: { close: () => void }
+let claude: ReturnType<typeof setupClaude>
 // Off unless switched on in the settings: without a click the browser asks Google for nothing.
 const autoUpdateExtensions = (): boolean => { try { return (JSON.parse(data.read('extensions.json') ?? '{}') as { autoUpdate?: unknown }).autoUpdate === true } catch { return false } }
 let blocker: Blocker
@@ -1180,7 +1180,7 @@ function forgetHistory(n: number, what: string): void {
 const thumbs = new Map<number, string>()
 const PAGE_ONLY = new Set(['copy_url', 'copy_markdown', 'screenshot', 'screenshot_region', 'save_pdf', 'dusk', 'hide_element', 'reset_hidden', 'reader', 'pip', 'translate', 'archive', 'read_later', 'site_root'])
 function takeThumb(id: number, wc: Electron.WebContents): void {
-  if (wc.isDestroyed()) return
+  if (!wc || wc.isDestroyed()) return // a page that closed itself leaves its view without one
   void wc.capturePage(undefined, { stayHidden: true }).then((img) => {
     if (img.isEmpty()) return
     thumbs.set(id, `data:image/jpeg;base64,${img.resize({ width: 280, quality: 'good' }).toJPEG(60).toString('base64')}`)
@@ -2765,6 +2765,7 @@ function openWindow(state: SavedWindow, first: boolean): Shell {
       void privSes.clearStorageData(); void privSes.clearCache()
     },
     blockedCount: (id) => blocker.blocked(id),
+    claudeMark: (id) => claude?.mark(id),
     onMainNavigation: (id) => blocker.reset(id),
     onLinkHover: (url, ses) => preconnectOrigin(url, undefined, ses),
     onUrl: (url, wc) => offerExtension(url, wc),
@@ -2947,6 +2948,7 @@ function createWindow(): void {
   claudePreloads(ses)
   claude = setupClaude(ses, {
     log: (line) => { try { appendFileSync(data.path('claude.log'), `${new Date().toISOString()} ${line}\n`) } catch { /* diagnosis only */ } },
+    changed: () => { setImmediate(() => { for (const s of shells) within(s, () => { if (!win.isDestroyed()) tabs.layout() }); pushTabs() }) },
     windowOf: (wc) => ext.windowOf(wc),
     setPanel: (wc, panel) => { const s = shellOf(wc); if (s) within(s, () => tabs.setSide(panel)) },
   })

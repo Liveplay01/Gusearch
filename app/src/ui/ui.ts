@@ -341,13 +341,15 @@ function renderTabs(): void {
     if (st) el.dataset.state = st; else delete el.dataset.state
     el.toggleAttribute('data-loading', !!t.loading)
     el.toggleAttribute('data-muted', !!t.muted)
+    markClaude(el, t.claude)
     const [fav, title, state] = el.children as unknown as HTMLElement[]
     if (isOwnPage(t.url)) fav!.replaceChildren(svg(t.url === SETTINGS_URL ? 'i-gear' : 'i-note'))
     else paintFav(fav!, t.url, initial(t))
     if (!title!.querySelector('input')) title!.textContent = t.customTitle || t.title || displayUrl(t.url) || 'Neuer Tab'
     el.title = t.customTitle ? `${t.customTitle} (${t.title || t.url})` : (t.title || t.url)
     state!.replaceChildren(...(st === 'private' ? [svg('i-private')] : st === 'audio' ? [svg(t.muted ? 'i-mute' : 'i-sound')] : st === 'split' ? [svg('i-split')] : []))
-    if (st === 'sleeping') el.setAttribute('aria-description', 'Tab schläft'); else el.removeAttribute('aria-description')
+    const note = t.claude ? CLAUDE_NOTE[t.claude] : st === 'sleeping' ? 'Tab schläft' : ''
+    if (note) el.setAttribute('aria-description', note); else el.removeAttribute('aria-description')
     state!.title = st === 'private' ? 'Privater Tab: Verlauf und Cookies werden nicht gespeichert' : st === 'audio' ? (t.muted ? 'Tab ist stumm. Klick schaltet den Ton wieder an' : 'Tab spielt Ton. Klick schaltet ihn stumm') : st === 'split' ? 'Teil der geteilten Ansicht' : st === 'sleeping' ? 'Tab schläft und braucht keinen Speicher. Klick weckt ihn' : ''
     place(el)
   }
@@ -358,6 +360,9 @@ function renderTabs(): void {
   if (tabsState.active !== lastActive) { lastActive = tabsState.active; tabEls.get(lastActive ?? -1)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) } // Ctrl+Tab in a long list must not leave the new tab out of sight
 
 }
+
+const CLAUDE_NOTE = { open: 'Claude ist in diesem Tab geöffnet', working: 'Claude arbeitet in diesem Tab' } as const
+function markClaude(el: HTMLElement, mark: TabInfo['claude']): void { if (mark) el.dataset.claude = mark; else delete el.dataset.claude }
 
 // ───── tab card: rest the pointer on a tab, see a small picture, the address and the memory it uses ─────
 let cardTimer: number | undefined
@@ -451,6 +456,8 @@ function renderPins(): void {
     if (p.essential) b.dataset.essential = ''
     if (tab && tab.id === tabsState.active) b.setAttribute('aria-current', 'true')
     if (tab && !tab.sleeping) b.dataset.awake = ''
+    markClaude(b, tab?.claude)
+    if (tab?.claude) b.setAttribute('aria-description', CLAUDE_NOTE[tab.claude])
     b.addEventListener('click', () => void gus.invoke('pin:open', p.id))
     b.addEventListener('contextmenu', (e) => { e.preventDefault(); void gus.invoke('menu:pin', p.id) })
     return b
