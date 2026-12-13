@@ -13,6 +13,7 @@ test('the extension delivers once, and only with the right code', async () => {
   await assert.rejects(send('1234', cookies), /kein Code/)
   assert.equal(got.length, 0)
   assert.equal(await send(bridge.code, cookies), 1)
+  assert.equal(await bridge.done, 1)
   assert.deepEqual(JSON.parse(got[0]!), cookies)
   await assert.rejects(send(bridge.code, cookies))
   assert.equal(got.length, 1)
@@ -20,6 +21,6 @@ test('the extension delivers once, and only with the right code', async () => {
 
 test('the listener closes by itself', async () => {
   const bridge = await openBridge(async () => 0, 20)
-  await new Promise((r) => setTimeout(r, 60))
-  await assert.rejects(send(bridge.code, []), /hört nicht zu/)
+  assert.equal(await bridge.done, null)
+  await assert.rejects(send(bridge.code, []), /wartet nicht mehr/)
 })
