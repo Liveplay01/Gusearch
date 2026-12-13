@@ -1015,26 +1015,27 @@ async function importLogins(file: string): Promise<void> {
   }
 }
 // Chrome, Edge and Brave keep their cookies to themselves, but they hand them to an extension the user installs there.
+// The folder to drag over there carries the one-time key, so there is nothing to type.
 let cookieBridge: Bridge | undefined
-async function importFromExtension(): Promise<void> {
+const extensionDir = () => join(app.getPath('userData'), 'umzug', 'Gusearch Umzug') // alone in its folder, so it cannot be missed
+async function startCookieBridge(): Promise<{ ok: boolean; error?: string }> {
   try {
     const target = cookieSession()
     const source = join(__dirname, 'chrome-export')
-    const dir = join(app.getPath('userData'), 'chrome-export')
+    const dir = extensionDir()
     mkdirSync(dir, { recursive: true })
     for (const f of readdirSync(source)) writeFileSync(join(dir, f), readFileSync(join(source, f))) // file by file: cpSync cannot read out of app.asar
     cookieBridge?.close()
-    cookieBridge = await openBridge(async (json) => {
+    const bridge = await openBridge(async (json) => {
       const r = await setCookies(parseCookies(json), () => target)
-      toast({ id: 'ck' + Date.now(), text: `${r.ok} Cookies übernommen${r.refused ? `, ${r.refused} abgelehnt` : ''}. Seite neu laden.`, done: true, ok: false })
+      toast({ id: 'ck' + Date.now(), text: `${r.ok} Cookies übernommen${r.refused ? `, ${r.refused} abgelehnt` : ''}`, done: true, ok: false })
       return r.ok
     })
-    clipboard.writeText(cookieBridge.code)
-    const r = await dialog.showMessageBox(win as never, { type: 'info', buttons: ['Ordner öffnen', 'Schließen'], defaultId: 0, cancelId: 1, message: 'Cookies aus Chrome, Edge oder Brave holen', detail: `1. Nur beim ersten Mal: dort chrome://extensions öffnen (Edge: edge://extensions), „Entwicklermodus“ einschalten, „Entpackte Erweiterung laden“ und diesen Ordner wählen:\n${dir}\n\n2. Auf „Gusearch Umzug“ klicken, Code einfügen (liegt in der Zwischenablage), „Senden“.\n\nDer Code gilt einmal und 10 Minuten.` })
-    if (r.response === 0) void shell.openPath(dir)
-  } catch (e) {
-    toast({ id: 'ck' + Date.now(), text: `Geht nicht: ${e instanceof Error ? e.message : 'unbekannter Fehler'}`, done: true, ok: false })
-  }
+    cookieBridge = bridge
+    writeFileSync(join(dir, 'ziel.json'), JSON.stringify({ code: bridge.code }))
+    void bridge.done.then(() => { if (cookieBridge === bridge) rmSync(join(dir, 'ziel.json'), { force: true }) })
+    return { ok: true }
+  } catch (e) { return { ok: false, error: e instanceof Error ? e.message : 'Geht gerade nicht' } }
 }
 function wakeSnoozed(): void {
   const { due, rest } = takeDue(snoozed, Date.now())
@@ -1273,7 +1274,7 @@ async function runCommand(id: string): Promise<void> {
       await importCookies(() => { if (!src) throw new Error('Kein Firefox oder Zen auf diesem PC gefunden'); return browserImport.readCookies(src) }, src?.name)
       return
     }
-    case 'import_cookies_extension': void importFromExtension(); return
+    case 'import_cookies_extension': setScreen('settings'); send('cookie-guide'); return
     case 'import_cookies': {
       const r = await dialog.showOpenDialog(win as never, { title: 'Anmeldungen oder Cookies importieren', properties: ['openFile'], filters: [{ name: 'JSON oder cookies.txt', extensions: ['json', 'txt', '*'] }] })
       const file = r.filePaths[0]
@@ -2245,6 +2246,9 @@ function registerIpc(): void {
   on('menu:shell', () => { shellMenu().popup() })
   on('start:get', () => startData())
   on('start:shelf', () => config.start.shelf ? { later: laterItems(readLater, Date.now()), closed: closedItems(tabs.recentlyClosed(12), new Set(tabs.list().map((t) => t.url))) } : { later: [], closed: [] })
+  on('cookies:ext-start', () => startCookieBridge())
+  on('cookies:ext-wait', () => cookieBridge?.done ?? null)
+  on('cookies:ext-folder', () => shell.showItemInFolder(extensionDir()))
   on('import:detect', () => browserImport.detect().map(({ id, name }) => ({ id, name })))
   on('import:run', async (id) => {
     const src = browserImport.detect().find((x) => x.id === str(id, 20))

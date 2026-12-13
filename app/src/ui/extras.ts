@@ -131,6 +131,26 @@ export function mountExtras(ctx: Ctx) {
     }))
     if (!found.length) msg.textContent = 'Keinen anderen Browser auf diesem PC gefunden.'
   }
+  // Sign-ins from Chrome, Edge or Brave: the steps stay on screen and say when the cookies have arrived.
+  let cxRun = 0
+  async function startCookieGuide(): Promise<void> {
+    const run = ++cxRun
+    const msg = $('cx-msg')
+    const say = (text: string, bad = false): void => { msg.textContent = text; msg.classList.toggle('bad', bad) }
+    $('cx-guide').hidden = false
+    const r = await gus.invoke<{ ok: boolean; error?: string }>('cookies:ext-start')
+    if (run !== cxRun) return
+    if (!r.ok) return say(r.error ?? 'Geht gerade nicht', true)
+    say('Warte auf den anderen Browser …')
+    $('cx-guide').scrollIntoView({ block: 'nearest' })
+    const count = await gus.invoke<number | null>('cookies:ext-wait')
+    if (run !== cxRun) return
+    if (count === null) say('Zeit abgelaufen. Klick noch einmal auf „Aus Chrome, Edge, Brave“.', true)
+    else say(`Fertig: ${count} Cookies übernommen. Du bist jetzt angemeldet.`)
+  }
+  $('cx-start').addEventListener('click', () => void startCookieGuide())
+  $('cx-copy').addEventListener('click', () => { void gus.invoke('clipboard:copy', 'chrome://extensions'); $('cx-copy').textContent = 'Kopiert' })
+  $('cx-folder').addEventListener('click', () => void gus.invoke('cookies:ext-folder'))
   $('s-import').addEventListener('click', async (e) => {
     const id = (e.target as HTMLElement).closest<HTMLElement>('[data-cmd]')?.dataset.cmd
     if (!id) return
@@ -713,6 +733,7 @@ export function mountExtras(ctx: Ctx) {
 
   return {
     showPage,
+    startCookieGuide,
     extensionEl,
     pinSwitch,
     renderStart,

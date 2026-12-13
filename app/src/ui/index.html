@@ -319,8 +319,17 @@
               <div class="inline"><button class="ghost solid" data-cmd="import_passwords">CSV importieren</button></div></div>
             <div class="row"><div class="lbl"><b>Erweiterungen</b><small>Aus einem Browser auf diesem PC</small></div>
               <div class="inline"><button class="ghost solid" data-cmd="import_extensions">Übernehmen</button></div></div>
-            <div class="row"><div class="lbl"><b>Anmeldungen</b><small>Cookies und Website-Speicher, damit du angemeldet bleibst</small></div>
-              <div class="inline"><button class="ghost solid" data-cmd="import_cookies_extension">Aus Chrome, Edge, Brave</button><button class="ghost solid" data-cmd="import_cookies">Datei importieren</button><button class="ghost solid" data-cmd="import_cookies_firefox">Aus Firefox oder Zen</button><button class="ghost solid" data-cmd="export_cookies">Exportieren</button></div></div>
+            <div class="row stack"><div class="lbl"><b>Anmeldungen</b><small>Cookies und Website-Speicher, damit du angemeldet bleibst</small></div>
+              <div class="inline"><button class="ghost solid" id="cx-start">Aus Chrome, Edge, Brave</button><button class="ghost solid" data-cmd="import_cookies">Datei importieren</button><button class="ghost solid" data-cmd="import_cookies_firefox">Aus Firefox oder Zen</button><button class="ghost solid" data-cmd="export_cookies">Exportieren</button></div></div>
+            <div class="cx" id="cx-guide" hidden>
+              <ol>
+                <li><span>Im anderen Browser diese Adresse öffnen: <code>chrome://extensions</code></span><button class="ghost" id="cx-copy">Kopieren</button></li>
+                <li><span>Dort den <b>Entwicklermodus</b> einschalten</span></li>
+                <li><span>Den Ordner <b>Gusearch Umzug</b> in diese Seite ziehen</span><button class="ghost" id="cx-folder">Ordner zeigen</button></li>
+                <li><span>Im neuen Tab auf <b>Jetzt senden</b> klicken</span></li>
+              </ol>
+              <p id="cx-msg" role="status"></p>
+            </div>
             <div class="row"><div class="lbl"><b>Arc</b><small>Spaces, Pins und offene Tabs</small></div>
               <div class="inline"><button class="ghost solid" data-cmd="import_arc">Importieren</button></div></div>
             <div class="row"><div class="lbl"><b>Verlauf und offene Tabs</b></div>

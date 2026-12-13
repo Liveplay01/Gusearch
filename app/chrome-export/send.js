@@ -1,4 +1,4 @@
-// Encrypts the cookies with the one-time code Gusearch shows and hands them to Gusearch on this computer, nowhere else.
+// Encrypts the cookies with the one-time code from Gusearch and hands them to Gusearch on this computer, nowhere else.
 // Whatever else listens on that port cannot read them: the key never travels.
 
 export async function send(code, cookies, fetchFn = fetch) {
@@ -10,7 +10,7 @@ export async function send(code, cookies, fetchFn = fetch) {
   const box = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(cookies)))
   let r
   try { r = await fetchFn(`http://127.0.0.1:${m[1]}/`, { method: 'POST', body: new Blob([iv, box]) }) }
-  catch { throw new Error('Gusearch hört nicht zu. Dort noch einmal auf „Aus Chrome“ klicken.') }
+  catch { throw new Error('Gusearch wartet nicht mehr. Dort noch einmal auf „Aus Chrome, Edge, Brave“ klicken.') }
   if (r.status === 403) throw new Error('Falscher Code')
   if (!r.ok) throw new Error('Gusearch konnte die Cookies nicht übernehmen')
   return (await r.json()).ok

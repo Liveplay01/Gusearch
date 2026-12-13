@@ -1130,3 +1130,13 @@ select.pick[aria-expanded='true'] { border-color: var(--text); }
 @keyframes ctx-in { from { opacity: 0; scale: .96; } }
 @media (prefers-reduced-motion: reduce) { .ctx-menu { animation: none; } }
 @media (forced-colors: active) { .ctx-menu { border: 1px solid CanvasText; } .ctx-item:focus { outline: 2px solid Highlight; } }
+
+/* The steps for bringing sign-ins over from another browser. */
+.cx ol { margin: 0 0 var(--s3); padding-left: var(--s4); }
+.cx li { padding: var(--s2) 0; }
+.cx li span { margin-right: var(--s3); }
+.cx code { user-select: all; }
+.cx p { margin: 0; color: var(--text-muted); }
+.cx p.bad { color: var(--destructive); }
+#s-import .row.stack .inline { flex-wrap: wrap; }
+#s-import .row.stack .ghost.solid { white-space: nowrap; }

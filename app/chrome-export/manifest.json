@@ -2,8 +2,9 @@
   "manifest_version": 3,
   "name": "Gusearch Umzug",
   "version": "1.0",
-  "description": "Schickt deine Cookies an Gusearch auf diesem PC, damit du dort angemeldet bist.",
+  "description": "Schickt deine Anmeldungen (Cookies) an Gusearch auf diesem PC.",
   "permissions": ["cookies"],
   "host_permissions": ["<all_urls>"],
-  "action": { "default_popup": "popup.html", "default_title": "Gusearch Umzug" }
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Gusearch Umzug" }
 }
