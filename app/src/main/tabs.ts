@@ -72,6 +72,11 @@ export type TabHost = {
   onContextHighlight?: (wc: WebContents, text: string, write: boolean) => void
   onPageClick?: (wc: WebContents, x: number, y: number) => void
   onPopupBlocked?: () => void
+  /** Entries extensions add to a page's right-click menu. */
+  extensionMenu?: (wc: WebContents, p: Electron.ContextMenuParams) => Electron.MenuItem[]
+  /** The side panel: the width the person chose (window pixels), and the width it got (null: not on screen). */
+  panelWidth?: () => number
+  onSidePanel?: (width: number | null) => void
   say?: (text: string) => void // a short confirmation in the toast: copying says so
   sleepAfterMinutes: (spaceId: string) => number
   keepAwakeFor?: (url: string) => boolean // persistent website exception, in addition to the one-tab switch
@@ -103,6 +108,7 @@ export type TabHost = {
 }
 
 const BLANK = 'about:blank'
+const ownExtensionPage = (url: string, from: string): boolean => url.startsWith('chrome-extension://') && from.startsWith(url.slice(0, url.indexOf('/', 19) + 1))
 const PAGE_RADIUS = 12 // the floating preview card; a tab page is square here, main/corners.ts rounds the side facing the tabs
 const hasPage = (url: string): boolean => url !== BLANK && !isOwnPage(url) // only these ever get a renderer of their own
 
@@ -223,6 +229,17 @@ export class TabManager {
 
   // An extension's side panel (main/claude.ts): it takes the right of the page area while its tab is in front.
   private side: { view: WebContentsView; shows: (wcId: number) => boolean } | null = null
+  private sideWidth: number | null = null // chosen by dragging in this session; else the saved one
+  private sideShown: number | null = null
+  setSideWidth(width: number): void {
+    this.sideWidth = width
+    this.layout()
+  }
+  private reportSide(width: number | null): void {
+    if (width === this.sideShown) return
+    this.sideShown = width
+    this.h.onSidePanel?.(width)
+  }
   setSide(side: TabManager['side']): void {
     if (this.side) this.h.win.contentView.removeChildView(this.side.view)
     this.side = side
@@ -232,9 +249,11 @@ export class TabManager {
   /** Places or hides the side panel and returns the area left for the page. */
   private placeSide(t: Tab | undefined): Rect {
     const s = this.side
-    if (!s) return this.rect
-    if (this.fullscreen || !t?.view || !this.showsPage(t) || !s.shows(t.view.webContents.id)) { this.h.win.contentView.removeChildView(s.view); return this.rect }
-    const width = Math.min(400, Math.floor(this.rect.width / 2))
+    if (!s) { this.reportSide(null); return this.rect }
+    if (this.fullscreen || !t?.view || !this.showsPage(t) || !s.shows(t.view.webContents.id)) { this.h.win.contentView.removeChildView(s.view); this.reportSide(null); return this.rect }
+    const want = this.sideWidth ?? this.h.panelWidth?.() ?? 400
+    const width = Math.round(Math.max(Math.min(280, this.rect.width / 2), Math.min(want, this.rect.width - 360))) // the page keeps 360
+    this.reportSide(width)
     this.h.win.contentView.addChildView(s.view)
     s.view.setBounds({ x: this.rect.x + this.rect.width - width, y: this.rect.y, width, height: this.rect.height })
     return { ...this.rect, width: this.rect.width - width - 8 }
@@ -354,6 +373,7 @@ export class TabManager {
     })
     wc.setWindowOpenHandler(({ url, disposition }) => {
       if (/^mailto:/i.test(url)) { this.openMail(url); return { action: 'deny' } }
+      if (ownExtensionPage(url, wc.getURL())) { this.create(url, true, '', { afterTabId: t.id, raw: true }); return { action: 'deny' } }
       if (!/^https?:/i.test(url)) { this.externalFrom(url, Math.max(t.lastInput ?? 0, t.prevInput ?? 0)); return { action: 'deny' } }
       if (Date.now() - (t.lastShift ?? 0) < 600) { t.lastShift = 0; this.peek(url); return { action: 'deny' } }
       if (this.h.blockPopups?.() && !popupAllowed(t.lastInput ?? 0, Date.now())) { this.h.onPopupBlocked?.(); return { action: 'deny' } }
@@ -589,10 +609,11 @@ export class TabManager {
       ...(typeof node.label === 'string' ? { label: translate(language, node.label) } : {}),
       ...(node.submenu ? { submenu: localize(node.submenu as Electron.MenuItemConstructorOptions[]) } : {}),
     }))
-    Menu.buildFromTemplate(localize(items)).popup()
+    const extra = this.h.extensionMenu?.(wc, p) ?? []
+    Menu.buildFromTemplate([...localize(items), ...(extra.length ? [sep, ...extra] : [])]).popup()
   }
 
-  create(input: string = BLANK, focus = true, title = '', o: { priv?: boolean; spaceId?: string; pinId?: string; afterTabId?: number; customTitle?: string } = {}): number {
+  create(input: string = BLANK, focus = true, title = '', o: { priv?: boolean; spaceId?: string; pinId?: string; afterTabId?: number; customTitle?: string; raw?: boolean } = {}): number { // raw: an extension's own address, not something to search for
     const t: Tab = { id: nextTabId++, url: BLANK, title, ...(o.customTitle ? { customTitle: o.customTitle } : {}), view: null, lastActive: Date.now(), loading: false, audible: false, spaceId: o.spaceId ?? this.currentSpace(this.h.spaceId()), pinId: o.pinId, priv: !!o.priv }
     this.tabs.set(t.id, t)
     const afterIdx = o.afterTabId !== undefined ? this.order.indexOf(o.afterTabId) : -1
@@ -600,7 +621,7 @@ export class TabManager {
     if (after?.groupId && after.spaceId === t.spaceId && !t.priv && !o.pinId) t.groupId = after.groupId // a link opened from a grouped tab stays in the group
     if (afterIdx >= 0) this.order.splice(afterIdx + 1, 0, t.id)
     else this.order.push(t.id)
-    if (input !== BLANK) t.url = this.resolve(input, t.spaceId)
+    if (input !== BLANK) t.url = o.raw ? input : this.resolve(input, t.spaceId)
     if (focus) this.activate(t.id)
     else this.h.onChange()
     return t.id

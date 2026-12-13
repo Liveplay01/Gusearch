@@ -2,7 +2,7 @@
 import * as electron from 'electron'
 import { isOwnPage, noteIdOf, noteUrl, SETTINGS_URL } from '../core/address.ts'
 import { app, powerMonitor, screen as displays, clipboard, ClipboardItem, BaseWindow, Menu, dialog, nativeImage, WebContentsView, globalShortcut, ipcMain, nativeTheme, session, shell, protocol } from 'electron'
-import { watch, readFileSync, readdirSync, existsSync, writeFileSync, mkdirSync, rmSync, renameSync, statSync } from 'node:fs'
+import { appendFileSync, watch, readFileSync, readdirSync, existsSync, writeFileSync, mkdirSync, rmSync, renameSync, statSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { networkInterfaces } from 'node:os'
@@ -51,9 +51,10 @@ import { installMenus, menuPicked } from './menus.ts'
 import { cancelDownload, setupDownloads, togglePause, uniquePath, type Download } from './downloads.ts'
 import { Extensions } from './extensions.ts'
 import { storeExtension } from '../core/extid.ts'
+import { fitRect } from '../core/geometry.ts'
 import { Blocker } from './blocker.ts'
 import { syncUblock } from './adblock.ts'
-import { claudePreloads, setupClaude } from './claude.ts'
+import { CLAUDE_ID, claudePreloads, setupClaude } from './claude.ts'
 import { SyncService } from './sync.ts'
 import { Favicons } from './favicons.ts'
 import { packLook, unpackLook } from '../core/lookpack.ts'
@@ -143,6 +144,9 @@ let libView: WebContentsView | undefined
 let peekWin: BaseWindow | undefined // flüchtiges Vorschaufenster für Links (Peek)
 let tabs: TabManager
 let ext: Extensions
+let claude: { close: () => void }
+// Off unless switched on in the settings: without a click the browser asks Google for nothing.
+const autoUpdateExtensions = (): boolean => { try { return (JSON.parse(data.read('extensions.json') ?? '{}') as { autoUpdate?: unknown }).autoUpdate === true } catch { return false } }
 let blocker: Blocker
 let sync: SyncService
 let favicons: Favicons
@@ -376,6 +380,7 @@ function loadBlocks(): void {
     place = parsePlacement(j.placement)
   } catch { /* corrupt file: nothing enabled, default layout */ }
   placement = place
+  absentUnpinned = unpinned.filter((x) => !(ext?.list() ?? []).some((e) => e.enabled && `ext-${e.id}` === x))
   const out: typeof blockList = []
   for (const p of PARTS) { // the shell's own controls come first, so no file can shadow them
     const q = place[p.id]
@@ -383,7 +388,7 @@ function loadBlocks(): void {
     out.push({ id: p.id, name: p.name, description: p.description, slot: ok ? q.slot : p.slot, order: ok ? q.order : p.order, type: 'part', label: p.name, category: 'Oberfläche', icon: '', url: '', command: '', css: '', builtin: true, enabled: !!p.locked || !hidden.includes(p.id) })
   }
   // Every installed extension with a toolbar button is an item of its own: pinned = shown in a bar, like a pin in Chrome.
-  ;(ext?.list() ?? []).filter((e) => e.action).forEach((e, i) => {
+  ;(ext?.list() ?? []).filter((e) => e.action && e.enabled).forEach((e, i) => {
     const id = `ext-${e.id}`
     const q = place[id]
     out.push({ id, name: e.name, description: `Erweiterung, Version ${e.version}`, slot: q?.slot ?? 'topbar', order: q?.order ?? 1500 + i, type: 'extension', label: e.name, category: 'Erweiterungen', icon: '', url: '', command: '', css: '', builtin: true, enabled: !unpinned.includes(id) })
@@ -408,7 +413,8 @@ function loadBlocks(): void {
 const visibleBlocks = () => blockList.filter((b) => b.enabled && !b.error && b.type !== 'style').sort((a, b) => a.order - b.order) as (typeof blockList[number] & { slot: Block['slot'] })[]
 const enabledBlocks = () => blockList.filter((b) => b.enabled && b.type !== 'part' && b.type !== 'extension').map((b) => b.id)
 const hiddenParts = () => blockList.filter((b) => b.type === 'part' && !b.enabled).map((b) => b.id)
-const unpinnedExts = () => blockList.filter((b) => b.type === 'extension' && !b.enabled).map((b) => b.id)
+let absentUnpinned: string[] = []
+const unpinnedExts = () => [...absentUnpinned, ...blockList.filter((b) => b.type === 'extension' && !b.enabled).map((b) => b.id)]
 const saveBlocks = (enabled: string[], hidden: string[], place: Placement = placement, unpinned: string[] = unpinnedExts()) => data.write('blocks.json', JSON.stringify({ enabled, hidden, unpinned, placement: place }))
 
 type GlassStyle = 'solid' | 'aero' | 'mica' | 'acrylic'
@@ -2413,6 +2419,19 @@ function registerIpc(): void {
   })
   on('profile:open', () => shell.openPath(data.dir))
   on('ext:list', () => ext.list())
+  on('ext:enable', async (id, state) => {
+    const key = str(id, 40)
+    if (key === CLAUDE_ID && state !== true) claude.close() // its side panel is a page of the extension
+    const ok = await ext.setEnabled(key, state === true)
+    loadBlocks(); sendConfig()
+    return ok
+  })
+  on('ext:details', (id) => ext.details(str(id, 40)))
+  on('ext:options', (id) => { const url = ext.optionsUrl(str(id, 40)); if (url) tabs.create(url, true, '', { raw: true }) })
+  on('ext:store', (id) => { const k = str(id, 40); if (/^[a-p]{32}$/.test(k)) tabs.create(`https://chromewebstore.google.com/detail/${k}`, true) })
+  on('ext:update', async () => { try { const n = await ext.update(); loadBlocks(); sendConfig(); return n } catch (e) { console.error('extensions update:', e); return -1 } })
+  on('ext:auto', (state) => { if (typeof state === 'boolean') data.write('extensions.json', JSON.stringify({ autoUpdate: state })); return autoUpdateExtensions() })
+  on('side:width', (w) => { tabs.setSideWidth(num(w) * config.appearance.ui_scale / 100) })
   on('ext:install', async (input) => { const r = await ext.install(str(input, 600)); loadBlocks(); sendConfig(); return r }) // the new extension shows up as an item of its own
   on('ext:remove', async (id) => { await ext.remove(str(id, 40)); loadBlocks(); sendConfig() })
   on('menu:main', () => { mainMenu().popup() }) // no return value: popup() hands back an object that cannot cross the IPC bridge
@@ -2716,9 +2735,10 @@ let sessionFor: TabHost['sessionFor']
 // One browser window with its own shell and tabs. Everything else (data, blocker, extensions, sync) is shared.
 function openWindow(state: SavedWindow, first: boolean): Shell {
   const dark = nativeTheme.shouldUseDarkColors
+  const seen = state.bounds && fitRect(state.bounds, electron.screen.getDisplayMatching(state.bounds).workArea, 0)
   const w = new BaseWindow({
-    width: state.bounds?.width ?? defaultSize().width, height: state.bounds?.height ?? defaultSize().height,
-    x: state.bounds?.x, y: state.bounds?.y,
+    width: seen?.width ?? defaultSize().width, height: seen?.height ?? defaultSize().height,
+    x: seen?.x, y: seen?.y,
     minWidth: 640, minHeight: 420, show: false,
     backgroundColor: (dark ? CHROME.dark : CHROME.light).bg,
     title: 'Gusearch',
@@ -2776,6 +2796,9 @@ function openWindow(state: SavedWindow, first: boolean): Shell {
       void wc.executeJavaScript(markAtScript(x / zoom, y / zoom)).then((id: string) => { if (id && notes.notes.some((n) => n.id === id)) send('notes', buildNotesPayload(id)) }).catch(() => {})
     },
     onPopupBlocked: () => toast({ id: 'popup', text: 'Pop-up blockiert', done: true, ok: false }),
+    extensionMenu: (wc, p) => ext.menuItems(wc, p),
+    panelWidth: () => config.appearance.panel_width * config.appearance.ui_scale / 100,
+    onSidePanel: (width) => send('side-panel', width === null ? null : width * 100 / config.appearance.ui_scale),
     say: tell,
     onExternal: (url) => askExternal(url),
     readLater: (url, title) => addToReadLater(url, title),
@@ -2794,7 +2817,7 @@ function openWindow(state: SavedWindow, first: boolean): Shell {
     onFind: (f) => { find = { ...find, ...f }; send('find', find) },
     onVisit: (url, title) => { hintDrm(url); if (noHistoryHosts.some((h) => hostMatches(hostOf(url), h))) return; const v = data.history.add(url, title, Date.now()); if (v) data.appendVisit(v) },
     onTitle: (url, title) => { if (noHistoryHosts.some((h) => hostMatches(hostOf(url), h))) return; data.history.setTitle(url, title); const v = data.history.get(url); if (v) data.appendVisit(v) },
-    onKey: (input) => onKey(input),
+    onKey: (input) => onKey(input) || (!capturing && ext.command(input, tabs.currentWc()!)),
     onFullscreen: (on) => { w.setFullScreen(on); u.setVisible(!on); tabs.setFullscreen(on); fullscreenCorners(w, on) },
     isBookmarked: (u) => data.bookmarks.has(u),
     settingsOpen: () => screen === 'settings' || screen === 'layout', // both replace the page
@@ -2915,18 +2938,21 @@ function createWindow(): void {
   claudePreloads(ses) // before and after the extension library
   ext = new Extensions(ses, data.dir, {
     window: () => focused!.win,
-    createTab: (url, active) => within(focused!, () => tabs.ensureView(tabs.create(url, active))),
+    createTab: (url, active) => within(focused!, () => tabs.ensureView(tabs.create(url, active, '', { raw: url.startsWith('chrome-extension://') }))),
+    zoom: () => config.appearance.ui_scale / 100,
     selectTab: (wc) => { const s = shellOf(wc); if (s) within(s, () => tabs.activateByWc(wc)) },
     removeTab: (wc) => { const s = shellOf(wc); if (s) within(s, () => tabs.closeByWc(wc)) },
   })
   ext.enableApis()
   claudePreloads(ses)
-  setupClaude(ses, {
+  claude = setupClaude(ses, {
+    log: (line) => { try { appendFileSync(data.path('claude.log'), `${new Date().toISOString()} ${line}\n`) } catch { /* diagnosis only */ } },
     windowOf: (wc) => ext.windowOf(wc),
     setPanel: (wc, panel) => { const s = shellOf(wc); if (s) within(s, () => tabs.setSide(panel)) },
   })
   if (existsSync(uboDir)) { void syncAdblock().then(() => { loadBlocks(); sendConfig() }) }
   void ext.load()?.then(() => { loadBlocks(); sendConfig() }).catch((e) => console.error('extensions:', e)) // each extension with a button becomes an item of its own
+  setTimeout(() => { if (autoUpdateExtensions()) void ext.update().then((n) => { if (n) { loadBlocks(); sendConfig() } }).catch((e) => console.error('extensions update:', e)) }, 30_000)
   T('blocker+ext')
 
   sessionFor = (priv, spaceId, pinId) => {
@@ -3015,9 +3041,12 @@ function openPeek(url: string, title: string): void {
 
 // IPC-Handler für Peek werden in registerIpc() verbunden (unten).
 app.on('second-instance', (_e, argv) => {
+  const rest = argv.slice(1), o = launchOptions(rest)
+  // Started again with nothing to open (middle click on the taskbar icon, the shortcut): another window, as in every browser.
+  if (!urlsFromArgv(rest, existsSync).length && !o.newTab && !o.priv && !o.space) return openSecondWindow()
   if (win.isMinimized()) win.restore()
   win.focus()
-  openFromArgv(argv.slice(1))
+  openFromArgv(rest)
 })
 
 // The command line of this or a second start: addresses to open, in a space or privately; --new-tab and --private alone open an empty tab.

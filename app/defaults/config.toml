@@ -18,6 +18,7 @@ layout = "left"         # left | right | compact | top (Tabs als Leiste unter de
 density = "normal"      # compact | normal | roomy: Höhe von Leisten, Tabs und Feldern
 ui_scale = 90           # 70 bis 160: Größe der ganzen Oberfläche in Prozent
 sidebar_width = 196     # 150 bis 420: Breite der Seitenleiste in Pixeln (auch per Ziehen an ihrer Kante)
+panel_width = 400       # 280 bis 900: Breite der Seitenleiste von Erweiterungen (Claude), auch per Ziehen an ihrer Kante
 shortcut_hints = true   # true = Tastenkürzel erscheinen beim längeren Daraufzeigen, false = nie
 theme_css = ""          # Name einer Datei in themes/, ohne .css (leer = keine)
 fast_mode = false       # true = Schnellmodus: keine Animationen, Schatten und Effekte der Oberfläche

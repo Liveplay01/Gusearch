@@ -1,6 +1,13 @@
 export type AppLanguage = 'de' | 'en'
 
 const EN: Record<string, string> = {
+  'Schmal': 'Narrow', 'Breit': 'Wide', 'Sehr breit': 'Very wide', 'Minimal': 'Minimal', 'Details': 'Details', 'In der Leiste': 'In the bar', 'Ausgeschaltet': 'Switched off',
+  'Automatisch aktualisieren': 'Update automatically', 'Fragt Google nach neuen Versionen, kurz nach dem Start und dann regelmäßig': 'Asks Google for new versions, shortly after start and then regularly',
+  'Sucht jetzt einmal nach neuen Versionen': 'Looks for new versions once, now', 'Alles ist aktuell': 'Everything is up to date',
+  'Update-Suche fehlgeschlagen. Internetverbindung prüfen': 'Update check failed. Check your connection', 'Erweiterung ließ sich nicht umschalten. Nach einem Neustart erneut versuchen': 'Could not switch the extension. Try again after a restart',
+  'Darf': 'May', 'Websites': 'Websites', 'Kurzbefehle': 'Shortcuts', 'Private Tabs': 'Private tabs', 'Aus. Die Browser-Engine lädt Erweiterungen dort nicht.': 'Off. The browser engine does not load extensions there.',
+  'Kennung': 'ID', 'Alle Websites': 'All websites', 'Keine': 'None', 'Optionen öffnen': 'Open options', 'Im Web Store ansehen': 'View in Web Store',
+  'Breite der Erweiterungsleiste ändern': 'Resize extension side panel',
   'Rechtsklick: Infos und Ausnahmen': 'Right click: details and exceptions',
   'Rechtsklick: Infos': 'Right click: details',
   'Schiebt die Knöpfe daneben nach rechts': 'Pushes the buttons next to it to the right',
@@ -457,7 +464,7 @@ const EN: Record<string, string> = {
   'Name des neuen Space': 'New Space name',
   'Name des neuen Profils': 'New profile name',
   'Erweiterungs-ID oder Adresse': 'Extension ID or URL',
-  'Chrome-Erweiterung (Manifest V3). Installieren lädt von Google, sonst gibt es keinen Kontakt und keine Updates': 'Chrome extension (Manifest V3). Installation downloads it from Google; otherwise there is no connection or updates.',
+  'Chrome-Erweiterung (Manifest V3). Installieren lädt von Google. Weiterer Kontakt nur beim Update-Suchen': 'Chrome extension (Manifest V3). Installing downloads from Google. Further contact only when checking for updates',
   'Zum Beispiel': 'For example',
   'Leise, ohne Konto. Nur dieser Browser, langsamer': 'Free, no account. This browser only, but slower.',
   'Gratis, ohne Konto. Nur dieser Browser, langsamer': 'Free, no account. This browser only, but slower.',

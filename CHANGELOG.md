@@ -4,6 +4,10 @@ Alle Installer liegen auf der [Release-Seite](https://github.com/Liveplay01/Guse
 
 ## Nächste Version
 
+- Erweiterungen: In den Einstellungen ein- und ausschalten, Details mit Berechtigungen und Kurzbefehlen, Optionen, Updates suchen oder automatisch. Aus der Leiste nehmen blendet sie nur aus.
+- Erweiterungs-Fenster öffnen sichtbar am Knopf, bleiben auf dem Bildschirm und lassen sich oben ziehen. Tastenkürzel (z. B. Strg+Umschalt+L bei Bitwarden), Rechtsklick-Einträge, eigene Fenster und eigene Seiten von Erweiterungen funktionieren.
+- Seitenleiste und Erweiterungsleiste rasten beim Ziehen an üblichen Breiten ein; schlafende Tabs haben einen dunkleren Hintergrund.
+- Erneutes Starten (Mausrad-Klick auf das Taskleisten-Symbol) öffnet ein zweites Fenster. Gespeicherte Fenster eines fehlenden Monitors erscheinen auf einem vorhandenen.
 - Feinschliff bei Klick und Tastatur: Kopieren und wirkungslose Befehle antworten, Downloads lassen sich abbrechen und wiederholen, Rechtsklick auf Zurück zeigt den Verlauf, Strg+Klick öffnet in neuem Tab, Verlauf und Cookies löschen fragt nach. Blockier-Zahlen der Seite stehen nur noch in Website-Info.
 - Notizen: Knopf „Neue Notiz“ (`Strg+Umschalt+E`) öffnet einen Note-Tab mit Ordnern, Liste und Suche. Formatierung, Checklisten, Tabellen und Bilder, Notizen an markierten Textstellen, Screenshots und Sync. Alte Notizen und Markierungen werden übernommen.
 - Viel schnellerer Start: Das Fenster wartet nicht mehr auf den Netflix-Baustein (Widevine); Update-Dienst, Windows-Sprungliste, Bausteine und Erweiterungs-System laden erst, wenn sie gebraucht werden.

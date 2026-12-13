@@ -2,6 +2,7 @@
 // Only that one extension reaches these, and the debugger only the normal tabs of the main session.
 import { ipcMain, webContents, WebContentsView, type BaseWindow, type ServiceWorkerMain, type Session, type WebContents } from 'electron'
 import { join } from 'node:path'
+import { SCROLLBAR_CSS } from '../core/scrollbar.ts'
 
 export const CLAUDE_ID = 'fcoeoabgfenejglbffodgkkbkcdhcgfn'
 const ROOT = `chrome-extension://${CLAUDE_ID}/`
@@ -10,12 +11,14 @@ export type Panel = { view: WebContentsView; shows: (wcId: number) => boolean }
 export type ClaudeHost = {
   windowOf: (wc: WebContents) => BaseWindow | undefined // undefined: not a tab the extension may touch
   setPanel: (tab: WebContents, panel: Panel | null) => void
+  /** Sign-in diagnosis (claude.log): message types and outcomes, never their content. */
+  log: (line: string) => void
 }
 
 type Group = { id: number; title: string; color: string; collapsed: boolean; windowId: number }
 const fromSite = (url: string): boolean => { try { const u = new URL(url); return u.protocol === 'https:' && /(^|\.)claude\.ai$/.test(u.hostname) } catch { return false } }
 
-export function setupClaude(ses: Session, host: ClaudeHost): void {
+export function setupClaude(ses: Session, host: ClaudeHost): { close: () => void } {
   const paths = new Map<number, string>()
   const groups = new Map<number, Group>()
   const groupOf = new Map<number, number>()
@@ -57,6 +60,7 @@ export function setupClaude(ses: Session, host: ClaudeHost): void {
     panel = mine
     view.webContents.once('destroyed', () => { if (panel === mine) closePanel() }) // the panel closes itself with window.close()
     wc.once('destroyed', () => { if (panel === mine) closePanel() })
+    view.webContents.on('dom-ready', () => { void view.webContents.insertCSS(SCROLLBAR_CSS, { cssOrigin: 'user' }).catch(() => {}) })
     void view.webContents.loadURL(url)
     // The panel stays while the tab it belongs to, or one Claude grouped with it, is in front.
     host.setPanel(wc, { view, shows: (id) => id === tabId || (groupOf.has(id) && groupOf.get(id) === groupOf.get(tabId)) })
@@ -112,16 +116,26 @@ export function setupClaude(ses: Session, host: ClaudeHost): void {
     if (e.sender.session !== ses || !e.senderFrame?.url.startsWith(ROOT)) throw new Error('not allowed')
     return run(method, args)
   })
-  ipcMain.on('claude:installed', (e) => { e.returnValue = e.sender.session === ses && !!ses.extensions.getExtension(CLAUDE_ID) })
+  ipcMain.on('claude:installed', (e) => {
+    e.returnValue = e.sender.session === ses && !!ses.extensions.getExtension(CLAUDE_ID)
+    host.log(`claude.ai page loaded, bridge ${e.returnValue ? 'on' : 'off'}`)
+  })
   ipcMain.handle('claude:external', async (e, message) => {
     const url = e.senderFrame?.url ?? ''
     if (e.sender.session !== ses || !fromSite(url) || !ses.extensions.getExtension(CLAUDE_ID)) throw new Error('Could not establish connection. Receiving end does not exist.')
-    await ses.serviceWorkers.startWorkerForScope(ROOT)
+    const kind = String((message as { type?: unknown } | null)?.type ?? '?').slice(0, 40)
+    host.log(`page -> extension: ${kind}`)
+    worker = await ses.serviceWorkers.startWorkerForScope(ROOT)
     const id = nextRequest++
     const sender = { url, origin: new URL(url).origin, frameId: 0, tab: { id: e.sender.id, url: e.sender.getURL(), title: e.sender.getTitle(), windowId: -1 } }
     return new Promise((resolve) => {
-      const timer = setTimeout(() => { pending.delete(id); resolve(undefined) }, 120_000)
-      pending.set(id, (r) => { clearTimeout(timer); pending.delete(id); resolve(r) })
+      const timer = setTimeout(() => { pending.delete(id); host.log(`extension -> page: ${kind} no answer`); resolve(undefined) }, 120_000)
+      pending.set(id, (r) => {
+        clearTimeout(timer); pending.delete(id)
+        const a = r as { success?: unknown; error?: unknown } | undefined
+        host.log(`extension -> page: ${kind} ${a?.success === false ? `failed: ${String(a.error).slice(0, 160)}` : 'ok'}`)
+        resolve(r)
+      })
       emit('external', [id, message, sender])
     })
   })
@@ -133,6 +147,7 @@ export function setupClaude(ses: Session, host: ClaudeHost): void {
     w.ipc.removeHandler('claude:call')
     w.ipc.handle('claude:call', (_e, method, args) => run(method, args))
   })
+  return { close: closePanel }
 }
 
 /** Call before the extension library starts and once more after it (see preload/claude.ts). */

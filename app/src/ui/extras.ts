@@ -11,6 +11,8 @@ import { LOOKS } from '../core/looks.ts'
 import { isHex, PRESETS } from '../core/color.ts'
 import type { ApiInfo, ConfigState, DefaultBrowserState, ProfileState, Shelf, ShelfItem, StartData, StartLink, UpdateState } from '../shared/types.ts'
 import { float } from './float.ts'
+import { translateCurrent } from './i18n.ts'
+import { PANEL_SNAPS, SIDEBAR_SNAPS, snap } from '../core/geometry.ts'
 
 export type Ctx = {
   gus: { invoke: <T = unknown>(ch: string, ...a: unknown[]) => Promise<T>; on: (ch: string, cb: (p: never) => void) => () => void }
@@ -612,7 +614,9 @@ export function mountExtras(ctx: Ctx) {
     host.setAttribute('alignment', 'bottom right')
     try {
       const sheet = new CSSStyleSheet()
-      sheet.replaceSync(`.action:not([id="${CSS.escape(extId)}"]) { display: none !important; }`) // this list shows only its own extension
+      sheet.replaceSync(`.action:not([id="${CSS.escape(extId)}"]) { display: none !important; }
+        .action { transition: scale 140ms cubic-bezier(.23,1,.32,1), background-color 140ms; } .action:active { scale: .96; }
+        @media (prefers-reduced-motion: reduce) { .action { transition: none; } .action:active { scale: 1; } }`) // this list shows only its own extension
       host.shadowRoot?.adoptedStyleSheets.push(sheet)
     } catch { /* the list then shows every extension */ }
     extEls.set(extId, host)
@@ -699,13 +703,15 @@ export function mountExtras(ctx: Ctx) {
         else if (collapsed && raw >= EXPAND_AT) collapsed = false
         document.body.dataset.layout = collapsed ? 'compact' : base
       }
-      if (!collapsed) { last = clampW(raw); setWidth(last) }
+      if (!collapsed) { const s = snap(clampW(raw), SIDEBAR_SNAPS); last = s.width; setWidth(last); showSnap(seam, s.name) }
+      else showSnap(seam, 'Minimal')
     }
     const up = () => {
       window.removeEventListener('mousemove', move)
       window.removeEventListener('mouseup', up)
       dragging = false
       seam.removeAttribute('data-drag')
+      showSnap(seam, '')
       document.body.removeAttribute('data-resizing')
       void gus.invoke('ui:top', false)
       const now = collapsed ? 'compact' : base
@@ -731,6 +737,62 @@ export function mountExtras(ctx: Ctx) {
     const w = clampW(cur + dir * 12)
     setWidth(w)
     void gus.invoke('config:set', 'appearance', 'sidebar_width', w)
+  })
+
+  // The name of the point the edge has settled on, next to the edge while it is held.
+  function showSnap(handle: HTMLElement, name: string): void {
+    if (name) handle.dataset.snap = translateCurrent(name)
+    else delete handle.dataset.snap
+  }
+
+  // ───── extension side panel: its left edge drags like the sidebar's ─────
+  const panel = $('panel-resize')
+  let panelW = 0 // css pixels; 0 = not on screen
+  const uiScale = () => (cfg()?.config.appearance.ui_scale ?? 100) / 100
+  const placePanel = (): void => {
+    panel.hidden = !panelW
+    if (!panelW) return
+    const r = $('stage').getBoundingClientRect()
+    const notes = $('notes-drawer').hidden ? 0 : $('notes-drawer').offsetWidth + 8
+    Object.assign(panel.style, { left: `${r.right - notes - panelW - 4 / uiScale() - 3}px`, top: `${r.top}px`, height: `${r.height}px` })
+  }
+  gus.on('side-panel', (w: number | null) => { panelW = w ?? 0; placePanel() })
+  window.addEventListener('resize', placePanel)
+  const applyPanel = (w: number): void => { void gus.invoke('side:width', w) }
+  const savePanel = (w: number): void => { void gus.invoke('config:set', 'appearance', 'panel_width', Math.round(Math.max(280, Math.min(900, w)))) }
+  panel.addEventListener('mousedown', (e) => {
+    e.preventDefault()
+    panel.setAttribute('data-drag', '')
+    document.body.setAttribute('data-resizing', '')
+    void gus.invoke('ui:top', true)
+    const r = $('stage').getBoundingClientRect()
+    const right = r.right - ($('notes-drawer').hidden ? 0 : $('notes-drawer').offsetWidth + 8)
+    let last = 0
+    const move = (ev: MouseEvent) => {
+      const s = snap(Math.max(280, Math.min(900, right - ev.clientX)), PANEL_SNAPS)
+      last = s.width
+      showSnap(panel, s.name)
+      applyPanel(s.width)
+    }
+    const up = () => {
+      window.removeEventListener('mousemove', move)
+      window.removeEventListener('mouseup', up)
+      panel.removeAttribute('data-drag')
+      document.body.removeAttribute('data-resizing')
+      showSnap(panel, '')
+      void gus.invoke('ui:top', false)
+      if (last) savePanel(last)
+    }
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', up)
+  })
+  panel.addEventListener('dblclick', () => { applyPanel(400); savePanel(400) })
+  panel.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+    e.preventDefault()
+    const w = Math.max(280, Math.min(900, panelW + (e.key === 'ArrowLeft' ? 20 : -20)))
+    applyPanel(w)
+    savePanel(w)
   })
 
   // ───── the three-dot menu ─────

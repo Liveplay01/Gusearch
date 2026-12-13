@@ -555,8 +555,10 @@
           <section id="s-erweiterungen" data-page="erweiterungen">
             <h3>Erweiterungen</h3>
             <div class="row"><div class="lbl"><b>Installieren</b><small id="ext-msg"></small></div>
-              <div class="inline"><input class="field" id="ext-input" type="text" spellcheck="false" autocomplete="off" placeholder="ID oder Web-Store-Adresse" aria-label="Erweiterungs-ID oder Adresse" title="Chrome-Erweiterung (Manifest V3). Installieren lädt von Google, sonst gibt es keinen Kontakt und keine Updates"><button class="ghost solid" id="ext-install">Installieren</button></div></div>
+              <div class="inline"><input class="field" id="ext-input" type="text" spellcheck="false" autocomplete="off" placeholder="ID oder Web-Store-Adresse" aria-label="Erweiterungs-ID oder Adresse" title="Chrome-Erweiterung (Manifest V3). Installieren lädt von Google. Weiterer Kontakt nur beim Update-Suchen"><button class="ghost solid" id="ext-install">Installieren</button></div></div>
             <div id="ext-list"></div>
+            <div class="row"><div class="lbl"><b>Automatisch aktualisieren</b><small>Fragt Google nach neuen Versionen, kurz nach dem Start und dann regelmäßig</small></div><button class="switch" type="button" role="switch" id="ext-auto" aria-checked="false" aria-label="Erweiterungen automatisch aktualisieren"></button></div>
+            <div class="row"><div class="lbl"><b>Updates</b><small id="ext-update-msg">Sucht jetzt einmal nach neuen Versionen</small></div><button class="ghost" type="button" id="ext-update">Nach Updates suchen</button></div>
           </section>
 
           <section id="s-api" data-page="api">
@@ -619,6 +621,7 @@
 
   <button class="layout-x" id="layout-x" hidden aria-label="Ausblenden"><svg class="ico"><use href="#i-x"/></svg></button>
   <!-- Drag to change the width of the sidebar; double click resets it. -->
+  <div class="side-resize panel-resize" id="panel-resize" role="separator" aria-orientation="vertical" aria-label="Breite der Erweiterungsleiste ändern" tabindex="0" hidden></div>
   <div class="side-resize" id="side-resize" role="separator" aria-orientation="vertical" aria-label="Breite der Seitenleiste ändern" tabindex="0"></div>
       <div class="toast" id="toast" hidden role="status">
   <span class="toast-text" id="toast-text"></span>
