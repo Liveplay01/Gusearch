@@ -122,8 +122,8 @@ export function mountExtras(ctx: Ctx) {
         b.disabled = true
         msg.classList.remove('bad')
         msg.textContent = 'Importiere …'
-        const r = await gus.invoke<{ ok: boolean; error?: string; bookmarks?: number; history?: number }>('import:run', f.id)
-        msg.textContent = r.ok ? `${r.bookmarks} Lesezeichen und ${r.history} Verlaufseinträge übernommen.` : r.error ?? 'Fehler'
+        const r = await gus.invoke<{ ok: boolean; error?: string; bookmarks?: number; history?: number; cookies?: number }>('import:run', f.id)
+        msg.textContent = r.ok ? `${r.bookmarks} Lesezeichen und ${r.history} Verlaufseinträge übernommen.${r.cookies ? ` ${r.cookies} Cookies auch, du bleibst angemeldet.` : ''}` : r.error ?? 'Fehler'
         msg.classList.toggle('bad', !r.ok)
         b.disabled = false
       })

@@ -28,6 +28,7 @@ cpSync('src/ui/shell.css', 'dist/ui/shell.css')
 cpSync('src/ui/fonts', 'dist/ui/fonts', { recursive: true })
 cpSync('build/icons', 'dist/icons', { recursive: true, filter: (p) => !p.endsWith('.ico') }) // window icon at runtime; .ico files are for the exe and shortcuts
 cpSync('defaults', 'dist/defaults', { recursive: true })
+cpSync('chrome-export', 'dist/chrome-export', { recursive: true }) // the extension that brings cookies over from Chrome, Edge and Brave
 // The built-in VPN; `npm run tor` fetches it, without it the VPN switch reports that Tor is missing. Only what a plain Tor client needs: bridges (pluggable_transports, 34 MB),
 // the relay-operator tool tor-gencert, the docs and the IPv6 country table (geoip6, 17 MB; torrc only passes it when present) stay out.
 const torSkip = /[\\/](pluggable_transports|docs)([\\/]|$)|tor-gencert|geoip6$/
