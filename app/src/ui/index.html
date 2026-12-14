@@ -107,7 +107,7 @@
 
     <!-- A zone holds parts (the shell's own controls) and blocks in the order the user chose. This markup is the default layout; ui.ts moves the parts. -->
     <div class="zone" id="blocks-sidebar" data-slot="sidebar" data-label="Seitenleiste" data-hook="blocks-sidebar">
-      <button class="profile-chip" id="profile-switch" aria-haspopup="menu" title="Profil wechseln">
+      <button class="profile-chip" id="profile-switch" aria-haspopup="menu" title="Space wechseln">
         <span class="profile-dot" id="profile-dot" aria-hidden="true"></span>
         <span class="profile-name" id="profile-label">Standard</span>
         <svg class="ico" aria-hidden="true"><use href="#i-down"/></svg>
@@ -351,13 +351,17 @@
           <section id="s-spaces" data-page="tabs">
             <h3>Spaces</h3>
             <div id="space-list"></div>
+            <div class="row"><div class="lbl"><b>Wechsel-Menü</b><small>Der Knopf mit dem Space-Namen oben in der Seitenleiste</small></div>
+              <button class="switch" role="switch" aria-checked="true" aria-label="Wechsel-Menü" data-part="ui-profile"></button></div>
+            <div class="row"><div class="lbl"><b>Wechsel-Balken</b><small>Die Leiste mit allen Spaces, ab zwei Spaces sichtbar</small></div>
+              <button class="switch" role="switch" aria-checked="true" aria-label="Wechsel-Balken" data-part="ui-spaces"></button></div>
             <div class="row"><div class="lbl"><b>Neuer Space</b><small>Ein eigener Arbeitsbereich mit eigenen Tabs und Pins. Höchstens 24 Zeichen</small></div>
               <div class="inline"><input class="field" id="space-new" type="text" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Name" aria-label="Name des neuen Space"><button class="icon-btn sm" id="space-add" aria-label="Space anlegen" title="Space anlegen"><svg class="ico"><use href="#i-plus"/></svg></button></div></div>
           </section>
 
           <section id="s-profil" data-page="profil">
             <h3>Profile</h3>
-            <p class="lede">Eigene Cookies, Erweiterungen und Verlauf je Profil. Wechseln startet neu.</p>
+            <p class="lede">Eigene Cookies, Erweiterungen und Verlauf je Profil. Wechseln startet neu. Zum schnellen Wechseln ohne Neustart dienen Spaces.</p>
             <div id="profile-list"></div>
             <div class="row"><div class="lbl"><b>Neues Profil</b><small>Höchstens 24 Zeichen</small></div>
               <div class="inline"><input class="field" id="profile-new" type="text" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Name" aria-label="Name des neuen Profils"><button class="icon-btn sm" id="profile-add" aria-label="Profil anlegen" title="Profil anlegen"><svg class="ico"><use href="#i-plus"/></svg></button></div></div>

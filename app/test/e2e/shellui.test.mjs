@@ -73,12 +73,25 @@ test('profiles: creating a second identity writes the registry and keeps the ope
   await until(() => h.ui.evaluate(() => document.querySelectorAll('#profile-list .row').length === 2), 'two profile rows')
   assert.equal(await h.ui.locator('#profile-list .row[data-active] input.field').inputValue(), 'Standard')
   assert.equal(await h.ui.locator('#profile-list .row[data-active] button', { hasText: 'Aktiv' }).isDisabled(), true)
-  assert.equal(await h.ui.locator('#profile-label').textContent(), 'Standard')
+  assert.equal(await h.ui.locator('#profile-label').textContent(), await h.ui.locator('#spaces button[aria-pressed="true"]').textContent())
   const labels = await h.ui.locator('#profile-list .row input.field[aria-label]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))
   assert.deepEqual(labels, ['Name von Standard', 'Name von Arbeit'])
   const st = await h.ui.evaluate(() => window.gus.invoke('profile:state'))
   assert.equal(st.list.length, 2)
   assert.equal(st.active.id, 'default')
+})
+
+test('space switch menu and bar can be hidden and shown again', async () => {
+  await h.ui.click('[data-page-go="tabs"]')
+  for (const [part, el] of [['ui-profile', 'profile-switch'], ['ui-spaces', 'spaces']]) {
+    const sw = h.ui.locator(`.switch[data-part="${part}"]`)
+    const parked = () => h.ui.evaluate((id) => !document.querySelector(`#${id}`)?.dataset.zone, el)
+    await sw.click()
+    await until(parked, `${part} hidden`)
+    await until(async () => (await sw.getAttribute('aria-checked')) === 'false', `${part} switch off`)
+    await sw.click()
+    await until(async () => !(await parked()), `${part} back`)
+  }
 })
 
 test('search engine is a pick list; "Eigene" reveals the address field', async () => {

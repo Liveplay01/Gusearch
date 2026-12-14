@@ -13,7 +13,7 @@ import { float } from './float.ts'
 import { mountMenus } from './menu.ts'
 import { setLanguage } from './i18n.ts'
 import { mountNotes } from './notes.ts'
-import type { BlockInfo, PermissionPrompt, CollectedRow, SyncStatus, ConfigState, FindState, ProfileState, Screen, ScreenEvent, SiteInfoState, Suggestion, TabInfo, TabsState, Toast, ExtDetails, ExtInfo } from '../shared/types.ts'
+import type { BlockInfo, PermissionPrompt, CollectedRow, SyncStatus, ConfigState, FindState, Screen, ScreenEvent, SiteInfoState, Suggestion, TabInfo, TabsState, Toast, ExtDetails, ExtInfo } from '../shared/types.ts'
 
 type Gus = { invoke: <T = unknown>(ch: string, ...a: unknown[]) => Promise<T>; on: (ch: string, cb: (p: never) => void) => () => void }
 declare global { interface Window { gus: Gus } }
@@ -115,7 +115,6 @@ function syncSegs(): void {
 let tabsState: TabsState = { split: null, splitRatio: 0.5, peekUrl: null, spaces: [], pins: [], groups: [], space: '', active: null, tabs: [], canBack: false, canForward: false, bookmarked: false, zoom: 100, blocked: 0 }
 let cfg: ConfigState | null = null
 const dateLocale = () => cfg?.config.appearance.language === 'en' ? 'en-US' : 'de-DE'
-let profileInfo: ProfileState | null = null
 let screen: Screen = 'browse'
 let findState: FindState = { open: false, active: 0, total: 0 }
 
@@ -432,14 +431,14 @@ function renderSpaces(): void {
   spacesEl.replaceChildren(spacesEl.querySelector('.mark')!, ...btns)
   spacesEl.hidden = spaces.length < 2 // one space needs no switcher
 }
-function renderProfile(): void {
-  if (!profileInfo) return
-  const p = profileInfo.active
-  $('profile-label').textContent = p.name
+function renderSpaceChip(): void {
+  const s = tabsState.spaces.find((x) => x.id === tabsState.space)
+  if (!s) return
+  $('profile-label').textContent = s.name
   const chip = $('profile-switch')
-  chip.title = `Profil: ${p.name}. Klicken zum Wechseln`
-  chip.setAttribute('aria-label', `Profil ${p.name}. Klicken zum Wechseln`)
-  $('profile-dot').style.background = p.color ? (isHex(p.color) ? p.color : PRESETS[p.color] ?? '') : ''
+  chip.title = `Space: ${s.name}. Klicken zum Wechseln`
+  chip.setAttribute('aria-label', `Space ${s.name}. Klicken zum Wechseln`)
+  $('profile-dot').style.background = s.color ? (isHex(s.color) ? s.color : PRESETS[s.color] ?? '') : ''
 }
 function renderPins(): void {
   const essentials = tabsState.pins.filter((p) => p.essential)
@@ -1294,8 +1293,13 @@ for (const sel of ['.topbar', '.bottombar', '.side', '.start']) {
   })
 }
 
+// settings switches that show or hide a part of the shell, same state as layout mode
+const partSwitches = [...document.querySelectorAll<HTMLElement>('.switch[data-part]')]
+for (const s of partSwitches) s.addEventListener('click', () => void gus.invoke('block:toggle', s.dataset.part, s.getAttribute('aria-checked') !== 'true'))
+
 function renderBlocks(): void {
   const list = [...(cfg?.blocks ?? [])].sort((a, b) => a.order - b.order)
+  for (const s of partSwitches) s.setAttribute('aria-checked', String(list.find((b) => b.id === s.dataset.part)?.enabled ?? true))
   const editing = screen === 'layout'
   if (!editing) hideX()
   const made = new Map<string, HTMLElement>()
@@ -1989,13 +1993,11 @@ window.addEventListener('keydown', (e) => {
 gus.on('tabs', (s: TabsState) => {
   tabsState = s
   applyColors()
-  renderSpaces(); renderPins(); renderTabs(); renderTopbar(); renderSpaceSettings(); updateLive()
+  renderSpaces(); renderSpaceChip(); renderPins(); renderTabs(); renderTopbar(); renderSpaceSettings(); updateLive()
   if (!tabOverlay.hidden) renderTabOverlay() // the overview follows the tabs: a tab closed from it leaves the list
   notes.refresh()
 })
-gus.on('profile', (s: ProfileState) => { profileInfo = s; renderProfile() })
-$('profile-switch').addEventListener('click', () => void gus.invoke('profile:menu'))
-void gus.invoke<ProfileState>('profile:state').then((s) => { profileInfo = s; renderProfile() })
+$('profile-switch').addEventListener('click', () => void gus.invoke('space:menu'))
 gus.on('settings-page', (p: string) => extras.showPage(p))
 gus.on('cookie-guide', () => { extras.showPage('import'); void extras.startCookieGuide() })
 gus.on('screen', applyScreen)
