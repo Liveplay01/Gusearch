@@ -1,5 +1,6 @@
 // Bundles main, preload and UI into dist/. No watch mode yet: run `npm run build` after changes.
 import { build } from 'esbuild'
+import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 
 rmSync('dist', { recursive: true, force: true })
@@ -18,6 +19,7 @@ await build({ ...common, entryPoints: ['src/preload/shield.ts'], outfile: 'dist/
 await build({ ...common, entryPoints: ['src/ui/ui.ts'], outfile: 'dist/ui/ui.js', platform: 'browser', format: 'iife', target: 'chrome140' })
 await build({ ...common, entryPoints: ['src/ui/lib.ts'], outfile: 'dist/ui/lib.js', platform: 'browser', format: 'iife', target: 'chrome140' })
 
+await build({ ...common, entryPoints: ['src/preload/note.ts'], outfile: 'dist/note-preload.js', platform: 'node', format: 'cjs', external: ['electron'] })
 cpSync('src/ui/index.html', 'dist/ui/index.html')
 cpSync('src/ui/toast.html', 'dist/ui/toast.html')
 cpSync('src/ui/corner.html', 'dist/ui/corner.html')
@@ -25,6 +27,23 @@ cpSync('src/ui/corner.html', 'dist/ui/corner.html')
 const sprite = /<svg width="0" height="0" class="sprite"[\s\S]*?<\/svg>/.exec(readFileSync('src/ui/index.html', 'utf8'))?.[0]
 if (!sprite) throw new Error('sprite not found in index.html')
 writeFileSync('dist/ui/lib.html', readFileSync('src/ui/lib.html', 'utf8').replace('<!--SPRITE-->', sprite))
+// The page of a note tab (main/notepage.ts) is one file: the note screen and the drawer of index.html, styles, fonts and script inside.
+{
+  const index = readFileSync('src/ui/index.html', 'utf8')
+  const cut = (re) => { const m = re.exec(index)?.[0]; if (!m) throw new Error(`note page: ${re} not found in index.html`); return m }
+  const drawer = cut(/<aside[^>]*id="notes-drawer"[\s\S]*?<\/aside>/)
+  const screen = cut(/<div class="note-screen"[\s\S]*?<output class="sheet-state"[\s\S]*?<\/section>\s*<\/div>/)
+  const css = ['tokens.css', 'shell.css'].map((f) => readFileSync(`src/ui/${f}`, 'utf8')).join('\n')
+    .replace(/url\((['"]?)(?:\.\/)?(fonts\/[^'")]+)\1\)/g, (_, _q, f) => `url(data:font/woff2;base64,${readFileSync(`src/ui/${f}`).toString('base64')})`)
+  const js = (await build({ ...common, entryPoints: ['src/ui/note.ts'], write: false, platform: 'browser', format: 'iife', target: 'chrome140', minify: true })).outputFiles[0].text.replaceAll('</script', '<\\/script')
+  const hash = createHash('sha256').update(js).digest('base64')
+  writeFileSync('dist/ui/note.html', `<!doctype html><html lang="de"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; font-src data:; img-src data: blob:">
+<title>Notiz</title><style>${css}
+html, body { margin: 0; height: 100%; background: var(--surface); } .note-screen { border-radius: 0; }</style></head><body>
+${sprite}${screen}${drawer}<button id="btn-notes" hidden></button><button id="btn-new-note" hidden></button>
+<script>${js}</script></body></html>`)
+}
 cpSync('src/ui/tokens.css', 'dist/ui/tokens.css')
 cpSync('src/ui/shell.css', 'dist/ui/shell.css')
 cpSync('src/ui/lib.css', 'dist/ui/lib.css')

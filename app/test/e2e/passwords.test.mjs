@@ -53,3 +53,23 @@ test('with the password manager off nothing is asked, saved or filled', async ()
     await h.close()
   }
 })
+
+// An empty extension carrying Bitwarden's public key, so it gets Bitwarden's id.
+const BITWARDEN_KEY = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAmqKbvreshyXRuN2gikeR1idqR6KL0Di89JZcMyD4bjJRZVmQO7aznSGSALIHzSAUGYocUYBNDOP5QAhImxXyQ1qG8+goXs93v9GzrNJETdVuCEhqBggC4/DFabryJZDiKvZ2Jl0DM7MsWdoybZPwrj70V3aJ/nVNOMkf868scNTMliwitCqqjT5baTANsG0DkZWQExD4lSXzSZHH9MEO8q0iZ7RRlNuGRBAkZgNV8FwZRsPKm/rwQ9dy3VpgLcmLp5GiMt+kAEncqKAkuRYnhVXXBsKqIyYTMjHSLkLnpfFySyOPLBdS617i/PGNiP/MT6Xy6z//v5NozUgaAZ4gJQIDAQAB'
+
+test('with Bitwarden installed nothing is asked or saved', async () => {
+  const files = { 'extensions/nngceckbapebfimnlniiiahkandclblb/1.0_0/manifest.json': JSON.stringify({ manifest_version: 3, name: 'Bitwarden-Attrappe', version: '1.0', key: BITWARDEN_KEY }) }
+  const h = await launch({ port: 9343, files, pages: { '/login': form, '/done': '<title>Fertig</title>ok' } })
+  try {
+    await h.go(`http://${h.origin}/login`)
+    const page = await until(() => h.page('/login'), 'login page')
+    await page.fill('#u', 'probe@example.com')
+    await page.fill('#p', 'geheim-123')
+    await page.press('#p', 'Enter')
+    await wait(1000)
+    assert.equal(await h.ui.locator('.ask').count(), 0, 'no question')
+    assert.ok(!existsSync(join(h.profile, 'passwords.json')), 'nothing saved')
+  } finally {
+    await h.close()
+  }
+})

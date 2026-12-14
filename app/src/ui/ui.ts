@@ -17,7 +17,7 @@ import { mountMenus } from './menu.ts'
 import { mountWidgets } from './widgets.ts'
 import { setLanguage } from './i18n.ts'
 import { mountNotes } from './notes.ts'
-import type { BlockInfo, PermissionPrompt, CollectedRow, SyncStatus, ConfigState, FindState, Screen, ScreenEvent, SiteInfoState, Suggestion, TabInfo, TabsState, Toast, ExtDetails, ExtInfo, DragItem, DropTarget } from '../shared/types.ts'
+import type { BlockInfo, PermissionPrompt, CollectedRow, SyncStatus, SyncGroup, ConfigState, FindState, Screen, ScreenEvent, SiteInfoState, Suggestion, TabInfo, TabsState, Toast, ExtDetails, ExtInfo, DragItem, DropTarget } from '../shared/types.ts'
 
 type Gus = { invoke: <T = unknown>(ch: string, ...a: unknown[]) => Promise<T>; on: (ch: string, cb: (p: never) => void) => () => void }
 declare global { interface Window { gus: Gus } }
@@ -1753,6 +1753,7 @@ function renderSync(s: SyncStatus): void {
   $('sync-off').hidden = s.enabled
   $('sync-on').hidden = !s.enabled
   if (!s.enabled) return
+  for (const b of $('sync-groups').querySelectorAll<HTMLElement>('[data-group]')) b.setAttribute('aria-checked', String(s.groups.includes(b.dataset.group as SyncGroup)))
   $('sync-server').textContent = s.url.replace(/^https?:\/\//, '')
   $('sync-last').textContent = s.busy ? 'Gleicht ab …' : s.lastSync ? `Zuletzt abgeglichen: ${new Date(s.lastSync).toLocaleString(dateLocale(), { dateStyle: 'short', timeStyle: 'short' })}` : 'Noch nicht abgeglichen'
   $('sync-error-row').hidden = !s.lastError
@@ -1787,6 +1788,10 @@ $('sync-enable').addEventListener('click', async () => {
   msg.classList.toggle('bad', !r.ok)
   msg.textContent = r.ok ? 'Verbunden' : r.error ?? 'Fehlgeschlagen'
   if (r.ok) $<HTMLInputElement>('sync-key').value = ''
+})
+$('sync-groups').addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>('[data-group]')
+  if (b) void gus.invoke('sync:group', b.dataset.group, b.getAttribute('aria-checked') !== 'true')
 })
 $('sync-now').addEventListener('click', () => void gus.invoke('sync:now'))
 const force = async (action: 'restore' | 'delete') => { for (const k of tabsSyncBlocked()) await gus.invoke('sync:force', k, action) }

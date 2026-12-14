@@ -64,7 +64,8 @@ export type ShelfItem = { title: string; url: string; note: string }
 export type Shelf = { later: ShelfItem[]; closed: ShelfItem[] }
 export type ApiInfo = { enabled: boolean; url: string; token: string; mcp: string; debugUrl: string }
 
-export type SyncStatus = { enabled: boolean; url: string; lastSync: number | null; lastError: string | null; busy: boolean; blocked: ('bookmark' | 'space' | 'pin' | 'snapshot' | 'note')[] }
+export type SyncGroup = 'bookmarks' | 'spaces' | 'sessions' | 'notes' | 'appearance' | 'start' | 'tabs' | 'keys' | 'search'
+export type SyncStatus = { groups: SyncGroup[]; enabled: boolean; url: string; lastSync: number | null; lastError: string | null; busy: boolean; blocked: ('bookmark' | 'space' | 'pin' | 'snapshot' | 'note')[] }
 
 export type ProfileState = { active: Profile; list: Profile[]; defaultId: string }
 
@@ -139,7 +140,7 @@ export const INVOKE_CHANNELS = [
   'bookmark:toggle', 'toast:reveal', 'toast:dismiss', 'toast:pause', 'toast:cancel', 'toast:open', 'history:clear', 'menu:history',
   'download:reveal', 'tab:move', 'tab:group', 'group:toggle', 'group:rename', 'group:menu', 'lib:list', 'lib:remove', 'block:toggle', 'block:place', 'layout:reset', 'menu:layout', 'drag:set', 'lib:close', 'block:new', 'block:open',
   'cmd:run', 'permission:answer', 'perm:list', 'perm:forget', 'favicon:get',
-  'sync:status', 'sync:enable', 'sync:now', 'sync:force', 'sync:disable', 'sync:wipe', 'sync:key',
+  'sync:status', 'sync:enable', 'sync:now', 'sync:force', 'sync:group', 'sync:disable', 'sync:wipe', 'sync:key',
   'menu:tab', 'menu:tab-list', 'menu:pin', 'menu:address', 'menu:start', 'menu:start-link', 'keys:capture', 'custom:open', 'profile:open',
   'ext:list', 'ext:install', 'ext:remove', 'ext:enable', 'ext:details', 'ext:options', 'ext:store', 'ext:update', 'ext:auto', 'side:width',
   'menu:main', 'menu:shell', 'menu:pick', 'ask:pick', 'widgets:data', 'widgets:read-done', 'weather:get', 'start:get', 'start:shelf', 'tab:card', 'stats:get', 'import:detect', 'import:run', 'cookies:ext-start', 'cookies:ext-wait', 'cookies:ext-folder', 'welcome:state', 'welcome:done', 'start:links-set', 'start:pick-image', 'start:clear-image', 'api:info', 'api:rotate', 'peek:open',
@@ -161,3 +162,7 @@ export type EventChannel = (typeof EVENT_CHANNELS)[number]
 
 export type ExtInfo = { id: string; name: string; version: string; action: boolean; enabled: boolean; builtin: boolean } // action: it has a toolbar button, so it can be pinned
 export type ExtDetails = { permissions: string[]; sites: string[]; shortcuts: { key: string; what: string }[]; options: boolean }
+
+// What the page of a note tab may call and hear (preload/note.ts): the notebook, nothing else.
+export const NOTE_INVOKE = ['notes:shot-data', 'notes:image', 'notes:put', 'notes:typing', 'notes:list', 'notes:read', 'notes:open', 'notes:new', 'notes:scroll', 'notes:meta', 'notes:remove', 'notes:copy', 'notes:export', 'nav:go'] as const
+export const NOTE_EVENTS = ['config', 'notes-changed', 'notes', 'note-show'] as const

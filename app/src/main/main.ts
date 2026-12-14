@@ -1,9 +1,10 @@
 // Gusearch main process: window, UI view, config, shortcuts, IPC. Phase 1.
 import * as electron from 'electron'
-import { displayUrl, isOwnPage, noteIdOf, noteUrl, SETTINGS_URL } from '../core/address.ts'
-import { app, powerMonitor, screen as displays, clipboard, ClipboardItem, BaseWindow, Menu, dialog, nativeImage, WebContentsView, globalShortcut, ipcMain, nativeTheme, session, shell, protocol } from 'electron'
+import { displayUrl, isOwnPage, NOTE_PAGE, noteIdOf, noteUrl, SETTINGS_URL } from '../core/address.ts'
+import { makeNotePage } from './notepage.ts'
+import { app, powerMonitor, screen as displays, clipboard, ClipboardItem, BaseWindow, Menu, dialog, nativeImage, WebContentsView, globalShortcut, ipcMain, nativeTheme, session, shell, protocol, webContents } from 'electron'
 import { appendFileSync, watch, readFileSync, readdirSync, existsSync, writeFileSync, mkdirSync, copyFileSync, rmSync, renameSync, statSync } from 'node:fs'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { networkInterfaces } from 'node:os'
 import { tokenFrom } from '../core/apiauth.ts'
@@ -57,6 +58,7 @@ import { Blocker } from './blocker.ts'
 import { BraveBlocker, braveLiveName } from './brave.ts'
 import { CLAUDE_ID, claudePreloads, setupClaude } from './claude.ts'
 import { SyncService } from './sync.ts'
+import { applySettings, hasSettings, readSettings, type SyncGroup } from '../core/syncsettings.ts'
 import { Favicons } from './favicons.ts'
 import { packLook, unpackLook } from '../core/lookpack.ts'
 import { Updater } from './updater.ts'
@@ -93,6 +95,7 @@ import { exemptHost, isExempt, MAX_EXEMPT, toggleExempt } from '../core/exempt.t
 import { underPressure } from '../core/tabs.ts'
 import { preconnectTarget } from '../core/preconnect.ts'
 import { activeProfile, addProfile, DEFAULT_PROFILE_ID, emptyProfiles, parseProfiles, profileFromArgs, removeProfile, renameProfile, setProfileColor, validProfileId, type Profiles } from '../core/profiles.ts'
+import { NOTE_INVOKE } from '../shared/types.ts'
 import type { Suggestion, ApiInfo, BlockInfo, ConfigState, DefaultBrowserState, FindState, InvokeChannel, NotesPayload, PermissionPrompt, ProfileState, Screen, SiteInfoState, StartData, Toast, NoteRow, DragItem, DropTarget } from '../shared/types.ts'
 
 // Only what the shell itself needs; the tokens live in ui/tokens.css. Duplicated here for the native caption buttons.
@@ -259,6 +262,7 @@ function applyConfigText(text: string): void {
   sendConfig()
   applyShellCss()
   sync?.schedule()
+  sync?.configChanged()
 }
 
 // Theme: "schedule" is dark between dark_from and dark_until; a timer re-checks at every full minute while it is active.
@@ -447,9 +451,21 @@ function applyNativeGlass(target: Electron.BaseWindow): void {
     }
   } catch (e) { console.warn('native glass:', e) }
 }
+// A note tab's page takes the accent of its space, as the shell around it does.
+function configForNote(state: ConfigState): ConfigState {
+  const color = ws.spaces.find((s) => s.id === tabs.currentSpace(ws.spaces[0]!.id))?.color
+  return color ? { ...state, config: { ...state.config, appearance: { ...state.config.appearance, accent: color } } } : state
+}
+function toNotePages(channel: 'config' | 'notes-changed'): void {
+  for (const s of shells) within(s, () => {
+    const payload = channel === 'config' ? configForNote(configState()) : undefined
+    for (const wc of tabs.noteViews()) wc.send(channel, payload)
+  })
+}
 function sendConfig(): void {
   const state = configState()
   send('config', state)
+  toNotePages('config')
   trackNear()
 }
 
@@ -669,7 +685,7 @@ function newNote(): void {
 }
 const collectedRows = (): CollectedRow[] => collected(notes, readLater, (u) => data.bookmarks.all().find((b) => b.u === u)?.t ?? '')
 const writeNotes = () => data.write('notes.json', JSON.stringify(notes))
-const saveNotes = () => { writeNotes(); sync?.kick() }
+const saveNotes = () => { writeNotes(); sync?.kick(); toNotePages('notes-changed') }
 const saveSnapshots = () => data.write('snapshots.json', JSON.stringify(snapshots))
 
 function hostOf(url: string): string {
@@ -677,6 +693,7 @@ function hostOf(url: string): string {
 }
 
 // ───── messaging ─────
+const NOTE_CALLS = new Set<string>(NOTE_INVOKE)
 const LIB_EVENTS = new Set(['config', 'drag']) // what the library window needs to hear
 const EVERY_WINDOW = new Set(['config', 'drag', 'profile', 'sync', 'update']) // the same in all windows
 function send(channel: string, payload?: unknown): void {
@@ -750,8 +767,14 @@ const updater = new Updater({
   onManual: (text) => toast({ id: 'upd' + Date.now(), text, done: true, ok: false }),
 })
 
-// ───── profiles: switching restarts the app with another user-data folder ─────
+// ───── profiles: each one is a process of its own. Switching starts the other one and closes this one once that window stands ─────
+// Where the window was. The process that takes over deletes it, which is the sign to leave.
+const HANDOFF = join(BASE_DIR, 'handoff.json')
+function takeHandoff(): { bounds?: Electron.Rectangle; maximized?: boolean } | undefined {
+  try { return JSON.parse(readFileSync(HANDOFF, 'utf8')) as { bounds?: Electron.Rectangle; maximized?: boolean } } catch { return undefined }
+}
 let relaunching = false
+let switching = false
 function relaunchArgs(id: string): string[] {
   const args: string[] = []
   for (let i = 1; i < process.argv.length; i++) {
@@ -766,17 +789,66 @@ function relaunchArgs(id: string): string[] {
 
 function switchProfile(id: string): void {
   const target = profiles.list.find((p) => p.id === id)
-  if (!validProfileId(id) || !target || id === profiles.active) return
-  profiles = { ...profiles, active: id }
-  writeProfiles(profiles)
-  restart(id)
+  if (switching || !validProfileId(id) || !target || id === profiles.active) return
+  switching = true
+  void handOver(id)
 }
 
-function restart(profileId: string): void {
+async function handOver(id: string): Promise<void> {
+  const before = profiles.active
+  let timer: NodeJS.Timeout | undefined
+  const stay = (e: unknown): void => {
+    clearInterval(timer)
+    console.warn('profile switch:', e)
+    rmSync(HANDOFF, { force: true })
+    profiles = { ...profiles, active: before }
+    writeProfiles(profiles)
+    switching = false
+    applyLauncher()
+    applyApi()
+    toast({ id: 'prof' + Date.now(), text: 'Das Profil ließ sich nicht öffnen', done: true, ok: false })
+  }
+  try {
+    profiles = { ...profiles, active: id }
+    writeProfiles(profiles)
+    // what only one process can hold
+    globalShortcut.unregisterAll()
+    launcherKey = ''
+    phone?.stop()
+    await api?.stop()
+    writeFileSync(HANDOFF, JSON.stringify({ bounds: win.getNormalBounds(), maximized: win.isMaximized() }))
+    // no addresses from the first start: they belong to this profile
+    const keep = process.argv.slice(app.isPackaged ? 1 : 2).filter((a) => a.startsWith('--') && !a.startsWith('--profile'))
+    const child = spawn(process.execPath, [...(app.isPackaged ? [] : [process.argv[1]!]), ...keep, `--profile=${id}`], { detached: true, stdio: 'ignore' })
+    child.on('error', stay)
+    child.unref()
+    const until = Date.now() + 20_000
+    timer = setInterval(() => {
+      if (!existsSync(HANDOFF)) { clearInterval(timer); void leave() }
+      else if (Date.now() > until) stay('no window after 20 s')
+    }, 100)
+  } catch (e) { stay(e) }
+}
+
+function saveForExit(): void {
   relaunching = true
   try { if (data && tabs && win && !win.isDestroyed()) data.flush('session.json', saveSession) } catch { /* the session is a convenience, not a must */ }
   try { saveStats() } catch { /* stats may not exist yet */ }
   try { globalShortcut.unregisterAll() } catch { /* none registered */ }
+}
+
+// app.exit skips will-quit, so what that would save and stop happens here.
+async function leave(): Promise<void> {
+  saveForExit()
+  try { saveUsage() } catch { /* usage may not exist yet */ }
+  vpn?.stop()
+  updater.holdInstall() // an installer started now would close the window that just opened
+  await session.fromPartition('persist:main').cookies.flushStore().catch(() => {})
+  app.exit(0)
+}
+
+function restart(profileId: string): void {
+  saveForExit()
   app.relaunch({ args: relaunchArgs(profileId) })
   app.exit(0)
 }
@@ -811,7 +883,7 @@ function spaceMenu(): void {
       if (r) { ws = r.w; saveWorkspace(); showSpace(r.id) }
     } },
     { label: t('Spaces verwalten …'), click: () => { setScreen('settings'); send('settings-page', 'tabs') } },
-    // profiles are separate browsers (own cookies and history), so only they still need a restart
+    // profiles are separate browsers (own cookies and history): the window is handed over to the other one
     ...(profiles.list.length > 1 ? [{ label: t('Profile'), submenu: profiles.list.map((p) => ({
       label: p.name, type: 'radio' as const, checked: p.id === profiles.active, click: () => switchProfile(p.id),
     })) }] : []),
@@ -2275,7 +2347,12 @@ const LIB_CALLS = new Set<string>(['config:state', 'block:toggle', 'block:new', 
 function registerIpc(): void {
   const on = (ch: InvokeChannel, fn: (...a: unknown[]) => unknown) =>
     ipcMain.handle(ch, (e, ...a) => {
-      const from = shells.find((s) => s.ui.webContents === e.sender)
+      let from = shells.find((s) => s.ui.webContents === e.sender)
+      // A note tab's page: Claude can run scripts there, so only the notebook's channels, and no address but the web's.
+      if (!from && NOTE_CALLS.has(ch) && e.senderFrame?.url.startsWith(NOTE_PAGE)) {
+        from = shells.find((s) => s.tabs.owns(e.sender))
+        if (ch === 'nav:go' && !/^https?:\/\//i.test(String(a[0]))) throw new Error('forbidden')
+      }
       if (!from && !(e.sender === libView?.webContents && LIB_CALLS.has(ch))) throw new Error('forbidden') // only our own UI views may call in, the library window only for what it needs
       return from ? within(from, () => fn(...a)) : fn(...a)
     })
@@ -2606,7 +2683,13 @@ function registerIpc(): void {
   on('sync:enable', (url, key) => sync.enable(str(url, 300), typeof key === 'string' ? str(key, 100) : undefined))
   on('sync:now', () => sync.now())
   on('sync:force', (kind, action) => {
-    if ((kind === 'bookmark' || kind === 'space' || kind === 'pin') && (action === 'delete' || action === 'restore')) return sync.now([{ kind, action }])
+    if ((kind === 'bookmark' || kind === 'space' || kind === 'pin' || kind === 'snapshot' || kind === 'note') && (action === 'delete' || action === 'restore')) return sync.now([{ kind, action }])
+  })
+  on('sync:group', (group, value) => {
+    const g = str(group, 20) as SyncGroup
+    // The server's settings replace the local ones when a group joins: keep what was there.
+    if (value === true && hasSettings([g]) && configText) data.write('config.before-sync.toml', configText)
+    sync.setGroup(g, value === true)
   })
   on('sync:disable', () => sync.disable())
   on('sync:wipe', () => sync.wipe())
@@ -3100,6 +3183,17 @@ function openWindow(state: SavedWindow, first: boolean, priv = false): Shell {
     },
     blockedCount: (id) => blocker.blocked(id),
     claudeMark: (id) => claude?.mark(id),
+    notePage: (id) => {
+      const ses = session.fromPartition('persist:main') // the one the extensions are in
+      if (!ses.extensions.getExtension(CLAUDE_ID) && !process.env.GUS_TEST_NOTEPAGE) return undefined
+      const view = makeNotePage(ses, id)
+      view.webContents.on('did-finish-load', () => {
+        if (!view.webContents.getURL().startsWith(NOTE_PAGE)) return
+        view.webContents.setZoomFactor(config.appearance.ui_scale / 100)
+        view.webContents.send('config', configForNote(configState()))
+      })
+      return view
+    },
     onMainNavigation: (id) => blocker.reset(id),
     onLinkHover: (url, ses) => preconnectOrigin(url, undefined, ses),
     onUrl: (url, wc) => offerExtension(url, wc),
@@ -3225,6 +3319,7 @@ function openWindow(state: SavedWindow, first: boolean, priv = false): Shell {
     tabs.create(config.tabs.home, true)
   } // otherwise no tab at all: the start page shows and "Neuer Tab" is the highlighted entry
     w.show()
+    if (first) rmSync(HANDOFF, { force: true }) // the profile before this one may close now
     if (!tabs.currentWc()) u.webContents.focus() // nothing to show: the shell holds the keyboard, so the marked address bar gets the first key
   })
   return s
@@ -3254,6 +3349,8 @@ const readNormal = <T>(fn: () => T): T => { const s = shells.find((x) => x === f
 function createWindow(): void {
   let state: SavedWindow & { windows?: SavedWindow[] } = {}
   try { state = JSON.parse(data.read('session.json') ?? '{}') } catch { /* unreadable session: start fresh */ }
+  const from = takeHandoff() // a profile switch: open where the other profile's window was
+  if (from?.bounds) state = { ...state, bounds: from.bounds, maximized: from.maximized }
 
   braveActive = existsSync(join(braveDir, 'engine.bin'))
   if (!braveActive) console.warn('blocker: Brave engine not built (`npm run brave`), using the Ghostery engine')
@@ -3302,6 +3399,16 @@ function createWindow(): void {
     changed: () => { setImmediate(() => { for (const s of shells) within(s, () => { if (!win.isDestroyed()) tabs.layout() }); pushTabs() }) },
     windowOf: (wc) => ext.windowOf(wc),
     setPanel: (wc, panel) => { const s = shellOf(wc); if (s) within(s, () => tabs.setSide(panel)) },
+    // New tab, note, settings, private tab, isolated space: the extension library cannot be told about these.
+    unseen: (tabId) => {
+      const wc = webContents.fromId(tabId), s = wc && shellOf(wc)
+      return !!s && within(s, () => {
+        const front = tabs.currentWc()
+        if (front && ext.windowOf(front)) return false
+        tell('Claude kann diese Seite nicht sehen')
+        return true
+      })
+    },
   })
   void ext.load()?.then(() => { loadBlocks(); sendConfig() }).catch((e) => console.error('extensions:', e)) // each extension with a button becomes an item of its own
   setTimeout(() => { if (autoUpdateExtensions()) void ext.update().then((n) => { if (n) { loadBlocks(); sendConfig() } }).catch((e) => console.error('extensions update:', e)) }, 30_000)
@@ -3398,6 +3505,17 @@ function openPeek(url: string, title: string): void {
 
 // IPC-Handler für Peek werden in registerIpc() verbunden (unten).
 app.on('second-instance', (_e, argv) => {
+  // Another profile hands its window over to this one, which already runs: take its place.
+  const from = takeHandoff()
+  if (from) {
+    const to = normalShell().win
+    if (from.bounds) to.setBounds(fitRect(from.bounds, electron.screen.getDisplayMatching(from.bounds).workArea, 0))
+    if (from.maximized) to.maximize()
+    to.show()
+    to.focus()
+    rmSync(HANDOFF, { force: true })
+    return
+  }
   const rest = argv.slice(1), o = launchOptions(rest)
   // Started again with nothing to open (middle click on the taskbar icon, the shortcut): another window, as in every browser.
   if (!urlsFromArgv(rest, existsSync).length && !o.newTab && !o.priv && !o.space) return openSecondWindow()
@@ -3555,7 +3673,7 @@ app.whenReady().then(async () => {
   watch(data.dir, (_ev, name) => { const n = String(name); if (n === 'themes' || n === 'blocks') watchSub(n); onFile(n) }).on('error', () => {})
   watchSub('themes'); watchSub('blocks')
   sync = new SyncService(data, {
-    read: () => ({ bookmarks: data.bookmarks.all(), spaces: ws.spaces, pins: ws.pins, snapshots, notes: notes.notes }),
+    read: (groups) => ({ bookmarks: data.bookmarks.all(), spaces: ws.spaces, pins: ws.pins, snapshots, notes: notes.notes, settings: readSettings(configText, groups) }),
     write: (s, before) => {
       if (s.notes) {
         const texts = notes.notes.map((n) => n.text).join('\n')
@@ -3565,6 +3683,7 @@ app.whenReady().then(async () => {
         const wc = tabs.currentWc()
         if (wc) void markPage(wc)
         send('notes-changed')
+      toNotePages('notes-changed')
       }
       data.bookmarks.load(s.bookmarks)
       data.saveBookmarks()
@@ -3573,6 +3692,8 @@ app.whenReady().then(async () => {
       data.write('workspace.json', JSON.stringify(ws, null, 1))
       everyShell(() => tabs.reconcile(ws.spaces.map((x) => x.id), ws.pins.map((x) => x.id)))
       pushTabs()
+      const next = applySettings(configText, before.settings ?? {}, s.settings ?? {})
+      if (next !== configText) { data.write('config.toml', next); applyConfigText(next) }
     },
     intervalMinutes: () => config.sync.interval_minutes,
     onStatus: (s) => send('sync', s),

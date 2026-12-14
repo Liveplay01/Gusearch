@@ -11,6 +11,8 @@ export type Panel = { view: WebContentsView; shows: (wcId: number) => boolean }
 export type ClaudeHost = {
   windowOf: (wc: WebContents) => BaseWindow | undefined // undefined: not a tab the extension may touch
   setPanel: (tab: WebContents, panel: Panel | null) => void
+  /** True, and says so to the person, when the page in front of them is none the extension knows: it then still takes the tab before. */
+  unseen: (tabId: number) => boolean
   /** Sign-in diagnosis (claude.log): message types and outcomes, never their content. */
   log: (line: string) => void
   /** What `mark` says about a tab may have changed. */
@@ -62,6 +64,7 @@ export function setupClaude(ses: Session, host: ClaudeHost): { close: () => void
 
   const openPanel = (tabId: number): void => {
     const wc = tab(tabId)
+    if (host.unseen(tabId)) return
     const url = new URL(paths.get(tabId) ?? 'sidepanel.html', ROOT).href
     if (!url.startsWith(ROOT)) throw new Error('not a page of this extension')
     if (panel?.id === tabId && live(panel.view)) return
@@ -97,7 +100,7 @@ export function setupClaude(ses: Session, host: ClaudeHost): { close: () => void
       if (o.enabled === false && panel && (o.tabId === undefined || o.tabId === panel.id)) closePanel()
     },
     'panel.open': (o: { tabId?: number }) => openPanel(o.tabId!),
-    'panel.closeIfOpen': (tabId: number) => { const open = panel?.id === tabId; if (open) closePanel(); return open },
+    'panel.closeIfOpen': (tabId: number) => { if (host.unseen(tabId)) return true; const open = panel?.id === tabId; if (open) closePanel(); return open },
     'panel.contexts': () => {
       const web = panel && live(panel.view)
       return web ? [{ contextType: 'SIDE_PANEL', documentUrl: web.getURL(), tabId: -1, windowId: -1, frameId: 0 }] : []

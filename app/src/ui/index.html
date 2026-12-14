@@ -372,7 +372,7 @@
 
           <section id="s-profil" data-page="profil">
             <h3>Profile</h3>
-            <p class="lede">Eigene Cookies, Erweiterungen und Verlauf je Profil. Wechseln startet neu. Zum schnellen Wechseln ohne Neustart dienen Spaces.</p>
+            <p class="lede">Eigene Cookies, Erweiterungen und Verlauf je Profil. Beim Wechseln übernimmt das andere Profil das Fenster, laufende Downloads brechen ab.</p>
             <div id="profile-list"></div>
             <div class="row"><div class="lbl"><b>Neues Profil</b><small>Höchstens 24 Zeichen</small></div>
               <div class="inline"><input class="field" id="profile-new" type="text" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Name" aria-label="Name des neuen Profils"><button class="icon-btn sm" id="profile-add" aria-label="Profil anlegen" title="Profil anlegen"><svg class="ico"><use href="#i-plus"/></svg></button></div></div>
@@ -384,7 +384,7 @@
               <div class="inline" id="imp-browsers"></div></div>
             <div class="row"><div class="lbl"><b>Lesezeichen</b><small>Datei aus Google Takeout oder aus einem anderen Browser (HTML)</small></div>
               <div class="inline"><button class="ghost solid" data-cmd="import_bookmarks">Importieren</button><button class="ghost solid" data-cmd="export_bookmarks">Exportieren</button></div></div>
-            <div class="row"><div class="lbl"><b>Passwort-Manager</b><small>Fragt nach dem Speichern und füllt Anmeldungen auf Klick aus. Aus: keine Abfragen, Gespeichertes bleibt erhalten</small></div>
+            <div class="row"><div class="lbl"><b>Passwort-Manager</b><small>Fragt nach dem Speichern und füllt Anmeldungen auf Klick aus. Aus: keine Abfragen, Gespeichertes bleibt erhalten. Bei aktiver Bitwarden-Erweiterung übernimmt Bitwarden</small></div>
               <button class="switch" role="switch" aria-checked="true" aria-label="Passwort-Manager" data-set="privacy.passwords" data-bool></button></div>
             <div class="row"><div class="lbl"><b>Passwörter</b><small>Google: passwords.google.com, Einstellungen, „Passwörter exportieren“. Dann die CSV-Datei hier wählen und danach löschen</small></div>
               <div class="inline"><button class="ghost solid" data-cmd="import_passwords">CSV importieren</button></div></div>
@@ -549,7 +549,7 @@
 
           <section id="s-sync" data-page="sync">
             <h3>Sync</h3>
-            <p class="lede">Lesezeichen, Spaces und Pins, Ende-zu-Ende verschlüsselt. Braucht einen eigenen Server (<code>docs/11-sync.md</code>).</p>
+            <p class="lede">Ende-zu-Ende verschlüsselt. Braucht einen eigenen Server (<code>docs/11-sync.md</code>).</p>
             <div id="sync-off">
               <div class="row stack"><label class="lbl" for="sync-url"><b>Serveradresse</b><small id="sync-msg">https://… (http nur für localhost)</small></label>
                 <input class="field" id="sync-url" type="text" spellcheck="false" autocomplete="off" placeholder="https://sync.example.org"></div>
@@ -562,6 +562,20 @@
               <div class="row" id="sync-error-row" hidden><div class="lbl"><b>Problem</b><small class="bad" id="sync-error"></small></div></div>
               <div class="row" id="sync-blocked-row" hidden><div class="lbl"><b>Viele Einträge fehlen lokal</b><small id="sync-blocked">Nichts wurde auf dem Server gelöscht.</small></div>
                 <div class="inline"><button class="ghost" id="sync-restore">Wiederherstellen</button><button class="ghost" id="sync-delete">Löschen übernehmen</button></div></div>
+              <h3>Was synchronisiert wird</h3>
+              <p class="lede">Gilt nur für dieses Gerät. Ausschalten löscht nichts. Beim Einschalten von Einstellungen gilt der Stand vom Server, falls dort schon einer liegt.</p>
+              <div id="sync-groups">
+                <div class="row"><div class="lbl"><b>Lesezeichen</b></div><button class="switch" type="button" role="switch" aria-checked="false" aria-label="Lesezeichen synchronisieren" data-group="bookmarks"></button></div>
+                <div class="row"><div class="lbl"><b>Spaces und Pins</b></div><button class="switch" type="button" role="switch" aria-checked="false" aria-label="Spaces und Pins synchronisieren" data-group="spaces"></button></div>
+                <div class="row"><div class="lbl"><b>Gespeicherte Sitzungen</b></div><button class="switch" type="button" role="switch" aria-checked="false" aria-label="Gespeicherte Sitzungen synchronisieren" data-group="sessions"></button></div>
+                <div class="row"><div class="lbl"><b>Notizen</b><small>Ohne Screenshots</small></div><button class="switch" type="button" role="switch" aria-checked="false" aria-label="Notizen synchronisieren" data-group="notes"></button></div>
+                <div class="row"><div class="lbl"><b>Aussehen</b><small>Theme, Akzent, Stil, Layout, Dichte und Sprache. Eigene CSS-Themes, Zoom und Leistenbreiten bleiben hier</small></div><button class="switch" type="button" role="switch" aria-checked="false" aria-label="Aussehen synchronisieren" data-group="appearance"></button></div>
+                <div class="row"><div class="lbl"><b>Startseite</b><small>Hintergrund, Uhr und Link-Auswahl. Eigene Bilder und Links bleiben hier</small></div><button class="switch" type="button" role="switch" aria-checked="false" aria-label="Startseite synchronisieren" data-group="start"></button></div>
+                <div class="row"><div class="lbl"><b>Tab-Verhalten</b><small>Schlafen, Aufräumen, neuer Tab und Gesten</small></div><button class="switch" type="button" role="switch" aria-checked="false" aria-label="Tab-Verhalten synchronisieren" data-group="tabs"></button></div>
+                <div class="row"><div class="lbl"><b>Tastenkürzel</b></div><button class="switch" type="button" role="switch" aria-checked="false" aria-label="Tastenkürzel synchronisieren" data-group="keys"></button></div>
+                <div class="row"><div class="lbl"><b>Suche und Website-Regeln</b><small>Suchmaschine, Kürzel, Umleitungen und Regeln pro Website</small></div><button class="switch" type="button" role="switch" aria-checked="false" aria-label="Suche und Website-Regeln synchronisieren" data-group="search"></button></div>
+              </div>
+              <h3>Verbindung</h3>
               <div class="row"><div class="lbl"><b>Schlüssel</b><small id="sync-key-show">Wird für weitere Geräte gebraucht. Ohne ihn sind die Daten auf dem Server nicht lesbar</small></div>
                 <button class="ghost" id="sync-reveal">Anzeigen</button></div>
               <div class="row"><div class="lbl"><b>Trennen</b><small>Lokale Daten bleiben, der Server wird nicht berührt</small></div>
