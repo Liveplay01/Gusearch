@@ -546,7 +546,7 @@ export function mountExtras(ctx: Ctx) {
       const clr = Object.assign(document.createElement('button'), { className: 'ghost', textContent: 'Standard', hidden: !p.color, title: 'Farbe des Profils zurücksetzen' })
       clr.addEventListener('click', () => void gus.invoke('profile:color', p.id, ''))
       const active = p.id === activeId
-      const sw = Object.assign(document.createElement('button'), { className: 'ghost', textContent: active ? 'Aktiv' : 'Wechseln', disabled: active, title: active ? 'Dieses Profil ist gerade offen' : 'Gusearch startet mit diesem Profil neu' })
+      const sw = Object.assign(document.createElement('button'), { className: 'ghost', textContent: active ? 'Aktiv' : 'Wechseln', disabled: active, title: active ? 'Dieses Profil ist gerade offen' : 'Das Fenster wechselt zu diesem Profil' })
       sw.addEventListener('click', () => void gus.invoke('profile:switch', p.id))
       const rm = Object.assign(document.createElement('button'), {
         className: 'ghost', textContent: 'Löschen',

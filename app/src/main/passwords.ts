@@ -9,6 +9,7 @@ import { askBox } from './menus.ts'
 type Host = { data: () => Data; win: () => BaseWindow; isPrivate: (s: Session) => boolean; say: (text: string) => void; enabled: () => boolean }
 
 const FILE = 'passwords.json'
+const BITWARDEN = 'nngceckbapebfimnlniiiahkandclblb'
 let host: Host
 const asking = new Set<string>() // origins with an open question, so one submit does not ask twice
 
@@ -21,6 +22,8 @@ const reveal = async (l: Login): Promise<string | null> => {
 function senderOrigin(e: IpcMainEvent | IpcMainInvokeEvent): string | null {
   const frame = e.senderFrame
   if (!host.enabled() || !frame || frame !== e.sender.mainFrame || host.isPrivate(e.sender.session)) return null
+  // Bitwarden saves and fills where it runs: a second prompt is noise, and our older copy of a password could be stale.
+  if (e.sender.session.extensions.getExtension(BITWARDEN)) return null
   return loginOrigin(frame.url)
 }
 

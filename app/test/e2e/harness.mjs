@@ -2,9 +2,9 @@
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { chromium } from 'playwright-core'
 
@@ -46,11 +46,12 @@ function toSecondScreen(pid) {
   try { execFileSync('powershell', ['-NoProfile', '-Command', ps], { stdio: 'ignore' }) } catch { /* the window stays where it is */ }
 }
 
-export async function launch({ port, env = {}, pages = {}, args = [], config = '', vpn = false }) {
+export async function launch({ port, env = {}, pages = {}, args = [], config = '', vpn = false, files = {} }) {
   const profile = mkdtempSync(join(tmpdir(), 'gus-e2e-'))
   // The VPN is off by default; `vpn: true` switches it on in the test profile.
   const base = config || readFileSync(join(appDir, 'defaults', 'config.toml'), 'utf8')
   writeFileSync(join(profile, 'config.toml'), vpn ? base.replace(/^vpn\s*=\s*false/m, 'vpn = true') : base)
+  for (const [name, text] of Object.entries(files)) { mkdirSync(dirname(join(profile, name)), { recursive: true }); writeFileSync(join(profile, name), text) }
   const server = createServer((req, res) => {
     const html = pages[req.url?.split('?')[0] ?? ''] ?? '<title>404</title>'
     res.writeHead(200, { 'content-type': 'text/html' }).end(html)

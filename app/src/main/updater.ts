@@ -96,6 +96,11 @@ export class Updater {
     } catch (e) { this.fail(e) }
   }
 
+  /** This exit must not run a downloaded installer; the next one does. */
+  holdInstall(): void {
+    if (this.lib) this.lib.autoInstallOnAppQuit = false
+  }
+
   install(): void {
     if (this.state.phase !== 'ready') return
     // Silent: no installer wizard between the click and the new version. forceRunAfter starts Gusearch again by itself.

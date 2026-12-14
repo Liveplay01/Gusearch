@@ -1289,3 +1289,5 @@ select.pick[aria-expanded='true'] { border-color: var(--text); }
 .ask p { max-height: 40vh; margin: var(--s2) 0 0; overflow: auto; color: var(--text-secondary); font-size: var(--t-sm); line-height: 1.55; white-space: pre-line; overflow-wrap: anywhere; }
 .ask-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s2); margin-top: var(--s6); }
 .ask .ghost { min-height: 36px; padding: 0 var(--s4); }
+
+#sync-on h3 { margin-top: var(--s6); }

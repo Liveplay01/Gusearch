@@ -106,6 +106,8 @@ export function completeDomain(input: string): string | null {
 export const SETTINGS_URL = 'gusearch://settings'
 // A note tab is the same kind of tab, one per open note.
 const NOTE_PREFIX = 'gusearch://note/'
+/** What the page of a note tab is served as when Claude for Chrome is installed (main/notepage.ts); it never reaches the network. */
+export const NOTE_PAGE = 'https://notes.gusearch.invalid/'
 export const noteUrl = (id: string): string => NOTE_PREFIX + id
 export const noteIdOf = (url: string): string | null => (url.startsWith(NOTE_PREFIX) ? url.slice(NOTE_PREFIX.length) : null)
 /** Pages the shell draws itself: no renderer, nothing to copy, bookmark or split. */

@@ -5,7 +5,7 @@ import { shouldTranslatePage, siteOf, textFragmentUrl } from '../core/urltools.t
 import { planMenu, selectionKind, selectionResult, type Section } from '../core/contextmenu.ts'
 import type { TidyTab } from '../core/tidy.ts'
 import { maxAwakeFor, needsTrim, nextActiveAfterClose, overflowToSleep, shouldSleep, sleepMinutesFor } from '../core/tabs.ts'
-import { isOwnPage, noteUrl, resolveInput, SETTINGS_URL } from '../core/address.ts'
+import { isOwnPage, NOTE_PAGE, noteIdOf, noteUrl, resolveInput, SETTINGS_URL } from '../core/address.ts'
 import { cleanUrl } from '../core/cleanlink.ts'
 import { applyRewrite, type Rewrite } from '../core/rewrite.ts'
 import { popupAllowed } from '../core/popups.ts'
@@ -97,6 +97,7 @@ export type TabHost = {
   restack?: () => void // views that float above the page go back on top
   blockedCount?: (wcId: number) => number
   claudeMark?: (wcId: number) => TabInfo['claude']
+  notePage?: (id: string) => WebContentsView | undefined // a note tab as a page of its own; undefined: the shell draws it
   onMainNavigation?: (wcId: number) => void
   onFavicon?: (wc: WebContents, urls: string[], priv: boolean) => void
   onPageReady?: (wc: WebContents) => void
@@ -350,6 +351,18 @@ export class TabManager {
     if (!child) wc.loadURL(url).catch(() => {}) // noopener: Chromium made no child to adopt
     this.activate(id)
     return wc
+  }
+
+  private makeNoteView(t: Tab): void {
+    const id = noteIdOf(t.url)
+    const view = id === null || t.priv ? undefined : this.h.notePage?.(id)
+    if (!view) return
+    t.view = view
+    const wc = view.webContents
+    wc.on('before-input-event', (e, input) => { if (input.type === 'keyDown' && this.h.onKey(input, wc)) e.preventDefault() })
+    // Claude navigating away from a note: the tab becomes an ordinary one.
+    wc.on('did-navigate', (_e, url) => { if (t.view === view && url !== 'about:blank' && !url.startsWith(NOTE_PAGE)) this.navigate(url, t.id) })
+    this.h.onViewCreated?.(wc)
   }
 
   private makeView(t: Tab, popup?: WebContents): void {
@@ -667,6 +680,7 @@ export class TabManager {
     if (!t || !isOwnPage(t.url) || t.url === SETTINGS_URL) return false
     t.url = noteUrl(id)
     t.title = title
+    t.view?.webContents.send('note-show', id)
     this.h.onChange()
     return true
   }
@@ -785,6 +799,9 @@ export class TabManager {
     if (t && hasPage(t.url)) this.create(t.url, true, t.title, { priv: t.priv, spaceId: t.spaceId, afterTabId: t.id })
   }
 
+  /** The note pages of this window, for what the notebook has to hear. */
+  noteViews(): WebContents[] { return [...this.tabs.values()].flatMap((t) => (t.view && isOwnPage(t.url) ? [t.view.webContents] : [])) }
+
   owns(wc: WebContents): boolean { return this.idByWc(wc) !== undefined }
   /** The window is going away: its pages go with it. */
   dispose(): void {
@@ -838,6 +855,7 @@ export class TabManager {
     } else if (t.view && this.h.autoPip?.()) {
       void t.view.webContents.executeJavaScript(AUTO_PIP_EXIT, true).catch(() => {})
     }
+    if (!t.view) this.makeNoteView(t)
     this.h.onFind({ open: false, active: 0, total: 0 })
     if (t.view) this.h.onActivated?.(t.view.webContents)
     this.syncVisibility()
@@ -861,7 +879,7 @@ export class TabManager {
     if (!t) { this.create(input, true); return }
     const url = this.resolve(input, t.spaceId)
     if (url === BLANK) return
-    if (isOwnPage(t.url)) t.title = '' // the tab turns into a normal page
+    if (isOwnPage(t.url)) { t.title = ''; this.destroyView(t) } // the tab turns into a normal page
     t.url = url
     t.lastActive = Date.now()
     const woken = !t.view
@@ -905,7 +923,8 @@ export class TabManager {
   private destroyView(t: Tab): void {
     if (!t.view) return
     this.h.win.contentView.removeChildView(t.view)
-    t.view.webContents.close()
+    // A note page saves what was typed last on its way out.
+    t.view.webContents.close({ waitForBeforeUnload: isOwnPage(t.url) })
     t.view = null
   }
 
@@ -1047,7 +1066,7 @@ export class TabManager {
   // The tab's session changed: drop the page so it loads again with the right cookies.
   recreateView(id: number): void {
     const t = this.tabs.get(id)
-    if (!t?.view) return
+    if (!t?.view || isOwnPage(t.url)) return
     this.destroyView(t)
     if (t.id === this.active && t.url !== BLANK) { this.makeView(t); t.view!.webContents.loadURL(t.url).catch(() => {}); this.syncVisibility() }
     this.h.onChange()
@@ -1055,7 +1074,7 @@ export class TabManager {
 
   recreateSpaceViews(spaceId: string): void {
     for (const t of this.tabs.values()) {
-      if (t.spaceId !== spaceId || t.priv || !t.view) continue
+      if (t.spaceId !== spaceId || t.priv || !t.view || isOwnPage(t.url)) continue
       this.destroyView(t)
       if (t.id === this.active && t.url !== BLANK) { this.makeView(t); t.view!.webContents.loadURL(t.url).catch(() => {}); this.syncVisibility() }
     }

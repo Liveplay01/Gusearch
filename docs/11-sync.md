@@ -4,7 +4,20 @@ Der Client ist gebaut ([app/src/core/sync.ts](../app/src/core/sync.ts), [crypto.
 
 ## Was synchronisiert wird
 
-Lesezeichen, Spaces, Pins, gespeicherte Sitzungen und Notizen (ohne Screenshots). **Nie:** Verlauf, Passwörter, alles aus privaten Tabs, offene Tabs, Konfiguration. Wurde eine Notiz auf zwei Geräten geändert, bleiben beide Fassungen als zwei Notizen.
+Jede Gruppe hat unter Einstellungen › Sync einen Schalter, der nur für dieses Gerät gilt.
+
+| Gruppe | Inhalt | Standard |
+|---|---|---|
+| Lesezeichen, Spaces und Pins, Sitzungen, Notizen | ohne Screenshots | an |
+| Aussehen | Theme, Akzent, Stil, Icon, Layout, Dichte, Tab-Form, Sprache | aus |
+| Startseite | Hintergrund-Vorlage, Uhr, Regal, Link-Art, Zuletzt besucht | aus |
+| Tab-Verhalten | Schlafen, Aufräumen, neuer Tab, Gesten | aus |
+| Tastenkürzel | alle Kürzel | aus |
+| Suche und Website-Regeln | Suchmaschine, `[[keywords]]`, `[[rewrites]]`, `[[sites]]` | aus |
+
+Die erlaubten Schlüssel stehen als Liste in [syncsettings.ts](../app/src/core/syncsettings.ts). **Nie:** Verlauf, Passwörter, alles aus privaten Tabs, offene Tabs, KI-Schlüssel, API und Debug-Ports, Download-Ordner, Proxy/VPN und die übrigen Datenschutz-Schalter, Zoom, Leistenbreiten, eigene CSS-Themes und Bilder.
+
+Einstellungen laufen als ein Datensatz pro Schlüssel (Listen wie `[[sites]]` als Ganzes). Wird eine Gruppe eingeschaltet, gilt der Stand vom Server, falls dort einer liegt; vorher wird `config.toml` nach `config.before-sync.toml` kopiert. Ausschalten löscht nichts; wieder eingeschaltet, werden beide Seiten zusammengeführt. Wurde eine Notiz auf zwei Geräten geändert, bleiben beide Fassungen als zwei Notizen.
 
 ## Schlüssel
 

@@ -2,15 +2,16 @@
 import { randomBytes } from 'node:crypto'
 import { safeStorage } from 'electron'
 import { deriveKeys, newKey } from '../core/crypto.ts'
-import { syncOnce, type LocalState, type Meta, type RecordKind } from '../core/sync.ts'
+import { groupOf, syncOnce, type LocalState, type Meta, type RecordKind } from '../core/sync.ts'
+import { DEFAULT_GROUPS, hasSettings, SYNC_GROUPS, type SyncGroup } from '../core/syncsettings.ts'
 import { HttpTransport, checkServerUrl } from '../core/transport.ts'
 import type { SyncStatus } from '../shared/types.ts'
 import type { Data } from './data.ts'
 
-type Saved = { url: string; keyEnc: string; device: string; rev: number; meta: Meta; lastSync: number | null }
+type Saved = { url: string; keyEnc: string; device: string; rev: number; meta: Meta; lastSync: number | null; groups?: SyncGroup[] }
 
 export type SyncHost = {
-  read: () => LocalState
+  read: (groups: SyncGroup[]) => LocalState
   write: (s: LocalState, before: LocalState) => void // `before` is what the pass started from: edits made meanwhile must survive
   intervalMinutes: () => number
   onStatus: (s: SyncStatus) => void
@@ -21,7 +22,7 @@ export class SyncService {
   private device: string
   private busy = false
   private lastError: string | null = null
-  private blocked: RecordKind[] = []
+  private blocked: Exclude<RecordKind, 'setting'>[] = []
   private timer?: NodeJS.Timeout
   private kickTimer?: NodeJS.Timeout
   private data: Data
@@ -35,8 +36,26 @@ export class SyncService {
   }
 
   status(): SyncStatus {
-    return { enabled: !!this.saved, url: this.saved?.url ?? '', lastSync: this.saved?.lastSync ?? null, lastError: this.lastError, busy: this.busy, blocked: this.blocked }
+    return { enabled: !!this.saved, url: this.saved?.url ?? '', lastSync: this.saved?.lastSync ?? null, lastError: this.lastError, busy: this.busy, blocked: this.blocked, groups: this.groups() }
   }
+
+  private groups(): SyncGroup[] { return this.saved?.groups ?? DEFAULT_GROUPS }
+
+  // Switching a group forgets what was synced for it and reads the server from the start, so joining merges and never deletes.
+  setGroup(group: string, on: boolean): void {
+    const s = this.saved
+    if (!s || !SYNC_GROUPS.includes(group as SyncGroup) || this.groups().includes(group as SyncGroup) === on) return
+    const groups = SYNC_GROUPS.filter((g) => (g === group ? on : this.groups().includes(g)))
+    // A new object: a pass that is running right now sees it and throws its result away.
+    this.saved = { ...s, groups, rev: 0, meta: Object.fromEntries(Object.entries(s.meta).filter(([id]) => groupOf(id) !== group)) }
+    this.blocked = []
+    this.persist()
+    this.emit()
+    this.kick()
+  }
+
+  // config.toml changed: only worth a pass while settings sync.
+  configChanged(): void { if (hasSettings(this.groups())) this.kick() }
 
   private emit(): void { this.host.onStatus(this.status()) }
   private persist(): void { if (this.saved) this.data.write('sync.json', JSON.stringify(this.saved)) }
@@ -107,8 +126,10 @@ export class SyncService {
     this.busy = true
     this.emit()
     try {
-      const before = this.host.read()
-      const r = await syncOnce({ transport: new HttpTransport(s.url, deriveKeys(key).token), keys: deriveKeys(key), device: s.device, rev: s.rev, meta: s.meta, state: before, now: Date.now(), force })
+      const groups = this.groups()
+      const before = this.host.read(groups)
+      const r = await syncOnce({ transport: new HttpTransport(s.url, deriveKeys(key).token), keys: deriveKeys(key), device: s.device, rev: s.rev, meta: s.meta, state: before, now: Date.now(), groups, force })
+      if (s !== this.saved) { this.kick(); return } // switched off, or a group was switched, while this pass ran
       if (r.applied > 0) this.host.write(r.state, before)
       s.rev = r.rev
       s.meta = r.meta
