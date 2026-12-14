@@ -43,7 +43,6 @@ builtin_keywords = true   # true = fertige Kürzel: yt (YouTube), wp und wpen (W
 auto_sleep = true           # automatische Schlaf-Funktion mit Zeitlimit und Tab-Limit
 sleep_after_minutes = 10   # 0 = Tabs nie schlafen legen
 share_site_process = true   # Tabs derselben Website teilen einen Prozess: spart rund 14 MB je weiterem Tab. Ein Absturz trifft dann alle Tabs dieser Website. Gilt nach Neustart
-max_awake = 8              # höchstens so viele Tabs gleichzeitig wach, der am längsten ungenutzte schläft zuerst (0 = unbegrenzt)
 restore_session = true
 sleep_pinned = false        # true = auch angepinnte Tabs und Essentials legen sich von selbst schlafen
 close_after_hours = 0      # 0 = nie. Sonst schließen Tabs, die so viele Stunden nicht angesehen wurden (nicht: gepinnt, wach gehalten, mit Ton). Strg+Umschalt+T holt sie zurück

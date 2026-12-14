@@ -22,7 +22,7 @@ export type Config = {
   start: { background: 'none' | 'dawn' | 'ocean' | 'forest' | 'dusk' | 'graphite' | 'image'; links: 'bookmarks' | 'custom' | 'off'; clock: boolean; shelf: boolean; recent: boolean }
   api: { enabled: boolean; port: number; allow_control: boolean; remote_debugging: boolean; debug_port: number }
   search: { engine: string; mail: string; translate: string; auto_translate: boolean; builtin_keywords: boolean }
-  tabs: { auto_sleep: boolean; sleep_after_minutes: number; max_awake: number; restore_session: boolean; sleep_pinned: boolean; close_after_hours: number; auto_pip: boolean; mouse_gestures: boolean; new_tab: 'page' | 'float'; home: string; tidy_after_hours: number; pin_links: 'tab' | 'peek'; share_site_process: boolean }
+  tabs: { auto_sleep: boolean; sleep_after_minutes: number; restore_session: boolean; sleep_pinned: boolean; close_after_hours: number; auto_pip: boolean; mouse_gestures: boolean; new_tab: 'page' | 'float'; home: string; tidy_after_hours: number; pin_links: 'tab' | 'peek'; share_site_process: boolean }
   privacy: { https_upgrade: boolean; blocker: boolean; tracker_blocker: boolean; clean_links: boolean; block_popups: boolean; proxy: string; update_lists: boolean; vpn: boolean; vpn_country: string; send_gpc: boolean; fingerprint_shield: boolean; block_third_party_cookies: boolean; clear_on_exit: boolean; screen_time: boolean; preconnect: boolean; passwords: boolean }
   web: { spellcheck: string }
   downloads: { dir: string; ask: boolean; sort: boolean }
@@ -94,7 +94,6 @@ const SCHEMA: Record<string, Record<string, Rule>> = {
   tabs: {
     auto_sleep: { t: 'bool', def: true },
     sleep_after_minutes: { t: 'int', min: 0, max: 1440, def: 10 },
-    max_awake: { t: 'int', min: 0, max: 64, def: 8 },
     share_site_process: { t: 'bool', def: true },
     restore_session: { t: 'bool', def: true },
     sleep_pinned: { t: 'bool', def: false },
@@ -174,6 +173,8 @@ export function defaults(): Config {
   c.gestures = {}
   return c as unknown as Config
 }
+
+const RETIRED = new Set(['tabs.max_awake']) // gone, but still in people's files: ignored without a warning
 
 function check(rule: Rule, v: unknown): string | null {
   switch (rule.t) {
@@ -303,6 +304,7 @@ export function loadConfig(text: string): Loaded {
       }
       const rule = rules![key]
       if (sec === 'privacy' && key === 'brave_engine') continue // the switch of the Brave experiment: it is the blocker now
+      if (!rule && RETIRED.has(`${sec}.${key}`)) continue
       if (!rule) { issues.push({ level: 'warning', message: `Unbekannter Schlüssel ${sec}.${key}${didYouMean(key, Object.keys(rules!))}`, line }); continue }
       const problem = check(rule, value)
       if (problem) issues.push({ level: 'error', message: `${sec}.${key}: ${problem}`, line })

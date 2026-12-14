@@ -1,5 +1,5 @@
 // Pinned tabs and their folders. A folder is a path on its pins (`folder`), so it lives, syncs and vanishes with them. Pure.
-import { MAX_ESSENTIALS, type Pin, type Workspace } from './spaces.ts'
+import { cleanLook, MAX_ESSENTIALS, type FolderLook, type Pin, type Workspace } from './spaces.ts'
 
 export const MAX_FOLDER_DEPTH = 6
 export const MAX_FOLDER_NAME = 60
@@ -12,9 +12,29 @@ export const isUnder = (folder: string[] | undefined, path: string[]): boolean =
 const sameFolder = (a: string[], b: string[]): boolean => a.length === b.length && isUnder(a, b)
 const inFolder = (p: Pin, spaceId: string, path: string[]): boolean => !p.essential && p.spaceId === spaceId && isUnder(p.folder, path)
 
-function withFolder(p: Pin, folder: string[]): Pin {
-  const { folder: _old, ...rest } = p
-  return folder.length ? { ...rest, folder: folder.slice(0, MAX_FOLDER_DEPTH) } : rest
+// `looks` runs along the folder path (looks[i] belongs to folder[i]), so a folder's symbol and colour move, sync and vanish with its pins.
+const looksOf = (p: Pin): FolderLook[] => (p.folder ?? []).map((_, i) => p.looks?.[i] ?? {})
+
+export function folderLook(pins: Pin[], spaceId: string, path: string[]): FolderLook {
+  for (const p of pins) {
+    const look = inFolder(p, spaceId, path) ? p.looks?.[path.length - 1] : undefined
+    if (look?.icon || look?.color) return look
+  }
+  return {}
+}
+const pathLooks = (pins: Pin[], spaceId: string, path: string[]): FolderLook[] => path.map((_, i) => folderLook(pins, spaceId, path.slice(0, i + 1)))
+
+function withFolder(p: Pin, folder: string[], looks: FolderLook[] = []): Pin {
+  const { folder: _old, looks: _looks, ...rest } = p
+  if (!folder.length) return rest
+  const kept = looks.slice(0, Math.min(folder.length, MAX_FOLDER_DEPTH))
+  return { ...rest, folder: folder.slice(0, MAX_FOLDER_DEPTH), ...(kept.some((l) => l.icon || l.color) ? { looks: kept } : {}) }
+}
+
+export function setFolderLook(w: Workspace, spaceId: string, path: string[], look: FolderLook): Workspace {
+  if (!path.length) return w
+  const next = cleanLook(look)
+  return { ...w, pins: w.pins.map((p) => (inFolder(p, spaceId, path) ? withFolder(p, p.folder!, looksOf(p).map((l, i) => (i === path.length - 1 ? next : l))) : p)) }
 }
 
 export type PinNode = { pin: Pin } | { name: string; path: string[]; items: PinNode[] }
@@ -73,7 +93,7 @@ export function placePin(w: Workspace, id: string, to: PinPlace): Workspace | nu
   if (to.essential && !pin.essential && w.pins.filter((p) => p.essential).length >= MAX_ESSENTIALS) return null
   const folder = to.essential ? [] : cleanFolder(to.folder)
   const { essential: _old, ...rest } = pin
-  const next = withFolder(to.essential ? { ...rest, essential: true } : { ...rest, spaceId: to.spaceId }, folder)
+  const next = withFolder(to.essential ? { ...rest, essential: true } : { ...rest, spaceId: to.spaceId }, folder, pathLooks(w.pins, to.spaceId, folder))
   return { ...w, pins: insert(w.pins.filter((p) => p.id !== id), [next], to.spaceId, folder, to.before) }
 }
 
@@ -84,7 +104,8 @@ export function moveFolder(w: Workspace, spaceId: string, path: string[], parent
   if (!members.length || members.some((p) => p.id === before)) return w
   const name = path[path.length - 1]!
   const target = [...parent, sameFolder(parent, path.slice(0, -1)) ? name : freeFolderName(w, spaceId, parent, name)]
-  const moved = members.map((p) => withFolder(p, [...target, ...p.folder!.slice(path.length)]))
+  const above = pathLooks(w.pins, spaceId, parent)
+  const moved = members.map((p) => withFolder(p, [...target, ...p.folder!.slice(path.length)], [...above, ...looksOf(p).slice(path.length - 1)]))
   return { ...w, pins: insert(w.pins.filter((p) => !members.includes(p)), moved, spaceId, parent, before) }
 }
 
@@ -92,7 +113,7 @@ export function renameFolder(w: Workspace, spaceId: string, path: string[], name
   const n = cleanFolderName(name)
   if (!n || !path.length || n === path[path.length - 1]) return w
   const target = [...path.slice(0, -1), freeFolderName(w, spaceId, path.slice(0, -1), n)]
-  return { ...w, pins: w.pins.map((p) => (inFolder(p, spaceId, path) ? withFolder(p, [...target, ...p.folder!.slice(path.length)]) : p)) }
+  return { ...w, pins: w.pins.map((p) => (inFolder(p, spaceId, path) ? withFolder(p, [...target, ...p.folder!.slice(path.length)], looksOf(p)) : p)) }
 }
 
 export const removeFolder = (w: Workspace, spaceId: string, path: string[]): Workspace =>

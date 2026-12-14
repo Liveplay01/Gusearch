@@ -3,6 +3,7 @@ import { displayUrl } from '../core/address.ts'
 import { newNoteId } from '../core/notes.ts'
 import { createEditor, type Format, type ListKind, type NoteEditor } from './editor.ts'
 import { translateCurrent as t } from './i18n.ts'
+import { mountNotesMenu } from './notesmenu.ts'
 import type { Note, NoteRow, NotesPayload } from '../shared/types.ts'
 
 type Deps = {
@@ -75,6 +76,7 @@ export function mountNotes({ gus, setShown, reportRect, svg, confirm, activeNote
 
   function card(id: string, url: string) {
     const root = el('article', { className: 'note-card' })
+    root.dataset.id = id
     const quote = el('button', { type: 'button', className: 'note-quote', hidden: true })
     const area = el('div', { className: 'notes-area' })
     const rm = el('button', { type: 'button', className: 'ghost note-rm', title: 'Löschen' })
@@ -207,6 +209,7 @@ export function mountNotes({ gus, setShown, reportRect, svg, confirm, activeNote
     const item = (f: Filter, label: string, count: number, icon?: string) => {
       const b = el('button', { type: 'button', className: 'nf-item' })
       if (icon) b.append(svg(icon))
+      if (f.kind === 'folder') b.dataset.folder = f.value
       b.append(el('span', { textContent: label }), el('small', { textContent: String(count) }))
       if (f.kind === filter.kind && f.value === filter.value) b.setAttribute('aria-current', 'true')
       b.addEventListener('click', () => { filter = f; renderBook() })
@@ -215,6 +218,7 @@ export function mountNotes({ gus, setShown, reportRect, svg, confirm, activeNote
     const add = el('button', { type: 'button', className: 'nf-item nf-add' })
     add.append(svg('i-plus'), el('span', { textContent: 'Neuer Ordner' }))
     add.addEventListener('click', () => {
+      if (!add.isConnected) return
       const input = el('input', { className: 'field nf-name', maxLength: 60, placeholder: 'Name des Ordners' })
       input.setAttribute('aria-label', 'Name des Ordners')
       const done = (take: boolean) => {
@@ -360,6 +364,24 @@ export function mountNotes({ gus, setShown, reportRect, svg, confirm, activeNote
     $('tools-table').hidden = !s.table
   }
   document.addEventListener('selectionchange', showState)
+
+  mountNotesMenu([$('note-screen'), drawer], {
+    gus,
+    editorAt: (node) => (sheet?.rich.root.contains(node) ? sheet.rich : [...cards.values()].find((c) => c.ed.rich.root.contains(node))?.ed.rich),
+    flush: () => { sheet?.flush(); for (const c of cards.values()) c.ed.flush() },
+    sheetId: () => (open ? sheet?.id : undefined),
+    folders,
+    folderOf: (id) => rows.find((r) => r.id === id)?.folder ?? '',
+    newFolder: () => $('nb-folders').querySelector<HTMLElement>('.nf-add')?.click(),
+    removed: (id) => {
+      cards.get(id)?.root.remove(); cards.delete(id); refreshDrawer()
+      if (sheet?.id !== id) { refreshBook(); return }
+      const next = order[order.indexOf(id) + 1] ?? order[order.indexOf(id) - 1]
+      sheet = undefined // nothing left to save
+      void (next ? gus.invoke('notes:open', next, true) : gus.invoke('notes:new')).then(() => follow())
+    },
+    moved: () => refreshBook(),
+  })
 
   gus.on('notes-changed', () => { refreshBook(); refreshDrawer() })
   window.addEventListener('beforeunload', () => { sheet?.flush(); for (const c of cards.values()) c.ed.flush() })

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { parseAccel, matches, label } from '../../src/core/keys.ts'
-import { nextActiveAfterClose, overflowToSleep, shouldSleep } from '../../src/core/tabs.ts'
+import { nextActiveAfterClose, shouldSleep } from '../../src/core/tabs.ts'
 import { History, Bookmarks } from '../../src/core/history.ts'
 import { suggest } from '../../src/core/suggest.ts'
 import type { TabInfo } from '../../src/shared/types.ts'
@@ -37,14 +37,6 @@ test('sleep rules', () => {
   assert.equal(shouldSleep({ ...t, awake: false }, 99e9, 20), false)
 })
 
-test('awake cap sleeps the least recently used idle tabs and never the protected ones', () => {
-  const t = (id: number, lastActive: number, keep = false) => ({ id, lastActive, keep })
-  assert.deepEqual(overflowToSleep([t(1, 5), t(2, 1), t(3, 9)], 3), [])
-  assert.deepEqual(overflowToSleep([t(1, 5), t(2, 1), t(3, 9)], 0), [], '0 = no cap')
-  assert.deepEqual(overflowToSleep([t(1, 5), t(2, 1), t(3, 9)], 2), [2])
-  assert.deepEqual(overflowToSleep([t(1, 5), t(2, 1), t(3, 9, true)], 1), [2, 1])
-  assert.deepEqual(overflowToSleep([t(1, 5, true), t(2, 1, true), t(3, 9, true)], 1), [], 'protected tabs may exceed the cap')
-})
 
 test('history.get returns the stored visit without copying the list', () => {
   const h = new History()

@@ -25,9 +25,13 @@ export type TabInfo = {
   groupId?: string
   priv: boolean
   keepAwake?: boolean
+  paged?: true // a note tab drawn by a page of its own (main/notepage.ts), over the shell
   themeColor?: string
   error?: { title: string; hint: string }
 }
+
+/** An entry of the notebook's right-click menu (ui/notesmenu.ts → main/notesmenu.ts). */
+export type NoteMenuItem = 'sep' | { label: string; id?: string; enabled?: boolean; sub?: NoteMenuItem[] }
 
 /** What the sidebar lets the person drag, and where it can land. */
 export type DragItem = { kind: 'tab'; id: number } | { kind: 'pin'; id: string } | { kind: 'folder'; path: string[] } | { kind: 'group'; id: string }
@@ -131,7 +135,7 @@ export type NotesPayload = {
 
 // Everything the UI may ask main to do. Anything else is rejected in the preload and in main.
 export const INVOKE_CHANNELS = [
-  'tab:new', 'tab:new-private', 'tab:hint', 'tab:activate', 'tab:close', 'tab:reopen', 'tab:mute', 'tab:rename', 'tab:split-with', 'win:min', 'win:max', 'win:close', 'win:new',
+  'tab:new', 'tab:new-private', 'tab:hint', 'tab:activate', 'tab:close', 'tab:unload', 'folder:look', 'notes:menu', 'notes:edit', 'tab:reopen', 'tab:mute', 'tab:rename', 'tab:split-with', 'win:min', 'win:max', 'win:close', 'win:new',
   'space:set', 'space:menu', 'space:add', 'space:rename', 'space:remove', 'space:isolate', 'space:color', 'space:search-engine', 'space:sleep-after', 'pin:toggle', 'pin:open', 'pin:remove', 'pin:rename', 'folder:rename', 'menu:folder', 'item:move',
   'nav:go', 'nav:back', 'nav:forward', 'nav:reload', 'nav:stop',
   'screen:set', 'page:rect', 'suggest', 'split:ratio', 'peek:keep', 'peek:close', 'clipboard:copy', 'ui:top', 'ui:float', 'shield:menu', 'toast:paint',
@@ -164,5 +168,5 @@ export type ExtInfo = { id: string; name: string; version: string; action: boole
 export type ExtDetails = { permissions: string[]; sites: string[]; shortcuts: { key: string; what: string }[]; options: boolean }
 
 // What the page of a note tab may call and hear (preload/note.ts): the notebook, nothing else.
-export const NOTE_INVOKE = ['notes:shot-data', 'notes:image', 'notes:put', 'notes:typing', 'notes:list', 'notes:read', 'notes:open', 'notes:new', 'notes:scroll', 'notes:meta', 'notes:remove', 'notes:copy', 'notes:export', 'nav:go'] as const
+export const NOTE_INVOKE = ['notes:menu', 'notes:edit', 'notes:shot-data', 'notes:image', 'notes:put', 'notes:typing', 'notes:list', 'notes:read', 'notes:open', 'notes:new', 'notes:scroll', 'notes:meta', 'notes:remove', 'notes:copy', 'notes:export', 'nav:go'] as const
 export const NOTE_EVENTS = ['config', 'notes-changed', 'notes', 'note-show'] as const
