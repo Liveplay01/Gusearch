@@ -9,3 +9,6 @@ spikes/**/preload.bundle.js
 .playwright-mcp/
 .impeccable/
 app/_min.mjs
+
+# Sync server: a repository of its own
+Gusearch-Sync/
