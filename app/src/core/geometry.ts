@@ -18,3 +18,10 @@ export function snap(width: number, points: Snap[], reach = 12): { width: number
   const near = points.find((p) => Math.abs(p.at - width) <= reach)
   return near ? { width: near.at, name: near.name } : { width: Math.round(width), name: '' }
 }
+
+/** A hidden sidebar (or tab strip on top) shows while the pointer is at that edge and stays while the pointer is over it. */
+export function revealNext(open: boolean, side: 'left' | 'right' | 'top', p: { x: number; y: number }, b: { x: number; y: number; width: number; height: number }, size: number): boolean {
+  if (p.x < b.x || p.x >= b.x + b.width || p.y < b.y || p.y >= b.y + b.height) return false
+  const depth = side === 'left' ? p.x - b.x : side === 'right' ? b.x + b.width - 1 - p.x : p.y - b.y
+  return open ? depth < size + 24 : depth <= 3
+}

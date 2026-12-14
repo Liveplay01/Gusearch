@@ -36,17 +36,10 @@ cpSync('chrome-export', 'dist/chrome-export', { recursive: true }) // the extens
 // the relay-operator tool tor-gencert, the docs and the IPv6 country table (geoip6, 17 MB; torrc only passes it when present) stay out.
 const torSkip = /[\\/](pluggable_transports|docs)([\\/]|$)|tor-gencert|geoip6$/
 if (existsSync('vendor/tor')) cpSync('vendor/tor', 'dist/tor', { recursive: true, filter: (p) => !torSkip.test(p) })
-// uBlock Origin; `npm run ubo` fetches it. Without it the built-in blocker covers every tab.
-if (existsSync('vendor/ubo')) {
-  cpSync('vendor/ubo', 'dist/ubo', { recursive: true })
-  // The extension library hands out storage.local as storage.managed, and uBlock caches managed storage inside
-  // storage.local: it doubled on every start until the app ran out of memory. Gusearch has no managed storage.
-  const webext = 'dist/ubo/js/webext.js', source = readFileSync(webext, 'utf8')
-  const patched = source.replace('chrome.storage.managed instanceof Object', 'false')
-  if (patched === source) throw new Error('uBlock: the storage.managed check is gone, see build.mjs')
-  writeFileSync(webext, patched)
-  await build({ ...common, entryPoints: ['src/preload/ubo-control.ts'], outfile: 'dist/ubo/js/gusearch.js', platform: 'browser', format: 'esm', target: 'chrome140', external: ['./background.js', './broadcast.js'] })
-}
+// The blocker: Brave's engine, `npm run brave` builds it. Without it the Ghostery engine does the job.
+await build({ ...common, entryPoints: ['src/main/braveworker.ts'], outfile: 'dist/braveworker.js', platform: 'node', format: 'cjs' })
+await build({ ...common, entryPoints: ['src/preload/brave.ts'], outfile: 'dist/brave.js', platform: 'node', format: 'cjs', external: ['electron'] })
+if (existsSync('vendor/brave/engine.bin')) cpSync('vendor/brave', 'dist/brave', { recursive: true, filter: (p) => !p.endsWith('.txt') || p.endsWith('badware.txt') })
 // With a prebuilt engine the text lists stay out of the app (4 MB less, nothing to parse at start).
 const prebuilt = existsSync('lists/engine.bin')
 if (existsSync('lists')) cpSync('lists', 'dist/lists', { recursive: true, filter: (p) => !p.endsWith('.gitkeep') && !(prebuilt && p.endsWith('.txt')) })

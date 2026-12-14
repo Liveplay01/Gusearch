@@ -194,6 +194,8 @@ Geändert:
 3. **Blocker-Worker entfernt.** Direkt: 24 µs je Anfrage; über den Worker: 110 µs, dazu rund 27 MB für die zweite Engine.
 4. **Erst bei Bedarf:** `electron-updater` (rund 200 ms), Windows-Sprungliste (rund 200 ms, nur gepackt), Erweiterungs-Bibliotheken samt Preload (nur mit installierter Erweiterung), die Baustein-Dateien (nach dem ersten Tab, und nur noch einmal statt zweimal).
 5. **CSP-Prüfung nur noch für Dokumente**, nicht für jede Datei.
+6. **Bildschirmzeit-Abfrage nur im Vordergrund:** Der 10-Sekunden-Timer läuft nur, solange das Hauptfenster fokussiert und nicht minimiert ist und Bildschirmzeit aktiviert ist. Beim Wechsel in eine andere App oder beim Ausschalten der Funktion wird er beendet; Zählintervall und Verhalten während der Nutzung bleiben unverändert.
+7. **Tab-UI vermeidet DOM-Arbeit:** Pin-Elemente werden wiederverwendet und unveränderte Favicons/Zustands-Icons nicht ersetzt. Die Startseite wird bei häufigen Meldungen höchstens einmal pro Sekunde neu geladen (beim Anzeigen sofort); ihre Zähler bleiben aktuell. Die Shell hat keine permanente `requestAnimationFrame`-Schleife; CSS-Animationen für aktive Zustände bleiben unberührt.
 
 Geprüft und verworfen: GPU-Schalter (`--force-gpu-mem-available-mb`, `--disable-direct-composition`, `--num-raster-threads`, alle im Rauschen); Renderer des ersten Tabs vorstarten (spart im Modell rund 90 ms, aber das `about:blank` kann Adresse und Verlauf des Tabs überschreiben).
 

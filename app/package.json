@@ -12,7 +12,7 @@
     "start": "npm run build && electron .",
     "lists": "node scripts/fetch-lists.mjs",
     "tor": "node scripts/fetch-tor.mjs",
-    "ubo": "node scripts/fetch-ubo.mjs",
+    "brave": "node scripts/fetch-brave.mjs",
     "icons": "node scripts/make-icons.mjs",
     "shortcut": "node scripts/make-shortcut.mjs",
     "typecheck": "tsc --noEmit",
@@ -55,7 +55,7 @@
     ],
     "asarUnpack": [
       "dist/tor/**",
-      "dist/ubo/**"
+      "dist/brave/**"
     ],
     "extraMetadata": {
       "main": "dist/main.js"

@@ -135,7 +135,11 @@ function favData(url: string): string | null {
 }
 function paintFav(el: HTMLElement, url: string, letter: string): void {
   const d = favData(url)
-  if (!d) { el.replaceChildren(letter); return }
+  if (!d) {
+    if (el.childNodes.length === 1 && el.firstChild?.nodeType === Node.TEXT_NODE && el.textContent === letter) return
+    el.replaceChildren(letter)
+    return
+  }
   let img = el.firstElementChild as HTMLImageElement | null
   if (!img || img.tagName !== 'IMG') { img = document.createElement('img'); img.alt = ''; el.replaceChildren(img) }
   if (img.src !== d) img.src = d
@@ -342,11 +346,14 @@ function renderTabs(): void {
     el.toggleAttribute('data-muted', !!t.muted)
     markClaude(el, t.claude)
     const [fav, title, state] = el.children as unknown as HTMLElement[]
-    if (isOwnPage(t.url)) fav!.replaceChildren(svg(t.url === SETTINGS_URL ? 'i-gear' : 'i-note'))
-    else paintFav(fav!, t.url, initial(t))
+    if (isOwnPage(t.url)) {
+      const icon = t.url === SETTINGS_URL ? 'i-gear' : 'i-note'
+      if (fav!.dataset.symbol !== icon) { fav!.dataset.symbol = icon; fav!.replaceChildren(svg(icon)) }
+    } else { delete fav!.dataset.symbol; paintFav(fav!, t.url, initial(t)) }
     if (!title!.querySelector('input')) title!.textContent = t.customTitle || t.title || displayUrl(t.url) || 'Neuer Tab'
     el.title = t.customTitle ? `${t.customTitle} (${t.title || t.url})` : (t.title || t.url)
-    state!.replaceChildren(...(st === 'private' ? [svg('i-private')] : st === 'audio' ? [svg(t.muted ? 'i-mute' : 'i-sound')] : st === 'split' ? [svg('i-split')] : []))
+    const stateIcon = st === 'private' ? 'i-private' : st === 'audio' ? (t.muted ? 'i-mute' : 'i-sound') : st === 'split' ? 'i-split' : ''
+    if (state!.dataset.icon !== stateIcon) { state!.dataset.icon = stateIcon; state!.replaceChildren(...(stateIcon ? [svg(stateIcon)] : [])) }
     const note = t.claude ? CLAUDE_NOTE[t.claude] : st === 'sleeping' ? 'Tab schläft' : ''
     if (note) el.setAttribute('aria-description', note); else el.removeAttribute('aria-description')
     state!.title = st === 'private' ? 'Privater Tab: Verlauf und Cookies werden nicht gespeichert' : st === 'audio' ? (t.muted ? 'Tab ist stumm. Klick schaltet den Ton wieder an' : 'Tab spielt Ton. Klick schaltet ihn stumm') : st === 'split' ? 'Teil der geteilten Ansicht' : st === 'sleeping' ? 'Tab schläft und braucht keinen Speicher. Klick weckt ihn' : ''
@@ -402,6 +409,8 @@ document.addEventListener('mousedown', hideCard, true)
 // ───── spaces and pins ─────
 const spacesEl = $('spaces')
 const pinsEl = $('pins')
+const pinEls = new Map<string, HTMLButtonElement>()
+const pinSeparator = Object.assign(document.createElement('hr'), { className: 'pin-sep' })
 function renderSpaces(): void {
   const { spaces, space } = tabsState
   spacesEl.style.setProperty('--n', String(Math.max(1, spaces.length)))
@@ -445,28 +454,38 @@ function renderPins(): void {
   const mine = tabsState.pins.filter((p) => !p.essential && p.spaceId === tabsState.space)
   const all = [...essentials, ...mine]
   pinsEl.hidden = all.length === 0
-  const tiles = all.map((p) => {
+  const wanted = new Set(all.map((p) => p.id))
+  for (const [id, el] of pinEls) if (!wanted.has(id)) { pinEls.delete(id); el.remove() }
+  const tiles: HTMLElement[] = []
+  for (const p of all) {
     const tab = tabsState.tabs.find((t) => t.pinId === p.id)
-    const b = document.createElement('button')
-    b.className = 'pin'
+    let b = pinEls.get(p.id)
+    if (!b) {
+      b = document.createElement('button')
+      b.className = 'pin'
+      b.addEventListener('click', () => void gus.invoke('pin:open', p.id))
+      b.addEventListener('contextmenu', (e) => { e.preventDefault(); void gus.invoke('menu:pin', p.id) })
+      pinEls.set(p.id, b)
+    }
     paintFav(b, p.url, (p.title || displayUrl(p.url)).trim().charAt(0))
     b.title = p.title || displayUrl(p.url)
     b.setAttribute('aria-label', `${p.essential ? 'Essential' : 'Pin'}: ${p.title || displayUrl(p.url)}`)
-    if (p.essential) b.dataset.essential = ''
-    if (tab && tab.id === tabsState.active) b.setAttribute('aria-current', 'true')
-    if (tab && !tab.sleeping) b.dataset.awake = ''
+    b.toggleAttribute('data-essential', !!p.essential)
+    if (tab?.id === tabsState.active) b.setAttribute('aria-current', 'true')
+    else b.removeAttribute('aria-current')
+    b.toggleAttribute('data-awake', !!tab && !tab.sleeping)
     markClaude(b, tab?.claude)
     if (tab?.claude) b.setAttribute('aria-description', CLAUDE_NOTE[tab.claude])
-    b.addEventListener('click', () => void gus.invoke('pin:open', p.id))
-    b.addEventListener('contextmenu', (e) => { e.preventDefault(); void gus.invoke('menu:pin', p.id) })
-    return b
-  })
-  if (essentials.length && mine.length) {
-    const sep = document.createElement('hr')
-    sep.className = 'pin-sep'
-    tiles.splice(essentials.length, 0, sep as unknown as HTMLButtonElement)
+    else b.removeAttribute('aria-description')
+    tiles.push(b)
   }
-  pinsEl.replaceChildren(...tiles)
+  if (essentials.length && mine.length) tiles.splice(essentials.length, 0, pinSeparator)
+  for (let i = 0; i < tiles.length; i++) {
+    const tile = tiles[i]!
+    const current = pinsEl.children[i] ?? null
+    if (current !== tile) pinsEl.insertBefore(tile, current)
+  }
+  while (pinsEl.children.length > tiles.length) pinsEl.lastElementChild?.remove()
 }
 
 // Double click on the empty part of the list opens a tab, as on the tab strip of any other browser.
@@ -528,7 +547,12 @@ function renderTopbar(): void {
   $('fail-back').hidden = !tabsState.canBack
   body.toggleAttribute('data-error', !!fail)
   if (fail) { $('fail-title').textContent = fail.title; $('fail-hint').textContent = fail.hint; $('fail-archive').hidden = !offersArchive(fail.title) || !/^https?:/i.test(tabsState.tabs.find((t) => t.id === tabsState.active)?.url ?? '') }
-  if (blank) renderStart(); else extras.leftStart()
+  if (blank) renderStart()
+  else {
+    if (startRenderTimer !== undefined) { clearTimeout(startRenderTimer); startRenderTimer = undefined }
+    startPageVisible = false
+    extras.leftStart()
+  }
   const z = $('zoom')
   const zoomNow = `${tabsState.zoom} %`
   if (!z.hidden && z.textContent !== zoomNow && !z.hasAttribute('data-leaving')) bump(z, 1.18)
@@ -595,12 +619,27 @@ pill.addEventListener('paste', (e) => {
 })
 gus.on('arm-bar', () => { if (screen === 'browse') pill.focus() })
 function toggleSidebar(): void {
+  if (body.hasAttribute('data-reveal')) { body.removeAttribute('data-reveal'); return } // came out at the edge: the button keeps it
   if (body.dataset.sidebar === 'hidden') delete body.dataset.sidebar
   else body.dataset.sidebar = 'hidden'
 }
 
 // ───── start page: background, clock, search and quick links (extras.ts) ─────
-function renderStart(): void { void extras.renderStart(true) }
+let startRenderTimer: number | undefined
+let startPageVisible = false
+let startRenderedAt = 0
+function renderStart(): void {
+  if (startRenderTimer !== undefined) return
+  const delay = startPageVisible ? Math.max(0, 1000 - (performance.now() - startRenderedAt)) : 0
+  startRenderTimer = window.setTimeout(() => {
+    startRenderTimer = undefined
+    const url = tabsState.tabs.find((t) => t.id === tabsState.active)?.url
+    if (url && url !== 'about:blank') return
+    startPageVisible = true
+    startRenderedAt = performance.now()
+    void extras.renderStart(true)
+  }, delay)
+}
 
 // ───── find in page ─────
 const findForm = $('find')
@@ -610,7 +649,7 @@ function renderFind(f: FindState): void {
   const wasOpen = findState.open
   findState = f
   renderTopRow()
-  if (f.open && (f.focus || !wasOpen)) { findInput.focus(); findInput.select(); findHasResult = false; if (findInput.value) void gus.invoke('find:start', findInput.value) } // the term from last time is searched again, not just shown
+  if (f.open && (f.focus || !wasOpen)) { findInput.focus(); findInput.select(); findHasResult = false; if (findInput.value) void gus.invoke('find:start', findInput.value, findCase()) } // the term from last time is searched again, not just shown
   if (f.open && f.total > 0) findHasResult = true
   $('find-count').textContent = !f.open || !findInput.value ? '' : f.total > 0 ? `${f.active}/${f.total}` : findHasResult || f.total === 0 && f.active === 0 ? 'Keine Treffer' : ''
   const none = $('find-count').textContent === 'Keine Treffer' && !f.focus
@@ -618,7 +657,13 @@ function renderFind(f: FindState): void {
   findInput.setAttribute('aria-invalid', String(none))
   for (const id of ['find-prev', 'find-next']) $<HTMLButtonElement>(id).disabled = none
 }
-findInput.addEventListener('input', () => { findHasResult = false; if (findInput.value) void gus.invoke('find:start', findInput.value); else void gus.invoke('find:stop') })
+const findCase = (): boolean => $('find-case').getAttribute('aria-pressed') === 'true'
+$('find-case').addEventListener('click', () => {
+  $('find-case').setAttribute('aria-pressed', String(!findCase()))
+  findInput.focus()
+  if (findInput.value) void gus.invoke('find:start', findInput.value, findCase())
+})
+findInput.addEventListener('input', () => { findHasResult = false; if (findInput.value) void gus.invoke('find:start', findInput.value, findCase()); else void gus.invoke('find:stop') })
 findForm.addEventListener('submit', (e) => { e.preventDefault(); void gus.invoke('find:next', true) })
 findInput.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { e.preventDefault(); void gus.invoke('find:stop') }
@@ -1992,11 +2037,14 @@ window.addEventListener('keydown', (e) => {
 // ───── wiring ─────
 gus.on('tabs', (s: TabsState) => {
   tabsState = s
+  renderTabState()
+})
+function renderTabState(): void {
   applyColors()
   renderSpaces(); renderSpaceChip(); renderPins(); renderTabs(); renderTopbar(); renderSpaceSettings(); updateLive()
   if (!tabOverlay.hidden) renderTabOverlay() // the overview follows the tabs: a tab closed from it leaves the list
   notes.refresh()
-})
+}
 $('profile-switch').addEventListener('click', () => void gus.invoke('space:menu'))
 gus.on('settings-page', (p: string) => extras.showPage(p))
 gus.on('cookie-guide', () => { extras.showPage('import'); void extras.startCookieGuide() })
@@ -2006,6 +2054,16 @@ gus.on('find', renderFind)
 gus.on('toast', showToast)
 gus.on('favicon', (host: string) => { favCache.delete(host); renderTabs(); renderPins() })
 gus.on('sidebar', toggleSidebar)
+// A hidden sidebar: main watches the pointer and says when it is at the edge.
+function reportHiddenSide(): void {
+  const hidden = body.dataset.sidebar === 'hidden' || body.hasAttribute('data-reveal')
+  void gus.invoke('sidebar:hidden', !hidden ? null : body.dataset.layout === 'right' ? 'right' : body.dataset.layout === 'top' ? 'top' : 'left')
+}
+new MutationObserver(reportHiddenSide).observe(body, { attributes: true, attributeFilter: ['data-sidebar', 'data-reveal', 'data-layout'] })
+gus.on('reveal', (on: boolean) => {
+  if (on && body.dataset.sidebar === 'hidden') { body.setAttribute('data-reveal', ''); delete body.dataset.sidebar }
+  else if (!on && body.hasAttribute('data-reveal')) { body.dataset.sidebar = 'hidden'; body.removeAttribute('data-reveal') }
+})
 gus.on('focus-set', (on: boolean) => body.toggleAttribute('data-focus', !!on))
 gus.on('near', (on: boolean) => body.toggleAttribute('data-near', on))
 gus.on('focus', () => {

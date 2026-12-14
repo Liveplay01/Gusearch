@@ -655,8 +655,8 @@ form.block input { width: 140px; min-width: 0; height: 30px; border: 0; outline:
 .note-card { position: relative; display: flex; flex-direction: column; gap: var(--s1); }
 .note-quote { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; padding: var(--s1) var(--s2); border-radius: var(--radius-sm); background: var(--soft); color: var(--text); font-size: var(--t-xs); line-height: 1.5; text-align: left; }
 .note-quote[hidden] { display: none; }
-.note-rm { align-self: flex-end; }
-.note-rm[hidden] { display: none; }
+.note-actions { display: flex; justify-content: flex-end; gap: var(--s1); }
+.note-actions[hidden] { display: none; }
 .notes-area { width: 100%; min-height: 4.5em; max-height: 40vh; overflow: auto; padding: var(--s2) var(--s3); border-radius: var(--radius-md); border: 1px solid var(--line); background: var(--chrome); color: var(--text); font: 400 var(--t-md)/1.55 var(--font); outline: none; }
 .notes-area:focus { border-color: var(--text); }
 
@@ -1248,3 +1248,6 @@ select.pick[aria-expanded='true'] { border-color: var(--text); }
 .cx p.bad { color: var(--destructive); }
 #s-import .row.stack .inline { flex-wrap: wrap; }
 #s-import .row.stack .ghost.solid { white-space: nowrap; }
+
+#find-case { font: 600 var(--t-xs) var(--font); }
+#find-case[aria-pressed='true'] { background: var(--soft-strong); color: var(--text); }

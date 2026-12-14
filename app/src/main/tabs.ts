@@ -1185,10 +1185,10 @@ export class TabManager {
     if (Date.now() - inputAt > 5000) return
     this.h.onExternal?.(url)
   }
-  find(text: string, forward = true, next = false): void {
+  find(text: string, forward = true, next = false, matchCase = false): void {
     const wc = this.currentWc()
     if (!wc || !text) return
-    wc.findInPage(text, { forward, findNext: next })
+    wc.findInPage(text, { forward, findNext: next, matchCase })
   }
   stopFind(): void { this.currentWc()?.stopFindInPage('clearSelection') }
   // Split view: the active tab plus its neighbour in the same space. Returns false when there is no second tab.

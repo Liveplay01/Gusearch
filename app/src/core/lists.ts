@@ -7,6 +7,15 @@ export const LISTS: Record<string, string> = {
   'ublock-filters.txt': 'https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt',
   'ublock-privacy.txt': 'https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/privacy.txt',
   'ublock-cookies.txt': 'https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/annoyances-cookies.txt', // cookie banners
+  'ublock-quick-fixes.txt': 'https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/quick-fixes.txt', // YouTube and friends, changes often
+  'ublock-unbreak.txt': 'https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/unbreak.txt',
+  'ublock-badware.txt': 'https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/badware.txt',
+}
+
+/** Brave's own two lists, for the Brave engine only. */
+export const BRAVE_LISTS: Record<string, string> = {
+  'brave-unbreak.txt': 'https://raw.githubusercontent.com/brave/adblock-lists/master/brave-unbreak.txt',
+  'brave-specific.txt': 'https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-specific.txt',
 }
 
 /** The code behind `##+js(…)` and `$redirect` rules. It runs inside pages, so it only changes with a release, never at runtime. */

@@ -33,7 +33,7 @@ jobs:
           "RELEASE_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - run: npm run check
       - run: npm run lists # the filter lists are not in git: without this the installer ships no blocker
-      - run: npm run ubo # uBlock Origin ships inside the installer
+      - run: npm run brave # the blocker: Brave's engine, compiled here with the runner's Rust; without it the step fails
       - name: Installer (unsigned)
         if: ${{ env.AZURE_CLIENT_ID == '' }}
         env:
