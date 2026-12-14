@@ -102,7 +102,7 @@ export const ALL_COMMANDS: Command[] = [
 
 // Other names people look for: English terms and the word they have in mind. Matched like the label, never shown.
 const ALIASES: Record<string, string> = {
-  tidy: 'Aufräumen', cleanup: 'Aufräumen', clean: 'Aufräumen', duplicate: 'duplizieren Doppelte', dark: 'Dunkle Seite erzwingen', night: 'Dunkle Seite erzwingen', reader: 'Lesemodus', zen: 'Fokus',
+  privater: 'Privates', inkognito: 'Privates', incognito: 'Privates', tidy: 'Aufräumen', cleanup: 'Aufräumen', clean: 'Aufräumen', duplicate: 'duplizieren Doppelte', dark: 'Dunkle Seite erzwingen', night: 'Dunkle Seite erzwingen', reader: 'Lesemodus', zen: 'Fokus',
   focus: 'Fokus-Timer', timer: 'Fokus-Timer', pomodoro: 'Fokus-Timer', vpn: 'VPN', translate: 'übersetzen', print: 'drucken PDF', pdf: 'PDF', screenshot: 'Bild speichern Screenshot', password: 'Passwort',
   bookmark: 'Lesezeichen', bookmarks: 'Lesezeichen', history: 'Verlauf', cookies: 'Cookies Daten löschen', cache: 'Cache löschen', default: 'Standardbrowser', update: 'Updates', session: 'Sitzung', sleep: 'schlafen',
   mute: 'stumm', snooze: 'zurückstellen Tab', later: 'zurückstellen', remind: 'zurückstellen', time: 'Bildschirmzeit', usage: 'Bildschirmzeit', screentime: 'Bildschirmzeit', split: 'Geteilte Ansicht', pip: 'Video schwebend', zoom: 'Zoom Vergrößern', copy: 'kopieren', link: 'Adresse Link', url: 'Adresse', qr: 'QR-Code', mobil: 'Handy', smartphone: 'Handy', iphone: 'Handy', android: 'Handy', phone: 'Handy',

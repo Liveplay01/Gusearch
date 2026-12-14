@@ -40,7 +40,7 @@ export function jumpTasks(spaces: { name: string }[], exe: string): { program: s
   const t = (args: string, title: string, description: string) => ({ program: exe, arguments: args, title, description, iconPath: exe, iconIndex: 0 })
   return [
     t('--new-tab', 'Neuer Tab', 'Öffnet einen neuen Tab'),
-    t('--private', 'Privater Tab', 'Öffnet einen privaten Tab'),
+    t('--private', 'Privates Fenster', 'Öffnet ein privates Fenster'),
     ...spaces.slice(0, 8).map((s) => t(`"--space=${s.name.replace(/"/g, '')}"`, `Space: ${s.name}`, `Öffnet einen neuen Tab im Space ${s.name}`)),
   ]
 }

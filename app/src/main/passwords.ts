@@ -4,8 +4,9 @@ import { BaseWindow, Menu, clipboard, dialog, ipcMain, safeStorage, type IpcMain
 import { readFileSync, statSync } from 'node:fs'
 import { dropLogin, loginOrigin, loginsFor, neverFor, parseLoginCsv, parseVault, putLogin, type Login, type Vault } from '../core/passwords.ts'
 import type { Data } from './data.ts'
+import { askBox } from './menus.ts'
 
-type Host = { data: () => Data; win: () => BaseWindow; isPrivate: (s: Session) => boolean; say: (text: string) => void }
+type Host = { data: () => Data; win: () => BaseWindow; isPrivate: (s: Session) => boolean; say: (text: string) => void; enabled: () => boolean }
 
 const FILE = 'passwords.json'
 let host: Host
@@ -19,7 +20,7 @@ const reveal = async (l: Login): Promise<string | null> => {
 
 function senderOrigin(e: IpcMainEvent | IpcMainInvokeEvent): string | null {
   const frame = e.senderFrame
-  if (!frame || frame !== e.sender.mainFrame || host.isPrivate(e.sender.session)) return null
+  if (!host.enabled() || !frame || frame !== e.sender.mainFrame || host.isPrivate(e.sender.session)) return null
   return loginOrigin(frame.url)
 }
 
@@ -40,12 +41,11 @@ async function offer(origin: string, user: string, password: string): Promise<vo
     if (!await safeStorage.isAsyncEncryptionAvailable()) return
     const old = loginsFor(vault, origin).find((l) => l.user === user)
     if (old && await reveal(old) === password) return
-    // A test run cannot click a native dialog.
-    const response = process.env.GUS_TEST_PORT ? 0 : (await dialog.showMessageBox(host.win() as never, {
-      type: 'question', buttons: ['Speichern', 'Nicht jetzt', 'Nie für diese Seite'], defaultId: 0, cancelId: 1, noLink: true,
-      title: 'Passwort speichern?', message: old ? 'Gespeichertes Passwort ersetzen?' : 'Passwort speichern?',
+    const { response } = await askBox({
+      buttons: ['Speichern', 'Nicht jetzt', 'Nie für diese Seite'], defaultId: 0, cancelId: 1,
+      message: old ? 'Gespeichertes Passwort ersetzen?' : 'Passwort speichern?',
       detail: `${user || '(ohne Benutzername)'}\n${origin}`,
-    })).response
+    })
     if (response === 0) {
       const secret = (await safeStorage.encryptStringAsync(password)).toString('base64')
       save(putLogin(load(), { origin, user, secret }))

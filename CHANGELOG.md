@@ -4,6 +4,11 @@ Alle Installer liegen auf der [Release-Seite](https://github.com/Liveplay01/Guse
 
 ## Nächste Version
 
+- Meldungen und Rückfragen sehen aus wie der Browser statt wie Windows.
+- Der Passwort-Manager lässt sich abschalten.
+- Die Leiste mit der Adresse hat dieselbe Tönung wie die Seitenleiste.
+- Bibliothek: Beim Zeigen auf einen Eintrag erklärt eine animierte Vorschau, was er macht. Elemente sind nach Ort gruppiert.
+- Zehn Widgets für die Startseite: Leseliste, Fokus-Timer, Bildschirmzeit, zurückgestellte Tabs, Downloads, Markierungen, Aufgaben, Kalender, Countdown und Wetter (Open-Meteo, erst nach Eingabe eines Ortes).
 - Der Werbeblocker ist jetzt die Engine von Brave. uBlock Origin ist nicht mehr dabei; die Schalter und Ausnahmen je Website bleiben.
 - Beim Installieren eines Updates zeigt ein Fenster mit Fortschrittsbalken, dass etwas passiert, bis die neue Version startet.
 - Ausgeblendete Seitenleiste kommt heraus, solange die Maus am Fensterrand ist.
