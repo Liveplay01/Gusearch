@@ -332,9 +332,11 @@
 
           <section id="s-tabs" data-page="tabs">
             <h3>Tabs</h3>
-            <div class="row"><div class="lbl"><b>Schlafen nach</b><small>Ein schlafender Tab gibt seinen Speicher frei und lädt beim Öffnen neu. Tabs mit Ton oder laufendem Laden bleiben wach</small></div>
-              <div class="seg" role="group" aria-label="Schlafen nach" data-set="tabs.sleep_after_minutes" data-num>
-                <button data-v="0">Nie</button><button data-v="5">5 Min</button><button data-v="10">10 Min</button><button data-v="20">20 Min</button><button data-v="60">60 Min</button></div></div>
+            <div class="row"><div class="lbl"><b>Automatisch schlafen</b><small>Aus: Tabs bleiben offen und werden nicht automatisch schlafen gelegt</small></div>
+              <button class="switch" role="switch" aria-checked="false" aria-label="Automatisch schlafen" data-set="tabs.auto_sleep" data-bool></button></div>
+            <div class="row"><div class="lbl"><b>Schlafen nach</b><small>Ein schlafender Tab gibt Speicher frei und lädt beim Öffnen neu. Tabs mit Ton oder laufendem Laden bleiben wach</small></div>
+              <div class="seg" id="sleep-after-options" role="group" aria-label="Schlafen nach" data-set="tabs.sleep_after_minutes" data-num>
+                <button data-v="0">Nie</button><button data-v="1">1 Min</button><button data-v="2">2 Min</button><button data-v="5">5 Min</button><button data-v="10">10 Min</button><button data-v="20">20 Min</button><button data-v="30">30 Min</button><button data-v="60">60 Min</button></div></div>
             <div class="row"><div class="lbl"><b>Beim Start wiederherstellen</b><small>Nur der aktive Tab wird sofort geladen</small></div>
               <button class="switch" role="switch" aria-checked="false" aria-label="Tabs beim Start wiederherstellen" data-set="tabs.restore_session" data-bool></button></div>
             <div class="row"><div class="lbl"><b>Neuer Tab</b><small>Eigene Seite, oder die Befehlsleiste schwebt über der offenen Seite</small></div>
@@ -344,7 +346,7 @@
               <button class="switch" role="switch" aria-checked="false" aria-label="Mausgesten" data-set="tabs.mouse_gestures" data-bool></button></div>
             <details class="more"><summary>Mehr</summary>
               <div class="row"><div class="lbl"><b>Höchstens wach</b><small>Der am längsten ungenutzte Tab schläft zuerst</small></div>
-                <div class="seg" role="group" aria-label="Wache Tabs" data-set="tabs.max_awake" data-num>
+                <div class="seg" id="max-awake-options" role="group" aria-label="Wache Tabs" data-set="tabs.max_awake" data-num>
                   <button data-v="0">Alle</button><button data-v="4">4</button><button data-v="8">8</button><button data-v="16">16</button></div></div>
               <div class="row"><div class="lbl"><b>Inaktive schließen nach</b><small>Gilt nicht für gepinnte, wache oder aktive Tabs. Geschlossene bleiben unter Strg+Umschalt+T</small></div>
                 <div class="seg" role="group" aria-label="Inaktive Tabs schließen nach" data-set="tabs.close_after_hours" data-num>

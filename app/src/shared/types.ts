@@ -135,7 +135,7 @@ export const INVOKE_CHANNELS = [
   'download:reveal', 'tab:move', 'tab:group', 'group:toggle', 'group:rename', 'group:menu', 'lib:list', 'lib:remove', 'block:toggle', 'block:place', 'layout:reset', 'menu:layout', 'drag:set', 'lib:close', 'block:new', 'block:open',
   'cmd:run', 'permission:answer', 'perm:list', 'perm:forget', 'favicon:get',
   'sync:status', 'sync:enable', 'sync:now', 'sync:force', 'sync:disable', 'sync:wipe', 'sync:key',
-  'menu:tab', 'menu:pin', 'menu:address', 'keys:capture', 'custom:open', 'profile:open',
+  'menu:tab', 'menu:tab-list', 'menu:pin', 'menu:address', 'menu:start', 'menu:start-link', 'keys:capture', 'custom:open', 'profile:open',
   'ext:list', 'ext:install', 'ext:remove', 'ext:enable', 'ext:details', 'ext:options', 'ext:store', 'ext:update', 'ext:auto', 'side:width',
   'menu:main', 'menu:shell', 'menu:pick', 'start:get', 'start:shelf', 'tab:card', 'stats:get', 'import:detect', 'import:run', 'cookies:ext-start', 'cookies:ext-wait', 'cookies:ext-folder', 'welcome:state', 'welcome:done', 'start:links-set', 'start:pick-image', 'start:clear-image', 'api:info', 'api:rotate', 'peek:open',
   'qr:get', 'phone:stop', 'notes:get', 'notes:list', 'notes:read', 'notes:put', 'notes:meta', 'notes:image', 'notes:typing', 'notes:remove', 'notes:scroll', 'notes:new', 'notes:open', 'notes:shot', 'notes:shot-data', 'notes:copy', 'notes:export', 'collected:list',

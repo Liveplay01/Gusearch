@@ -263,6 +263,11 @@ export function mountExtras(ctx: Ctx) {
           const b = el('button', { className: 'shelf-item', type: 'button' })
           b.append(el('span', { className: 't', textContent: it.title }), el('span', { className: 'n', textContent: it.note }))
           linkTo(b, it.url)
+          b.addEventListener('contextmenu', (e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            void ctx.gus.invoke('menu:start-link', it.url, it.title)
+          })
           c.append(b)
         }
         return c
@@ -309,6 +314,11 @@ export function mountExtras(ctx: Ctx) {
         ctx.paintFav(fav, r.url, (r.title || displayUrl(r.url) || '·').trim().charAt(0))
         b.append(fav, el('span', { textContent: r.title || displayUrl(r.url) }))
         linkTo(b, r.url)
+        b.addEventListener('contextmenu', (e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          void ctx.gus.invoke('menu:start-link', r.url, r.title || displayUrl(r.url))
+        })
         if (!fromHistory) return b
         // chips that come from the history carry a cross on hover: forget the visit, the next one takes its place
         const wrap = el('span', { className: 'chip-wrap' })

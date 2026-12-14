@@ -2329,6 +2329,16 @@ function registerIpc(): void {
     for (const g of groups) if (g.length) { if (items.length) items.push(sep); items.push(...g) }
     Menu.buildFromTemplate(items).popup()
   })
+  on('menu:tab-list', () => {
+    Menu.buildFromTemplate([
+      { label: 'Neuer Tab', ...accelOf('new_tab'), click: () => run('new_tab') },
+      { label: 'Neuer privater Tab', ...accelOf('private_tab'), click: () => run('private_tab') },
+      { label: 'Geschlossenen Tab wiederherstellen', ...accelOf('reopen_tab'), enabled: tabs.recentlyClosed(1).length > 0, click: () => run('reopen_tab') },
+      { type: 'separator' },
+      { label: 'Neue Tab-Gruppe', enabled: !!tabs.current() && !tabs.current()!.priv && !tabs.current()!.pinId && !tabs.current()!.groupId, click: () => void runCommand('group_tab') },
+      { label: 'Layout anpassen …', click: () => setScreen('layout') },
+    ]).popup()
+  })
   on('group:menu', (gid) => {
     const g = tabs.groupList().find((x) => x.id === gid)
     if (!g) return
@@ -2512,6 +2522,30 @@ function registerIpc(): void {
   on('ext:remove', async (id) => { await ext.remove(str(id, 40)); loadBlocks(); sendConfig() })
   on('menu:main', () => { mainMenu().popup() }) // no return value: popup() hands back an object that cannot cross the IPC bridge
   on('menu:shell', () => { shellMenu().popup() })
+  on('menu:start', () => {
+    Menu.buildFromTemplate([
+      { label: 'Neuer Tab', ...accelOf('new_tab'), click: () => run('new_tab') },
+      { label: 'Neuer privater Tab', ...accelOf('private_tab'), click: () => run('private_tab') },
+      { type: 'separator' },
+      { label: 'Startseite anpassen …', click: () => { setScreen('settings'); send('settings-page', 'start') } },
+      { label: 'Schnellzugriffe verwalten …', click: () => { setScreen('settings'); send('settings-page', 'start') } },
+      { label: 'Layout anpassen …', click: () => setScreen('layout') },
+    ]).popup()
+  })
+  on('menu:start-link', (url, title) => {
+    const u = str(url, 4096)
+    const name = str(title, 200)
+    if (!/^https?:\/\//i.test(u)) return
+    Menu.buildFromTemplate([
+      { label: 'Öffnen', click: () => tabs.navigate(u) },
+      { label: 'In neuem Tab öffnen', click: () => tabs.create(u, true) },
+      { label: 'In privatem Tab öffnen', click: () => tabs.create(u, true, '', { priv: true }) },
+      { label: 'Als Vorschau öffnen', click: () => void openPeek(u, name) },
+      { type: 'separator' },
+      { label: 'Zur Leseliste', click: () => addToReadLater(u, name) },
+      { label: 'Adresse kopieren', click: () => copied(u) },
+    ]).popup()
+  })
   on('start:get', () => startData())
   on('start:shelf', () => config.start.shelf ? { later: laterItems(readLater, Date.now()), closed: closedItems(tabs.recentlyClosed(12), new Set(tabs.list().map((t) => t.url))) } : { later: [], closed: [] })
   on('cookies:ext-start', () => startCookieBridge())
@@ -2904,9 +2938,10 @@ function openWindow(state: SavedWindow, first: boolean): Shell {
     runGesture: (id) => { if (id in ACTIONS) run(id as ActionName); else void runCommand(id) },
     runAction: (a) => { if (a in ACTIONS) run(a as ActionName) },
     runCommand: (id) => void runCommand(id),
-    sleepAfterMinutes: (spaceId) => ws.spaces.find((s) => s.id === spaceId)?.sleepAfterMinutes ?? config.tabs.sleep_after_minutes,
+    autoSleep: () => config.tabs.auto_sleep,
+    sleepAfterMinutes: (spaceId) => config.tabs.auto_sleep ? ws.spaces.find((s) => s.id === spaceId)?.sleepAfterMinutes ?? config.tabs.sleep_after_minutes : 0,
     keepAwakeFor: (url) => { const host = hostOf(url); return !!host && awakeHosts.some((h) => hostMatches(host, h)) },
-    maxAwake: () => config.tabs.max_awake,
+    maxAwake: () => config.tabs.auto_sleep ? config.tabs.max_awake : 0,
     memoryPressure: () => { const m = process.getSystemMemoryInfo(); return underPressure(m.free, m.total) },
     onChange: followTab,
     onFind: (f) => { find = { ...find, ...f }; send('find', find) },
@@ -3077,7 +3112,7 @@ function createWindow(): void {
   // Test hook only exists when the debug port env is set: faster scan and a clock skew, so sleeping is testable without waiting 20 minutes.
   const test = !!process.env.GUS_TEST_PORT
   const skew = test ? Number(process.env.GUS_TEST_SKEW_MIN ?? 0) * 60_000 : 0
-  setInterval(() => everyShell(() => { tabs.sleepIdle(Date.now() + skew); tabs.closeIdle(Date.now() + skew) }), test ? 500 : 60_000).unref()
+  setInterval(() => everyShell(() => { tabs.sleepIdle(Date.now() + skew); tabs.closeIdle(Date.now() + skew) }), test ? 500 : 15_000).unref()
   setInterval(() => { wakeSnoozed(); saveUsage() }, test ? 500 : 30_000).unref()
   wakeSnoozed() // what came due while the browser was closed
   nativeTheme.on('updated', () => { everyShell(paintCaption); sendConfig(); paintPdfs() })
@@ -3261,6 +3296,11 @@ app.whenReady().then(async () => {
     const text = data.read('config.toml')
     if (text !== null && migrateDefaults(text) !== text) data.write('config.toml', migrateDefaults(text))
     data.write('defaults.2', '')
+  }
+  if (!data.has('defaults.3')) { // once: start with a new tab instead of restoring the previous session
+    const text = data.read('config.toml')
+    if (text !== null && migrateDefaults(text) !== text) data.write('config.toml', migrateDefaults(text))
+    data.write('defaults.3', '')
   }
   applyConfigText(data.read('config.toml') ?? '')
   // Reload when the file changes on disk. Our own writes arrive with identical text and are skipped.

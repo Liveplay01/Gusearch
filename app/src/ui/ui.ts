@@ -490,6 +490,11 @@ function renderPins(): void {
 
 // Double click on the empty part of the list opens a tab, as on the tab strip of any other browser.
 tabList.addEventListener('dblclick', (e) => { if (e.target === tabList && !arranging()) void gus.invoke('tab:new') })
+tabList.addEventListener('contextmenu', (e) => {
+  if (screen === 'layout' || e.target !== tabList) return
+  e.preventDefault()
+  void gus.invoke('menu:tab-list')
+})
 let refocusTab: number | null = null // a tab that was moved with the keyboard keeps the focus it had
 tabList.addEventListener('keydown', (e) => {
   const els = [...tabList.querySelectorAll<HTMLElement>('.tab:not([data-closing]):not([hidden])')] // a tab folded into a collapsed group cannot take focus
@@ -933,6 +938,10 @@ function renderSettings(): void {
     else if (el instanceof HTMLSelectElement) { if (document.activeElement !== el) el.value = String(v) }
     else el.querySelectorAll<HTMLElement>('[data-v]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === String(v))))
   })
+  const autoSleep = cfg.config.tabs.auto_sleep
+  for (const id of ['sleep-after-options', 'max-awake-options']) {
+    $(id).querySelectorAll<HTMLButtonElement>('button').forEach((button) => { button.disabled = !autoSleep })
+  }
   const rad = cfg.config.appearance.tab_radius
   const radPx = typeof rad === 'number' ? rad : rad === 'pill' ? 24 : rad === 'square' ? 4 : 10
   if (document.activeElement !== radiusRange) radiusRange.value = String(radPx)
@@ -1329,7 +1338,7 @@ $('site').addEventListener('contextmenu', (e) => {
   void gus.invoke('menu:address')
 })
 // Right click on a bar: the same menu Zen offers on its toolbar.
-for (const sel of ['.topbar', '.bottombar', '.side', '.start']) {
+for (const sel of ['.topbar', '.bottombar', '.side']) {
   document.querySelector(sel)!.addEventListener('contextmenu', (e) => {
     const t = e.target as Element
     if (screen === 'layout' || e.defaultPrevented || t.closest('input, textarea, browser-action-list')) return // a tab, pin or group already opened its own menu
@@ -1337,6 +1346,13 @@ for (const sel of ['.topbar', '.bottombar', '.side', '.start']) {
     void gus.invoke('menu:shell')
   })
 }
+// The start page has a dedicated empty-area menu. Interactive controls keep their own menu.
+$('start').addEventListener('contextmenu', (e) => {
+  const t = e.target as Element
+  if (screen === 'layout' || e.defaultPrevented || t.closest('button, input, textarea, a')) return
+  e.preventDefault()
+  void gus.invoke('menu:start')
+})
 
 // settings switches that show or hide a part of the shell, same state as layout mode
 const partSwitches = [...document.querySelectorAll<HTMLElement>('.switch[data-part]')]

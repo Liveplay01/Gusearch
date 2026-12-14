@@ -78,6 +78,7 @@ export type TabHost = {
   panelWidth?: () => number
   onSidePanel?: (width: number | null) => void
   say?: (text: string) => void // a short confirmation in the toast: copying says so
+  autoSleep?: () => boolean
   sleepAfterMinutes: (spaceId: string) => number
   keepAwakeFor?: (url: string) => boolean // persistent website exception, in addition to the one-tab switch
   maxAwake?: () => number // cap on tabs with a live renderer; 0 or missing = no cap
@@ -913,8 +914,9 @@ export class TabManager {
     return true
   }
 
-  // Called once a minute. shortcut: fixed one-minute scan, not event-driven; fine until timers show up in profiling.
+  // Scanned periodically; the setting is a minimum idle time, so avoid waiting another full minute to apply it.
   sleepIdle(now = Date.now()): number {
+    if (this.h.autoSleep?.() === false) return 0
     let n = 0
     const pressure = !!this.h.memoryPressure?.()
     for (const t of this.tabs.values()) {
@@ -923,7 +925,7 @@ export class TabManager {
       const keep = !!t.keepAwake || !!this.h.keepAwakeFor?.(t.url) || this.driven(t)
       if (shouldSleep({ active: t.id === this.active || !!this.pair?.includes(t.id), audible: t.audible, loading: t.loading, lastActive: t.lastActive, awake: !!t.view, keepAwake: keep }, now, minutes)) {
         if (this.sleep(t.id)) n++
-      } else if (t.view && needsTrim({ active: t.id === this.active || !!this.pair?.includes(t.id), awake: true, lastActive: t.lastActive, trimmedFor: t.trimmedFor }, now)) {
+      } else if (t.view && needsTrim({ active: t.id === this.active || !!this.pair?.includes(t.id), awake: true, lastActive: t.lastActive, trimmedFor: t.trimmedFor }, now, pressure)) {
         t.trimmedFor = t.lastActive
         void this.trim(t.view.webContents)
       }

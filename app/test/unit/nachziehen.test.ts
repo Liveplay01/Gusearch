@@ -31,6 +31,10 @@ test('a list download must look like a list, and is due after two days', () => {
 test('the old default lines become the new ones, an edited line stays', () => {
   assert.equal(migrateDefaults('fingerprint_shield = false # verfälscht x'), 'fingerprint_shield = true # verfälscht x')
   assert.equal(migrateDefaults('block_third_party_cookies = false   # Cookies nur an die Seite y'), 'block_third_party_cookies = true   # Cookies nur an die Seite y')
+  assert.equal(migrateDefaults('restore_session = true'), 'restore_session = false')
+  assert.equal(migrateDefaults('restore_session = true # keep my setting'), 'restore_session = true # keep my setting')
   assert.equal(migrateDefaults('fingerprint_shield = false\n'), 'fingerprint_shield = false\n')
   assert.equal(defaults().privacy.fingerprint_shield, true)
+  assert.equal(defaults().tabs.restore_session, false)
+  assert.equal(defaults().tabs.auto_sleep, true)
 })
