@@ -12,7 +12,7 @@ const at = (section: string, names: string) => names.split(' ').map((n) => `${se
 const SETTINGS: Partial<Record<SyncGroup, string[]>> = {
   appearance: at('appearance', 'language theme dark_from dark_until style accent accent_from_page sidebar_tint icon tab_radius layout density shortcut_hints pdf_dark fast_mode liquid hide_controls ui_scale sidebar_width panel_width theme_css'),
   start: at('start', 'background links clock shelf recent'),
-  tabs: [...at('tabs', 'auto_sleep sleep_after_minutes max_awake restore_session sleep_pinned close_after_hours auto_pip mouse_gestures new_tab home tidy_after_hours pin_links share_site_process'), 'gestures'],
+  tabs: [...at('tabs', 'auto_sleep sleep_after_minutes restore_session sleep_pinned close_after_hours auto_pip mouse_gestures new_tab home tidy_after_hours pin_links share_site_process'), 'gestures'],
   keys: at('keys', Object.keys(ACTIONS).join(' ')),
   search: [...at('search', 'engine mail translate auto_translate builtin_keywords'), 'sites', 'keywords', 'rewrites'],
   // Never here: API and debug ports, proxy, VPN, the AI key and its address, the download folder.

@@ -1,4 +1,5 @@
 // Gusearch main process: window, UI view, config, shortcuts, IPC. Phase 1.
+import { notesMenu } from './notesmenu.ts'
 import * as electron from 'electron'
 import { displayUrl, isOwnPage, NOTE_PAGE, noteIdOf, noteUrl, SETTINGS_URL } from '../core/address.ts'
 import { makeNotePage } from './notepage.ts'
@@ -76,7 +77,7 @@ import { PARTS, allowedIn, partById } from '../core/layout.ts'
 import { addHidden, cssFor, resetHidden, validSelector, type HiddenRules } from '../core/hide.ts'
 import { ASKABLE, decide, forget, forgetOrigin, originOf, remember, type Remembered } from '../core/permissions.ts'
 import { parseBookmarks, mergeBookmarks, type Found } from '../core/importer.ts'
-import { cleanFolder, folderPaths, folderPins, freeFolderName, importPins, moveFolder, placePin, removeFolder, renameFolder, type PinPlace } from '../core/pins.ts'
+import { setFolderLook, cleanFolder, folderPaths, folderPins, freeFolderName, importPins, moveFolder, placePin, removeFolder, renameFolder, type PinPlace } from '../core/pins.ts'
 import { parseArcSidebar, applyArc, summarizeArcImport } from '../core/arcimport.ts'
 import { findArcSidebar } from './arcfile.ts'
 import { bump, parseStats, roll, type Stats } from '../core/stats.ts'
@@ -86,7 +87,7 @@ import { parseCookies, toSetDetails, type Cookie } from '../core/cookiefile.ts'
 import { openBridge, type Bridge } from './cookiebridge.ts'
 import { applyStaged, readStorage, stageStorage, type StorageFiles } from './logins.ts'
 import { hostMatches, rulesFor } from '../core/sites.ts'
-import { addSplitPin, addPin, newPin, addSpace, emptyWorkspace, MAX_ESSENTIALS, neighbourSpace, parseWorkspace, removePin, removeSpace, renameSpace, setEssential, setPinUrl, setSpaceColor, setSpaceSearchEngine, setSpaceSleepAfter, toggleSpaceIsolation, type Workspace } from '../core/spaces.ts'
+import { addSplitPin, addPin, newPin, addSpace, emptyWorkspace, MAX_ESSENTIALS, neighbourSpace, parseWorkspace, removePin, cleanLook, removeSpace, renameSpace, setEssential, setPinUrl, setSpaceColor, setSpaceSearchEngine, setSpaceSleepAfter, toggleSpaceIsolation, type Workspace } from '../core/spaces.ts'
 import { newerRelease, releaseApi } from '../core/update.ts'
 import { defaultState, isGusearchDefault, parseUserChoice, PROGID, resetTrap } from '../core/defaultbrowser.ts'
 import { drmService } from '../core/drm.ts'
@@ -1184,11 +1185,14 @@ function dropTargetOf(v: unknown): DropTarget {
   throw new Error('bad argument')
 }
 
+// A name field in the shell: a menu has just handed the keyboard back to the page, and typing would go there.
+function typeInShell(channel: string, payload: unknown): void { ui.webContents.focus(); send(channel, payload) }
+
 /** "In Ordner": a new one, none, or an existing one of this space. */
 function folderSubmenu(spaceId: string, current: string[] | undefined, go: (folder: string[]) => void): Electron.MenuItemConstructorOptions[] {
   const here_ = JSON.stringify(current ?? [])
   return [
-    { label: 'Neuer Ordner', click: () => { const path = [freeFolderName(ws, spaceId, [])]; go(path); send('folder-rename', { path }) } },
+    { label: 'Neuer Ordner', click: () => { const path = [freeFolderName(ws, spaceId, [])]; go(path); typeInShell('folder-rename', { path }) } },
     ...(current?.length ? [{ label: 'Aus Ordner entfernen', click: () => go([]) }] : []),
     ...folderPaths(ws, spaceId).filter((p) => JSON.stringify(p) !== here_).map((p) => ({ label: p.join(' / '), click: () => go(p) })),
   ]
@@ -1198,7 +1202,7 @@ function folderSubmenu(spaceId: string, current: string[] | undefined, go: (fold
 function pinToGroupSubmenu(pinId: string): Electron.MenuItemConstructorOptions[] {
   const spaceId = spaceInFront()
   return [
-    { label: 'Neue Gruppe', click: () => { const tid = unpinToTab(pinId); if (tid === undefined) return; const g = tabs.groupTab(tid, null); saveWorkspace(); if (g) send('group-rename', { id: g, name: '' }) } },
+    { label: 'Neue Gruppe', click: () => { const tid = unpinToTab(pinId); if (tid === undefined) return; const g = tabs.groupTab(tid, null); saveWorkspace(); if (g) typeInShell('group-rename', { id: g, name: '' }) } },
     ...tabs.groupList().filter((g) => g.spaceId === spaceId).map((g) => ({ label: g.name || 'Gruppe', click: () => moveItem({ kind: 'pin', id: pinId }, { zone: 'tabs', group: g.id }) })),
   ]
 }
@@ -1768,7 +1772,7 @@ async function runCommand(id: string): Promise<void> {
       if (!t || t.priv || t.pinId) { toast({ id: 'grp' + Date.now(), text: 'Dieser Tab lässt sich nicht gruppieren (privat oder angepinnt)', done: true, ok: false }); return }
       if (t.groupId) { tabs.ungroupTab(t.id); return }
       const g = tabs.groupTab(t.id, null)
-      if (g) send('group-rename', { id: g, name: '' })
+      if (g) typeInShell('group-rename', { id: g, name: '' })
       return
     }
     case 'rename_tab': {
@@ -2245,7 +2249,7 @@ const COLOR_NAMES: Record<string, string> = { orange: 'Orange', blue: 'Blau', gr
 function groupSubmenu(t: { id: number; spaceId: string; groupId?: string }): Electron.MenuItemConstructorOptions[] {
   const others = tabs.groupList().filter((g) => g.spaceId === t.spaceId && g.id !== t.groupId)
   return [
-    { label: 'Neue Gruppe', click: () => { const g = tabs.groupTab(t.id, null); if (g) send('group-rename', { id: g, name: '' }) } },
+    { label: 'Neue Gruppe', click: () => { const g = tabs.groupTab(t.id, null); if (g) typeInShell('group-rename', { id: g, name: '' }) } },
     ...others.map((g) => ({ label: g.name || 'Gruppe', click: () => tabs.groupTab(t.id, g.id) })),
     ...(t.groupId ? [{ type: 'separator' as const }, { label: 'Aus Gruppe entfernen', click: () => tabs.ungroupTab(t.id) }] : []),
   ]
@@ -2558,7 +2562,7 @@ function registerIpc(): void {
     const members = tabs.membersOf(g.id)
     Menu.buildFromTemplate([
       { label: 'Neuer Tab in Gruppe', click: () => { const last = members[members.length - 1]; tabs.create('about:blank', true, '', { afterTabId: last, spaceId: g.spaceId }); if (g.collapsed) tabs.toggleGroup(g.id) } },
-      { label: 'Gruppe umbenennen', click: () => send('group-rename', { id: g.id, name: g.name }) },
+      { label: 'Gruppe umbenennen', click: () => typeInShell('group-rename', { id: g.id, name: g.name }) },
       { label: 'Als Ordner anpinnen', click: () => moveItem({ kind: 'group', id: g.id }, { zone: 'pinned', folder: [] }) },
       { label: 'Farbe', submenu: Object.keys(PRESETS).map((c) => ({ label: COLOR_NAMES[c] ?? c, type: 'radio' as const, checked: g.color === c, click: () => tabs.setGroupColor(g.id, c) })) },
       { label: 'Gruppe nach oben', click: () => tabs.moveGroup(g.id, -1) },
@@ -2615,10 +2619,10 @@ function registerIpc(): void {
       { label: 'In Tab-Gruppe', submenu: pinToGroupSubmenu(pin.id) },
       ...(pin.essential ? [] : [{ label: 'In Ordner', submenu: folderSubmenu(pin.spaceId, pin.folder, (folder) => place({ spaceId: pin.spaceId, folder })) }]),
       ...(pin.essential || ws.spaces.length < 2 ? [] : [{ label: 'In Space verschieben', submenu: ws.spaces.filter((s) => s.id !== pin.spaceId).map((s) => ({ label: s.name, click: () => place({ spaceId: s.id, folder: pin.folder }) })) }]),
-      ...(pin.essential ? [] : [{ label: 'Umbenennen', click: () => send('pin-rename', { id: pin.id }) }]),
+      ...(pin.essential ? [] : [{ label: 'Umbenennen', click: () => typeInShell('pin-rename', { id: pin.id }) }]),
       sep,
       ...(t ? [{ label: 'Nie schlafen legen', type: 'checkbox' as const, checked: !!t.keepAwake, click: () => tabs.setKeepAwake(t.id, !t.keepAwake) }] : []),
-      ...(t && !t.sleeping && tabs.active !== t.id ? [{ label: 'Schlafen legen', click: () => tabs.sleep(t.id) }] : []),
+      ...(t && !t.sleeping ? [{ label: 'Entladen', click: () => tabs.unload(t.id) }] : []),
       { label: 'Adresse kopieren', click: () => copied(pin.url) },
       sep,
       ...(t ? [{ label: 'Tab schließen (Pin bleibt)', click: () => tabs.close(t.id) }] : []),
@@ -2631,7 +2635,7 @@ function registerIpc(): void {
     const pins = folderPins(ws, spaceId, path)
     if (!pins.length) return
     Menu.buildFromTemplate([
-      { label: 'Ordner umbenennen', click: () => send('folder-rename', { path }) },
+      { label: 'Umbenennen, Symbol und Farbe', click: () => typeInShell('folder-rename', { path }) },
       { label: 'In Tab-Gruppe umwandeln', click: () => moveItem({ kind: 'folder', path }, { zone: 'tabs' }) },
       { label: 'Alle schlafen legen', enabled: pins.some((p) => { const t = tabs.tabForPin(p.id); return t !== undefined && t !== tabs.active && !!tabs.wcOf(t) }), click: () => { for (const p of pins) { const t = tabs.tabForPin(p.id); if (t !== undefined) tabs.sleep(t) } } },
       { type: 'separator' },
@@ -2650,6 +2654,9 @@ function registerIpc(): void {
     ws = { ...ws, pins: ws.pins.map((p) => (p.id === pid ? { ...p, title } : p)) }
     saveWorkspace()
   })
+  on('folder:look', (path, look) => { ws = setFolderLook(ws, spaceInFront(), cleanFolder(path), cleanLook(look)); saveWorkspace() })
+  on('tab:unload', (id) => { thumbs.delete(num(id)); tabs.unload(num(id)) })
+  notesMenu(on)
   on('folder:rename', (path, name) => { ws = renameFolder(ws, spaceInFront(), cleanFolder(path), str(name, 200)); saveWorkspace() })
   on('tab:group', (id, gid) => { if (gid === null) tabs.ungroupTab(num(id)); else tabs.groupTab(num(id), gid === 'new' ? null : str(gid, 20)) })
   on('group:toggle', (gid) => tabs.toggleGroup(str(gid, 20)))
@@ -3257,7 +3264,6 @@ function openWindow(state: SavedWindow, first: boolean, priv = false): Shell {
     autoSleep: () => config.tabs.auto_sleep,
     sleepAfterMinutes: (spaceId) => config.tabs.auto_sleep ? ws.spaces.find((s) => s.id === spaceId)?.sleepAfterMinutes ?? config.tabs.sleep_after_minutes : 0,
     keepAwakeFor: (url) => { const host = hostOf(url); return !!host && awakeHosts.some((h) => hostMatches(host, h)) },
-    maxAwake: () => config.tabs.auto_sleep ? config.tabs.max_awake : 0,
     memoryPressure: () => { const m = process.getSystemMemoryInfo(); return underPressure(m.free, m.total) },
     onChange: followTab,
     onFind: (f) => { find = { ...find, ...f }; send('find', find) },

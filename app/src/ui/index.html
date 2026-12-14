@@ -17,6 +17,16 @@
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
   <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
+  <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="M4 18V7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v1M4.6 18.6l2.3-7.3A2 2 0 0 1 8.8 10h11.5a1 1 0 0 1 .96 1.3l-2 6.4a2 2 0 0 1-1.9 1.3H6a2 2 0 0 1-1.4-.4z"/></symbol>
+  <symbol id="i-fi-star" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 2l3 6.6 7 .8-5.2 4.9 1.4 7.1L12 17.8l-6.2 3.6 1.4-7.1L2 9.4l7-.8z"/></symbol>
+  <symbol id="i-fi-heart" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 21C5 16 2 12.4 2 8.6A5.3 5.3 0 0 1 12 6a5.3 5.3 0 0 1 10 2.6C22 12.4 19 16 12 21z"/></symbol>
+  <symbol id="i-fi-bolt" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M13.5 1L4 14h6.5L9 23l11-14h-7z"/></symbol>
+  <symbol id="i-fi-circle" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 4a8 8 0 1 1 0 16 8 8 0 0 1 0-16z"/></symbol>
+  <symbol id="i-fi-play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 3l15 9-15 9z"/></symbol>
+  <symbol id="i-fi-flag" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M4 2h3v2h13l-3.5 5L20 14H7v8H4z"/></symbol>
+  <symbol id="i-fi-home" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 2l10 9h-3v11h-5v-7h-4v7H5V11H2z"/></symbol>
+  <symbol id="i-fi-code" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="3.5" d="M8 5l-6 7 6 7M16 5l6 7-6 7"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
   <symbol id="i-fwd" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
@@ -348,9 +358,6 @@
             <div class="row"><div class="lbl"><b>Mausgesten</b><small>Rechtsklick halten und ziehen: ← Zurück, → Vor, ↓ Neuer Tab, ↓→ Schließen, ↑ Oben, ↑↓ Neu laden</small></div>
               <button class="switch" role="switch" aria-checked="false" aria-label="Mausgesten" data-set="tabs.mouse_gestures" data-bool></button></div>
             <details class="more"><summary>Mehr</summary>
-              <div class="row"><div class="lbl"><b>Höchstens wach</b><small>Der am längsten ungenutzte Tab schläft zuerst</small></div>
-                <div class="seg" id="max-awake-options" role="group" aria-label="Wache Tabs" data-set="tabs.max_awake" data-num>
-                  <button data-v="0">Alle</button><button data-v="4">4</button><button data-v="8">8</button><button data-v="16">16</button></div></div>
               <div class="row"><div class="lbl"><b>Inaktive schließen nach</b><small>Gilt nicht für gepinnte, wache oder aktive Tabs. Geschlossene bleiben unter Strg+Umschalt+T</small></div>
                 <div class="seg" role="group" aria-label="Inaktive Tabs schließen nach" data-set="tabs.close_after_hours" data-num>
                   <button data-v="0">Nie</button><button data-v="12">12 Std</button><button data-v="24">24 Std</button><button data-v="72">3 Tage</button></div></div>

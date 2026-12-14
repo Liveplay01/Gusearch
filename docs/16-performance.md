@@ -14,7 +14,7 @@ Die Shell tut im Leerlauf fast nichts. Der Speicher hängt an den Renderern der 
 ## Geändert
 
 1. **Autoplay wie in Chrome.** Electron erlaubt standardmäßig Ton ohne Klick (gemessen: `AudioContext` läuft, `Audio.play()` gelingt). Tabs verwenden jetzt `autoplayPolicy: 'document-user-activation-required'`. Hintergrund-Tabs spielen dadurch keinen Ton mehr von selbst; stummes Autoplay bleibt erlaubt. Getestet in `test/e2e/perf.test.mjs`.
-2. **Obergrenze für wache Tabs** (`tabs.max_awake`, Standard 8, 0 = unbegrenzt). Beim Aufwecken eines Tabs schläft der am längsten ungenutzte Tab ein, wenn mehr als die Obergrenze einen Renderer haben. Aktiver Tab, geteilte Ansicht, Ton, Laden und "Nie schlafen legen" sind ausgenommen. Reine Logik in `core/tabs.ts`, Unit-Test in `core.test.ts`, e2e in `perf.test.mjs`. Auch in den Einstellungen unter Tabs einstellbar.
+2. **Keine Obergrenze für wache Tabs.** Nur die Leerlaufzeit legt Tabs schlafen (Entscheidung 14.12.2026); `tabs.max_awake` und die 3-Minuten-Regel unter Speicherdruck sind entfallen.
 3. **Schlafen nach 10 statt 20 Minuten** (nur für neue Profile; bestehende `config.toml` behalten ihren Wert).
 4. **Kein rekursives Dateiüberwachen des Profils mehr.** Vorher weckte jeder Schreibzugriff von Chromium (Cache, Cookies, Local Storage) den Hauptprozess. Jetzt werden nur das Profil-Hauptverzeichnis, `themes/` und `blocks/` beobachtet.
 5. **Titeländerung ohne Kopie des Verlaufs.** `onTitle` kopierte bei jeder Titeländerung die gesamte Verlaufsliste (`all().find`). Jetzt ein Map-Zugriff (`History.get`).

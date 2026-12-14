@@ -27,7 +27,6 @@ liquid = true         # true = flüssige Bewegung wie auf gustaff.dev (Tropfen, 
 
 [tabs]
 sleep_after_minutes = 10
-max_awake = 8
 restore_session = true
 
 [privacy]

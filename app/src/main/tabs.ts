@@ -4,7 +4,7 @@ import { classifyScheme, schemeName } from '../core/protocols.ts'
 import { shouldTranslatePage, siteOf, textFragmentUrl } from '../core/urltools.ts'
 import { planMenu, selectionKind, selectionResult, type Section } from '../core/contextmenu.ts'
 import type { TidyTab } from '../core/tidy.ts'
-import { maxAwakeFor, needsTrim, nextActiveAfterClose, overflowToSleep, shouldSleep, sleepMinutesFor } from '../core/tabs.ts'
+import { needsTrim, nextActiveAfterClose, shouldSleep } from '../core/tabs.ts'
 import { isOwnPage, NOTE_PAGE, noteIdOf, noteUrl, resolveInput, SETTINGS_URL } from '../core/address.ts'
 import { cleanUrl } from '../core/cleanlink.ts'
 import { applyRewrite, type Rewrite } from '../core/rewrite.ts'
@@ -84,8 +84,7 @@ export type TabHost = {
   openPrivate?: (url: string) => void // a normal window hands private tabs to the private one
   sleepAfterMinutes: (spaceId: string) => number
   keepAwakeFor?: (url: string) => boolean // persistent website exception, in addition to the one-tab switch
-  maxAwake?: () => number // cap on tabs with a live renderer; 0 or missing = no cap
-  memoryPressure?: () => boolean // the system is short of RAM: shorter sleep time, lower cap
+  memoryPressure?: () => boolean // the system is short of RAM: background tabs drop their caches
   onChange: () => void
   onFind: (f: Partial<FindState>) => void
   onVisit: (url: string, title: string) => void
@@ -145,7 +144,7 @@ export class TabManager {
   // ───── state ─────
   private info(t: Tab): TabInfo {
     const wc = t.view?.webContents, claude = wc && this.h.claudeMark?.(wc.id)
-    return { ...(claude ? { claude } : {}), id: t.id, url: t.url, title: t.title, ...(t.customTitle ? { customTitle: t.customTitle } : {}), sleeping: !t.view && hasPage(t.url), audible: t.audible, muted: t.muted, loading: t.loading, spaceId: t.spaceId, pinId: t.pinId, ...(t.groupId ? { groupId: t.groupId } : {}), priv: t.priv, keepAwake: t.keepAwake, ...(t.themeColor ? { themeColor: t.themeColor } : {}), error: t.error }
+    return { ...(claude ? { claude } : {}), ...(t.view && noteIdOf(t.url) !== null ? { paged: true as const } : {}), id: t.id, url: t.url, title: t.title, ...(t.customTitle ? { customTitle: t.customTitle } : {}), sleeping: !t.view && hasPage(t.url), audible: t.audible, muted: t.muted, loading: t.loading, spaceId: t.spaceId, pinId: t.pinId, ...(t.groupId ? { groupId: t.groupId } : {}), priv: t.priv, keepAwake: t.keepAwake, ...(t.themeColor ? { themeColor: t.themeColor } : {}), error: t.error }
   }
 
   state(): Omit<TabsState, 'spaces' | 'pins' | 'space' | 'priv'> {
@@ -859,19 +858,7 @@ export class TabManager {
     this.h.onFind({ open: false, active: 0, total: 0 })
     if (t.view) this.h.onActivated?.(t.view.webContents)
     this.syncVisibility()
-    this.enforceCap()
     this.h.onChange()
-  }
-
-  // Waking a tab can push the count of live renderers over the cap: the least recently used idle tab goes to sleep.
-  private enforceCap(): void {
-    const max = maxAwakeFor(this.h.maxAwake?.() ?? 0, !!this.h.memoryPressure?.())
-    if (max <= 0) return
-    const awake = [...this.tabs.values()].filter((x) => x.view).map((x) => ({
-      id: x.id, lastActive: x.lastActive,
-      keep: this.driven(x) || x.id === this.active || !!this.pair?.includes(x.id) || x.audible || x.loading || !!x.keepAwake || !!this.h.keepAwakeFor?.(x.url) || this.pinKeep(x),
-    }))
-    for (const id of overflowToSleep(awake, max)) this.sleep(id)
   }
 
   navigate(input: string, id: number | null = this.active): void {
@@ -886,8 +873,8 @@ export class TabManager {
     if (woken) this.makeView(t)
     t.view!.webContents.loadURL(url).catch(() => {})
     if (id === this.active) this.syncVisibility()
-    // A new renderer counts against the awake cap, and the tab in front is now a page others can ask for.
-    if (woken && id === this.active) { this.h.onActivated?.(t.view!.webContents); this.enforceCap() }
+    // The tab in front is now a page others can ask for.
+    if (woken && id === this.active) this.h.onActivated?.(t.view!.webContents)
     this.h.onChange()
   }
 
@@ -940,13 +927,27 @@ export class TabManager {
     return true
   }
 
+  /** The person unloads a tab by hand. The one in front hands over to its neighbour first. */
+  unload(id: number): boolean {
+    const t = this.tabs.get(id)
+    if (!t?.view) return false
+    if (this.pair?.includes(id)) this.pair = null
+    if (id === this.active) {
+      const next = nextActiveAfterClose(this.inSpace(t.spaceId), id, id)
+      if (next === null) { this.active = null; this.space = t.spaceId } else this.activate(next)
+    }
+    const done = this.sleep(id)
+    this.syncVisibility()
+    return done
+  }
+
   // Scanned periodically; the setting is a minimum idle time, so avoid waiting another full minute to apply it.
   sleepIdle(now = Date.now()): number {
     if (this.h.autoSleep?.() === false) return 0
     let n = 0
     const pressure = !!this.h.memoryPressure?.()
     for (const t of this.tabs.values()) {
-      const minutes = sleepMinutesFor(this.h.sleepAfterMinutes(t.spaceId), pressure)
+      const minutes = this.h.sleepAfterMinutes(t.spaceId)
       // awake = has a renderer (only those can be put to sleep); keepAwake = the person or a site exception wants it awake.
       const keep = !!t.keepAwake || !!this.h.keepAwakeFor?.(t.url) || this.driven(t) || this.pinKeep(t)
       if (shouldSleep({ active: t.id === this.active || !!this.pair?.includes(t.id), audible: t.audible, loading: t.loading, lastActive: t.lastActive, awake: !!t.view, keepAwake: keep }, now, minutes)) {

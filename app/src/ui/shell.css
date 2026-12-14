@@ -73,12 +73,12 @@ body[data-sidebar='hidden'], body[data-focus] { --page-radius: 0; }
 .spaces button { position: relative; z-index: 1; min-width: 0; min-height: 26px; padding: 0 var(--s2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-sm); font-weight: 500; color: var(--text-secondary); border-radius: var(--radius-pill); transition: color var(--dur-fast), transform var(--dur-fast) var(--ease-out); }
 .spaces button:active { transform: scale(.98); }
 .spaces button[aria-pressed='true'] { color: var(--text); }
-.pins { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s2); margin: 0 0 var(--s3); flex: none; }
-.pin { position: relative; display: grid; place-items: center; height: 36px; border-radius: 12px; background: var(--soft); font-weight: 600; font-size: var(--t-lg); color: var(--text-secondary); text-transform: uppercase; transition: background-color var(--dur-fast), transform var(--dur-fast) var(--ease-out); }
+.pins { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0 0 var(--s3); flex: none; }
+.pin { position: relative; display: grid; place-items: center; flex: 1 1 calc((100% - (var(--cols, 4) - 1) * var(--s2)) / var(--cols, 4) - 1px); height: 48px; border-radius: 12px; background: var(--soft); font-weight: 600; font-size: var(--t-lg); color: var(--text-secondary); text-transform: uppercase; transition: background-color var(--dur-fast), transform var(--dur-fast) var(--ease-out); }
 .pin:hover { background: var(--soft-strong); }
 .pin:active { transform: scale(.97); }
-.pin-sep { grid-column: 1 / -1; width: 100%; margin: 0; border: 0; border-top: 1px solid var(--soft-strong); }
-.pin-hint { grid-column: 1 / -1; display: grid; place-items: center; min-height: 36px; padding: 0 var(--s2); border: 1px dashed var(--text-subtle); border-radius: 12px; color: var(--text-muted); font-size: var(--t-xs); text-align: center; }
+.pin-sep { flex: 1 1 100%; width: 100%; margin: 0; border: 0; border-top: 1px solid var(--soft-strong); }
+.pin-hint { flex: 1 1 100%; display: grid; place-items: center; min-height: 36px; padding: 0 var(--s2); border: 1px dashed var(--text-subtle); border-radius: 12px; color: var(--text-muted); font-size: var(--t-xs); text-align: center; }
 .pins[data-drop='on'] .pin-hint { background: var(--soft-strong); color: var(--text); }
 .pin[data-drop='before'] { box-shadow: inset 2px 0 0 var(--text); }
 .pin.dragging, .tab-group.dragging { opacity: .4; }
@@ -91,14 +91,25 @@ body[data-priv] :is(.pin-line, .pins, .spaces) { display: none !important; }
 .priv-note { display: flex; align-items: center; gap: var(--s2); flex: none; height: 28px; padding: 0 var(--s2); color: var(--accent-text); font-size: var(--t-sm); font-weight: 600; }
 .priv-note .ico { width: 16px; height: 16px; }
 .tab[data-pin], .tab-group[data-folder] { padding-left: calc(var(--s2) + var(--depth, 0) * var(--s3)); }
-.tab[data-pin]:not([data-id]) .close { display: none; }
 .tab[data-pin][data-state='sleeping'] { background: transparent; }
 .tab[data-pin][data-state='sleeping']:hover { background: var(--soft); }
-.tab-group .gfold { width: 14px; height: 14px; flex: none; }
+.tab-group .gfold { width: 18px; height: 18px; flex: none; color: var(--fc, currentColor); }
+/* Naming a folder: symbol and colour sit right under the name. */
+.folder-look { display: grid; gap: var(--s1); flex: none; margin: 0 0 var(--s1); padding: var(--s2); border-radius: var(--radius-md); background: var(--soft); }
+.folder-look > div { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; }
+.folder-look > div:last-child { grid-template-columns: repeat(6, 1fr); }
+.folder-look button { display: grid; place-items: center; min-width: 0; height: 26px; border-radius: 8px; color: var(--text-secondary); }
+.folder-look button:hover { background: var(--soft-strong); color: var(--text); }
+.folder-look button[aria-pressed='true'] { background: var(--surface); color: var(--text); box-shadow: inset 0 0 0 1.5px var(--text); }
+.folder-look .ico { width: 14px; height: 14px; }
+.folder-look .swatch { width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--text-subtle); }
+.folder-look .swatch[style] { box-shadow: none; }
+[data-layout='top'] .folder-look { position: fixed; z-index: 90; top: var(--bar-h, 48px); left: var(--s2); max-width: 260px; background: var(--surface); box-shadow: var(--shadow-float); }
+.drag-tag { position: fixed; z-index: 120; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 8px; border-radius: 8px; background: var(--text); color: var(--surface); font-size: var(--t-xs); font-weight: 600; pointer-events: none; }
 .tab-group[data-drop='before'], .new-tab[data-drop='before'] { box-shadow: inset 0 2px 0 var(--text); }
 [data-layout='compact'] :is(.tab[data-pin], .tab-group[data-folder]) { padding-left: 0; }
 [data-layout='compact'] .tab-group[data-folder] { justify-content: center; }
-[data-layout='compact'] .tab-group[data-folder] :is(.gchev, .gname, .gcount), [data-layout='compact'] .priv-note span { display: none; }
+[data-layout='compact'] .tab-group[data-folder] :is(.gname, .gcount), [data-layout='compact'] .priv-note span { display: none; }
 [data-layout='top'] .tab[data-pin] { flex: 0 0 var(--tab-h, 36px); min-width: 0; justify-content: center; padding: 0; }
 [data-layout='top'] .tab[data-pin] :is(.title, .state, .close) { display: none; }
 [data-layout='top'] .tab-group[data-folder] { padding-left: var(--s2); }
@@ -229,7 +240,7 @@ body[data-density='roomy'] { --bar-h: 48px; --tab-h: 38px; --field-h: 34px; }
 [data-layout='top'] #btn-sidebar-open { display: grid; }
 [data-layout='top'] .spaces { grid-auto-columns: auto; margin: 0; }
 [data-layout='top'] .pins { display: flex; gap: var(--s1); margin: 0; }
-[data-layout='top'] .pin { width: var(--tab-h, 36px); height: var(--tab-h, 36px); font-size: var(--t-md); }
+[data-layout='top'] .pin { flex: none; width: var(--tab-h, 36px); height: var(--tab-h, 36px); font-size: var(--t-md); }
 [data-layout='top'] .tabs { flex: 1; flex-direction: row; gap: var(--s1); margin: 0; padding: 2px; overflow: auto hidden; scrollbar-width: none; align-items: center; }
 [data-layout='top'] .tab { flex: 0 1 200px; min-width: 112px; }
 [data-layout='top'] .tab-group { flex: 0 0 auto; max-width: 160px; }
@@ -552,6 +563,7 @@ form.block input { width: 140px; min-width: 0; height: 30px; border: 0; outline:
 .field:hover:not(:focus-visible) { border-color: var(--text-subtle); }
 .tab .close { transition: background-color var(--dur-fast), color var(--dur-fast), transform var(--dur-fast) var(--ease-out); }
 .tab .close:active { transform: scale(.92); }
+.tab .close[data-icon='i-minus']:hover .ico { rotate: none; } /* a turned minus would be another sign */
 .ghost { transition: background-color var(--dur-fast), color var(--dur-fast), filter var(--dur-fast), transform var(--dur-fast) var(--ease-out); }
 
 /* a tab that is still loading breathes softly: you can tell a background tab is not stuck */
@@ -1128,8 +1140,16 @@ body[data-resizing] { cursor: col-resize; }
 .tab[aria-selected='true'] .fav { animation: fav-pop var(--dur-pop) var(--ease-back); }
 .new-tab .ico, .tab .close .ico { transition: rotate var(--dur-base) var(--ease-back); }
 .new-tab:hover .ico, .tab .close:hover .ico { rotate: 90deg; }
-.pin { transition: background-color var(--dur-fast), box-shadow var(--dur-fast), transform var(--dur-fast) var(--ease-out), translate var(--dur-fast) var(--ease-out); }
+.pin { transition: background-color var(--dur-fast), box-shadow var(--dur-fast), opacity var(--dur-fast), transform var(--dur-fast) var(--ease-out), translate var(--dur-fast) var(--ease-out); }
 @media (hover: hover) { .pin:hover { translate: 0 -2px; } }
+/* Polish for unload/remove, the drag label and the folder panel. The label fades in only: it has to track the pointer. */
+.tab .close.swap svg { animation: close-swap var(--dur-fast) var(--ease-out); }
+@keyframes close-swap { from { opacity: 0; scale: .8; filter: blur(2px); } }
+.drag-tag:not([hidden]) { animation: fade-in var(--dur-fast) var(--ease-out); }
+.folder-look { animation: rise var(--dur-base) var(--ease-out); }
+.folder-look button { transition: background-color var(--dur-fast), box-shadow var(--dur-fast), transform var(--dur-fast) var(--ease-out); }
+.folder-look button:active { transform: scale(.94); }
+.pin-hint, .pin-line { transition: background-color var(--dur-fast), color var(--dur-fast); }
 .profile-chip { transition: background-color var(--dur-fast), color var(--dur-fast), transform var(--dur-fast) var(--ease-out); }
 .profile-chip:hover { background: var(--soft-strong); }
 .pill .ico { transition: scale var(--dur-fast) var(--ease-back); }

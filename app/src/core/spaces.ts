@@ -1,11 +1,17 @@
 // Spaces and pins as plain data. Pure; persistence is main's job. Shaped for sync later: flat records with ids.
-import { isAccent } from './color.ts'
+import { isAccent, PRESETS } from './color.ts'
 export type Space = { id: string; name: string; isolated?: boolean; color?: string; sleepAfterMinutes?: number; searchEngine?: string } // color: preset name or #RRGGBB, overrides the accent while this space is open; sleepAfterMinutes: 0 disables idle sleeping, absent inherits the global rule; searchEngine: optional URL template (%s) used instead of the global search engine
-export type Pin = { id: string; spaceId: string; url: string; title: string; url2?: string; essential?: boolean; folder?: string[] } // folder: path of the pin folder it sits in (core/pins.ts); url2: a pin of two pages: opens as a split view; essential: shown in every space
+export type FolderLook = { icon?: string; color?: string } // symbol and preset colour of a pin folder
+export type Pin = { id: string; spaceId: string; url: string; title: string; url2?: string; essential?: boolean; folder?: string[]; looks?: FolderLook[] } // folder: path of the pin folder it sits in (core/pins.ts); url2: a pin of two pages: opens as a split view; essential: shown in every space
 export type Workspace = { spaces: Space[]; pins: Pin[] }
 
 export const MAX_NAME = 24
-export const MAX_ESSENTIALS = 12
+export const MAX_ESSENTIALS = 8
+export const FOLDER_ICONS = ['star', 'heart', 'bolt', 'circle', 'play', 'flag', 'home', 'code']
+export const cleanLook = (raw: unknown): FolderLook => {
+  const o = (raw && typeof raw === 'object' ? raw : {}) as FolderLook
+  return { ...(FOLDER_ICONS.includes(o.icon!) ? { icon: o.icon } : {}), ...(typeof o.color === 'string' && Object.hasOwn(PRESETS, o.color) ? { color: o.color } : {}) }
+}
 
 export function emptyWorkspace(): Workspace {
   return { spaces: [{ id: 's1', name: 'Alltag' }], pins: [] }
@@ -136,6 +142,6 @@ export function parseWorkspace(raw: unknown): Workspace {
   const ids = new Set(spaces.map((s) => s.id))
   const pins = (Array.isArray(o.pins) ? o.pins : []).flatMap((p: Partial<Pin>) =>
     typeof p?.id === 'string' && typeof p?.url === 'string' && /^https?:/.test(p.url) && typeof p?.spaceId === 'string' && ids.has(p.spaceId)
-      ? [{ id: p.id, spaceId: p.spaceId, url: p.url, title: typeof p.title === 'string' ? p.title : '', ...(typeof p.url2 === 'string' && /^https?:/.test(p.url2) ? { url2: p.url2 } : {}), ...(p.essential === true ? { essential: true } : {}), ...(Array.isArray(p.folder) && p.folder.length && p.folder.every((n) => typeof n === 'string') ? { folder: p.folder.slice(0, 6) } : {}) }] : [])
+      ? [{ id: p.id, spaceId: p.spaceId, url: p.url, title: typeof p.title === 'string' ? p.title : '', ...(typeof p.url2 === 'string' && /^https?:/.test(p.url2) ? { url2: p.url2 } : {}), ...(p.essential === true ? { essential: true } : {}), ...(Array.isArray(p.folder) && p.folder.length && p.folder.every((n) => typeof n === 'string') ? { folder: p.folder.slice(0, 6), ...(Array.isArray(p.looks) ? { looks: p.looks.slice(0, 6).map(cleanLook) } : {}) } : {}) }] : [])
   return { spaces, pins }
 }
