@@ -1,0 +1,7 @@
+name = "Neuer-Tab-Knopf"
+description = "Neuer Tab mit einem Klick"
+slot = "topbar"
+type = "command"
+label = "Neuer Tab"
+icon = "plus"
+command = "new_tab"

@@ -220,3 +220,55 @@ test('notes: changed on both devices, both texts survive, without piling up', as
   assert.deepEqual(texts(a), ['von A', 'von B'])
   assert.deepEqual(texts(b), ['von A', 'von B'])
 })
+
+test('history, logins, files and extensions arrive on a new device, which deletes nothing and keeps the server state', async () => {
+  const srv = fakeServer(), k = deriveKeys(key)
+  const A = new Device('A', k, srv), B = new Device('B', k, srv)
+  Object.assign(A.state, { history: [{ u: 'https://a/', t: 'a', ts: 1, n: 1 }], passwords: [{ origin: 'https://a.de', user: 'u', password: 'geheim' }], files: { 'blocks.json': 'A' }, exts: { ['a'.repeat(32)]: true } })
+  Object.assign(B.state, { history: [{ u: 'https://b/', t: 'b', ts: 1, n: 1 }], passwords: [], files: { 'blocks.json': 'B' }, exts: {} })
+  await A.sync(100)
+  assert.ok(![...Object.values(A.meta)].some((m) => m.hash.includes('geheim')), 'no plain password in sync.json')
+  await B.sync(200); await A.sync(300)
+  for (const d of [A, B]) {
+    assert.deepEqual(d.state.history!.map((v) => v.u).sort(), ['https://a/', 'https://b/'])
+    assert.equal(d.state.passwords![0]!.password, 'geheim')
+    assert.equal(d.state.files!['blocks.json'], 'A')
+    assert.deepEqual(d.state.exts, { ['a'.repeat(32)]: true })
+  }
+  assert.equal((await A.sync(400)).pushed, 0, 'no echo')
+  B.state.exts = {}
+  await B.sync(500); await A.sync(600)
+  assert.deepEqual(A.state.exts, {}, 'a removed extension goes everywhere')
+})
+
+test('a login that cannot be read right now is not a deletion', () => {
+  const meta: Meta = { 'password:https://a.de\nu': { updatedAt: 1, device: 'A', hash: 'x' } }
+  assert.deepEqual(localChanges(toRecords({ bookmarks: [], spaces: [], pins: [] }), meta, 2, 'A', [], undefined, undefined, ['password:https://a.de\nu']).records, [])
+})
+
+test('takeover: this device replaces what the others have', async () => {
+  const srv = fakeServer(), k = deriveKeys(key)
+  const A = new Device('A', k, srv), B = new Device('B', k, srv)
+  A.state.files = { 'blocks.json': 'A' }; B.state.files = { 'blocks.json': 'B' }
+  await A.sync(100); await B.sync(200)
+  B.state.files = { 'blocks.json': 'B' }
+  await B.sync(300); await A.sync(400)
+  assert.equal(A.state.files!['blocks.json'], 'B')
+  A.state.files = { 'blocks.json': 'A again' }
+  const r = await syncOnce({ transport: srv, keys: k, device: 'A', rev: A.rev, meta: A.meta, state: A.state, now: 500, takeover: true })
+  assert.ok(r.pushed >= 1)
+  await B.sync(600)
+  assert.equal(B.state.files!['blocks.json'], 'A again')
+})
+
+test('pushes go out in small requests; a single record the server refuses is reported, not retried forever', async () => {
+  const sizes: number[] = []
+  const f = (async (_url: string, init: RequestInit) => {
+    const records = JSON.parse(init.body as string).records as { id: string }[]
+    sizes.push(records.length)
+    return new Response(null, { status: records.some((r) => r.id === 'big') ? 413 : 200 })
+  }) as unknown as typeof fetch
+  const items = [...Array.from({ length: 450 }, (_, i) => ({ id: String(i), blob: 'x' })), { id: 'big', blob: 'x' }]
+  assert.deepEqual(await new HttpTransport('https://s.example', 't', f).push(items), ['big'])
+  assert.ok(Math.max(...sizes) <= 200)
+})

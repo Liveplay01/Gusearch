@@ -1,0 +1,7 @@
+name = "Große Schrift"
+description = "Oberfläche etwas größer (15 statt 14 Pixel)"
+slot = "sidebar"
+type = "style"
+css = """
+:root { --t-md: .9375rem; --t-sm: .875rem; }
+"""

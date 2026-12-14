@@ -1,0 +1,7 @@
+name = "Breite Seitenleiste"
+description = "Seitenleiste mit 320 Pixeln, lange Titel passen hinein"
+slot = "sidebar"
+type = "style"
+css = """
+body:not([data-layout='compact']) .window { --side-w: 320px; }
+"""

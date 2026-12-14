@@ -1,0 +1,7 @@
+name = "Suchen-Knopf"
+description = "Auf der Seite suchen"
+slot = "topbar"
+type = "command"
+label = "Auf Seite suchen"
+icon = "search"
+command = "find"

@@ -1,0 +1,7 @@
+name = "Profilordner-Knopf"
+description = "Ordner mit Konfiguration und Bausteinen öffnen"
+slot = "sidebar"
+type = "command"
+label = "Profilordner"
+icon = "folder"
+command = "open_profile"

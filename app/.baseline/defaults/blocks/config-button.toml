@@ -1,0 +1,7 @@
+name = "Konfig-Knopf"
+description = "config.toml im Editor öffnen"
+slot = "sidebar"
+type = "command"
+label = "config.toml"
+icon = "code"
+command = "open_config"

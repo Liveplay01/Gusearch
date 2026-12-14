@@ -1,0 +1,7 @@
+name = "Start: GitHub"
+description = "Code und Projekte"
+slot = "start"
+type = "link"
+label = "GitHub"
+icon = "globe"
+url = "https://github.com"

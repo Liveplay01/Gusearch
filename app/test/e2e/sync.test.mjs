@@ -2,7 +2,7 @@
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { launch, until, wait } from './harness.mjs'
 
@@ -31,7 +31,9 @@ let url, A, B
 before(async () => {
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
   url = `http://127.0.0.1:${server.address().port}`
-  A = await launch({ port: 9343, pages: { '/a': '<title>Merkseite</title>' } })
+  const pages = { '/a': '<title>Merkseite</title>' }
+  A = await launch({ port: 9343, pages })
+  A.pages = pages
   B = await launch({ port: 9344 })
 })
 after(async () => { await A?.close(); await B?.close(); server.close() })
@@ -65,21 +67,33 @@ test('a device with another key sees only its own, empty store', async () => {
   } finally { await C.close() }
 })
 
-test('a settings group switched on brings the other device\'s theme; switched off it stays local', async () => {
-  const config = (h) => readFileSync(join(h.profile, 'config.toml'), 'utf8')
-  const flip = (h, group, on) => h.ui.evaluate(([g, v]) => window.gus.invoke('sync:group', g, v), [group, on])
+test('without pressing anything on A: theme, button placement, CSS, history, a password and widget texts reach B', async () => {
+  const read = (h, name) => { try { return readFileSync(join(h.profile, name), 'utf8') } catch { return '' } }
+  const form = '<title>Login</title><form action="/a" method="post"><input id="u" type="email" name="email"><input id="p" type="password" name="pass"><button>Los</button></form>'
+  A.pages['/login'] = form
+  await A.go(`${A.origin}/login`)
+  const page = await until(() => A.page('/login'), 'login page')
+  await page.fill('#u', 'probe@example.com')
+  await page.fill('#p', 'geheim-123')
+  await page.press('#p', 'Enter')
+  await A.ui.click('.ask .ghost.solid')
   await A.ui.evaluate(() => window.gus.invoke('config:set', 'appearance', 'theme', 'dark'))
-  await flip(A, 'appearance', true)
-  await until(() => A.ui.evaluate(() => window.gus.invoke('sync:now').then(() => window.gus.invoke('sync:status')).then((s) => !s.busy && !s.lastError)), 'A pushed')
-  await wait(6000)
-  assert.doesNotMatch(config(B), /^theme = "dark"/m, 'off by default: nothing arrives')
-  // the switch on the page, not the channel: this is what the person clicks
+  await A.ui.evaluate(() => window.gus.invoke('block:toggle', 'ui-bookmark', false))
+  writeFileSync(join(A.profile, 'custom.css'), '/* von A */\n') // edited outside the app: the folder watch must see it
+  await A.ui.evaluate(() => { localStorage.setItem('widget:weather', 'Hamburg'); return window.gus.invoke('widgets:store', { 'widget:weather': 'Hamburg' }) })
+
+  await until(async () => {
+    await B.ui.evaluate(() => window.gus.invoke('sync:now'))
+    return /^theme = "dark"/m.test(read(B, 'config.toml')) && read(B, 'blocks.json').includes('ui-bookmark') && read(B, 'custom.css').includes('von A')
+      && read(B, 'passwords.json').includes('probe@example.com') && read(B, 'history.jsonl').includes('/login')
+      && await B.ui.evaluate(() => localStorage.getItem('widget:weather')) === 'Hamburg'
+  }, 'everything arrived on B', 30000)
+  assert.ok(!read(B, 'passwords.json').includes('geheim-123'), 'encrypted again on the second device')
+  assert.ok(!read(B, 'sync.json').includes('geheim-123') && !read(A, 'sync.json').includes('geheim-123'))
+  assert.doesNotMatch(JSON.stringify([...stores.values()].map((x) => [...x.recs])), /geheim-123|probe@example/)
   await B.ui.click('#btn-settings')
   await B.ui.click('[data-page-go="sync"]')
-  await B.ui.click('#sync-groups [data-group="appearance"]')
-  await until(() => /^theme = "dark"/m.test(config(B)), 'theme arrived on B', 20000)
-  assert.equal(await B.ui.getAttribute('#sync-groups [data-group="appearance"]', 'aria-checked'), 'true')
-  assert.ok(existsSync(join(B.profile, 'config.before-sync.toml')))
+  assert.equal(await B.ui.getAttribute('#sync-groups [data-group="passwords"]', 'aria-checked'), 'true')
   if (process.env.GUS_SHOT) await B.ui.screenshot({ path: process.env.GUS_SHOT, scale: 'css' })
 })
 

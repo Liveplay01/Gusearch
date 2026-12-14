@@ -1,0 +1,7 @@
+name = "Start: Hacker News"
+description = "Nachrichten für Entwickler"
+slot = "start"
+type = "link"
+label = "Hacker News"
+icon = "globe"
+url = "https://news.ycombinator.com"

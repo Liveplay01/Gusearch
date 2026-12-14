@@ -1,0 +1,7 @@
+name = "Luftige Tabs"
+description = "Höhere Tab-Zeilen, mehr Ruhe"
+slot = "sidebar"
+type = "style"
+css = """
+:root { --tab-h: 44px; }
+"""

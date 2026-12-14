@@ -155,7 +155,7 @@
         </div>
         <form class="find" id="find" hidden role="search" aria-label="Auf der Seite suchen">
           <svg class="ico"><use href="#i-search"/></svg>
-          <input id="find-input" type="text" placeholder="Auf der Seite suchen" aria-label="Suchbegriff" autocomplete="off" spellcheck="false">
+          <input id="find-input" type="text" maxlength="512" placeholder="Auf der Seite suchen" aria-label="Suchbegriff" autocomplete="off" spellcheck="false">
           <output id="find-count" aria-live="polite"></output>
           <button type="button" class="icon-btn sm" id="find-case" aria-pressed="false" aria-label="Groß-/Kleinschreibung beachten" title="Groß-/Kleinschreibung beachten">Aa</button>
           <button type="button" class="icon-btn sm" id="find-prev" aria-label="Vorheriger Treffer"><svg class="ico"><use href="#i-up"/></svg></button>
@@ -190,7 +190,7 @@
         <nav class="nf" id="nb-folders" aria-label="Ordner" data-hook="note-folders"></nav>
         <aside class="nb" aria-label="Notizbuch" data-hook="notebook">
           <div class="nb-head">
-            <input class="field" id="nb-q" type="search" placeholder="Suchen" aria-label="Notizbuch durchsuchen" autocomplete="off" spellcheck="false">
+            <input class="field" id="nb-q" type="search" maxlength="200" placeholder="Suchen" aria-label="Notizbuch durchsuchen" autocomplete="off" spellcheck="false">
             <button type="button" class="icon-btn" id="nb-new" aria-label="Neue Notiz" title="Neue Notiz"><svg class="ico lg"><use href="#i-note-new"/></svg></button>
           </div>
           <div class="nb-list" id="nb-list"></div>
@@ -563,18 +563,24 @@
               <div class="row" id="sync-blocked-row" hidden><div class="lbl"><b>Viele Einträge fehlen lokal</b><small id="sync-blocked">Nichts wurde auf dem Server gelöscht.</small></div>
                 <div class="inline"><button class="ghost" id="sync-restore">Wiederherstellen</button><button class="ghost" id="sync-delete">Löschen übernehmen</button></div></div>
               <h3>Was synchronisiert wird</h3>
-              <p class="lede">Gilt nur für dieses Gerät. Ausschalten löscht nichts. Beim Einschalten von Einstellungen gilt der Stand vom Server, falls dort schon einer liegt.</p>
+              <p class="lede">Gilt nur für dieses Gerät. Ausschalten löscht nichts. Beim ersten Abgleich von Einstellungen gilt der Stand vom Server, falls dort schon einer liegt.</p>
               <div id="sync-groups">
                 <div class="row"><div class="lbl"><b>Lesezeichen</b></div><button class="switch" type="button" role="switch" aria-checked="false" aria-label="Lesezeichen synchronisieren" data-group="bookmarks"></button></div>
                 <div class="row"><div class="lbl"><b>Spaces und Pins</b></div><button class="switch" type="button" role="switch" aria-checked="false" aria-label="Spaces und Pins synchronisieren" data-group="spaces"></button></div>
                 <div class="row"><div class="lbl"><b>Gespeicherte Sitzungen</b></div><button class="switch" type="button" role="switch" aria-checked="false" aria-label="Gespeicherte Sitzungen synchronisieren" data-group="sessions"></button></div>
                 <div class="row"><div class="lbl"><b>Notizen</b><small>Ohne Screenshots</small></div><button class="switch" type="button" role="switch" aria-checked="false" aria-label="Notizen synchronisieren" data-group="notes"></button></div>
-                <div class="row"><div class="lbl"><b>Aussehen</b><small>Theme, Akzent, Stil, Layout, Dichte und Sprache. Eigene CSS-Themes, Zoom und Leistenbreiten bleiben hier</small></div><button class="switch" type="button" role="switch" aria-checked="false" aria-label="Aussehen synchronisieren" data-group="appearance"></button></div>
-                <div class="row"><div class="lbl"><b>Startseite</b><small>Hintergrund, Uhr und Link-Auswahl. Eigene Bilder und Links bleiben hier</small></div><button class="switch" type="button" role="switch" aria-checked="false" aria-label="Startseite synchronisieren" data-group="start"></button></div>
+                <div class="row"><div class="lbl"><b>Verlauf</b></div><button class="switch" type="button" role="switch" aria-checked="false" aria-label="Verlauf synchronisieren" data-group="history"></button></div>
+                <div class="row"><div class="lbl"><b>Passwörter</b><small>Verschlüsselt mit deinem Schlüssel</small></div><button class="switch" type="button" role="switch" aria-checked="false" aria-label="Passwörter synchronisieren" data-group="passwords"></button></div>
+                <div class="row"><div class="lbl"><b>Erweiterungen</b><small>Installiert sie auf deinen Geräten. Einstellungen innerhalb einer Erweiterung bleiben hier</small></div><button class="switch" type="button" role="switch" aria-checked="false" aria-label="Erweiterungen synchronisieren" data-group="extensions"></button></div>
+                <div class="row"><div class="lbl"><b>Aussehen</b><small>Theme, Layout, Anordnung der Knöpfe, Zoom, Leistenbreiten, eigene CSS-Themes und Sprache</small></div><button class="switch" type="button" role="switch" aria-checked="false" aria-label="Aussehen synchronisieren" data-group="appearance"></button></div>
+                <div class="row"><div class="lbl"><b>Startseite</b><small>Hintergrund, Uhr, eigene Links und Widgets</small></div><button class="switch" type="button" role="switch" aria-checked="false" aria-label="Startseite synchronisieren" data-group="start"></button></div>
                 <div class="row"><div class="lbl"><b>Tab-Verhalten</b><small>Schlafen, Aufräumen, neuer Tab und Gesten</small></div><button class="switch" type="button" role="switch" aria-checked="false" aria-label="Tab-Verhalten synchronisieren" data-group="tabs"></button></div>
                 <div class="row"><div class="lbl"><b>Tastenkürzel</b></div><button class="switch" type="button" role="switch" aria-checked="false" aria-label="Tastenkürzel synchronisieren" data-group="keys"></button></div>
                 <div class="row"><div class="lbl"><b>Suche und Website-Regeln</b><small>Suchmaschine, Kürzel, Umleitungen und Regeln pro Website</small></div><button class="switch" type="button" role="switch" aria-checked="false" aria-label="Suche und Website-Regeln synchronisieren" data-group="search"></button></div>
+                <div class="row"><div class="lbl"><b>Datenschutz und Website-Daten</b><small>Schutz-Schalter, Berechtigungen, Zoom und Ausnahmen pro Website</small></div><button class="switch" type="button" role="switch" aria-checked="false" aria-label="Datenschutz und Website-Daten synchronisieren" data-group="privacy"></button></div>
               </div>
+              <div class="row"><div class="lbl"><b>Dieses Gerät als Vorlage</b><small>Einstellungen, Anordnung und Erweiterungen von hier ersetzen die auf deinen anderen Geräten</small></div>
+                <button class="ghost" id="sync-takeover">Stand hochladen</button></div>
               <h3>Verbindung</h3>
               <div class="row"><div class="lbl"><b>Schlüssel</b><small id="sync-key-show">Wird für weitere Geräte gebraucht. Ohne ihn sind die Daten auf dem Server nicht lesbar</small></div>
                 <button class="ghost" id="sync-reveal">Anzeigen</button></div>

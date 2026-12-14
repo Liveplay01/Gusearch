@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { newKey, deriveKeys } from '../../src/core/crypto.ts'
 import { syncOnce, type LocalState, type Meta, type Transport } from '../../src/core/sync.ts'
-import { acceptable, applySettings, readSettings, type SyncGroup } from '../../src/core/syncsettings.ts'
+import { acceptable, applySettings, fileGroup, readSettings, SYNC_GROUPS, type SyncGroup } from '../../src/core/syncsettings.ts'
 import { loadConfig } from '../../src/core/config.ts'
 
 function fakeServer(): Transport {
@@ -69,10 +69,10 @@ test('a group that is off is neither sent nor received, and device-only keys nev
   const B = new Device('B', srv, '', ['bookmarks', 'appearance'])
   await A.sync(100); await B.sync(200)
   assert.equal(B.config.appearance.theme, 'dark')
-  assert.equal(B.config.appearance.ui_scale, 90)
+  assert.equal(B.config.appearance.ui_scale, 130)
   assert.equal(B.config.tabs.new_tab, 'page')
   assert.equal(B.config.ai.key, '')
-  assert.ok(!Object.keys(readSettings(A.text, ALL)).some((k) => /^(ai|api|privacy|downloads|sync)\./.test(k)))
+  assert.ok(!Object.keys(readSettings(A.text, SYNC_GROUPS)).some((k) => /^(ai\.(key|endpoint)|api\.|sync\.|downloads\.dir|privacy\.(proxy|vpn))/.test(k)))
   assert.deepEqual(readSettings(A.text, ['bookmarks']), {})
 })
 
@@ -136,7 +136,10 @@ test('only values the config accepts, and only listed keys, pass', () => {
   assert.equal(acceptable('appearance.theme', 'dark'), true)
   assert.equal(acceptable('appearance.theme', 'neon'), false)
   assert.equal(acceptable('ai.endpoint', 'https://evil.example/'), false)
-  assert.equal(acceptable('appearance.ui_scale', 100), false)
+  assert.equal(acceptable('api.enabled', true), false)
+  assert.equal(acceptable('privacy.proxy', 'socks5://evil.example:1'), false)
+  assert.equal(fileGroup('themes/nacht.css'), 'appearance')
+  for (const name of ['../x', 'themes/../../x.css', 'passwords.json', 'sync.json', 'config.toml', 'blocks/x.exe', 'toString']) assert.equal(fileGroup(name), undefined, name)
   assert.equal(acceptable('sites', [{ match: 'not a domain' }]), false)
   assert.equal(acceptable('sites', 'x'), false)
   assert.equal(acceptable('keys.new_tab', 'Ctrl+T'), true)

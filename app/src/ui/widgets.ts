@@ -13,11 +13,24 @@ const iconButton = (id: string, label: string, run: () => void): HTMLButtonEleme
 const textButton = (label: string, run: () => void): HTMLButtonElement => { const b = make('button', { type: 'button', className: 'ghost', textContent: t(label) }); b.addEventListener('click', run); return b }
 const read = (key: string): string | null => { try { return localStorage.getItem(key) } catch { return null } }
 const write = (key: string, value: string): void => { try { localStorage.setItem(key, value) } catch { /* storage unavailable */ } }
+
+// Sync carries these through main: localStorage stays the place the shell reads from.
+const stored = (): string[] => { try { return Object.keys(localStorage).filter((k) => /^(widget|note):/.test(k)) } catch { return [] } }
+let mirrorTimer: number | undefined
+export function mirrorStore(gus: Gus): void {
+  clearTimeout(mirrorTimer)
+  mirrorTimer = window.setTimeout(() => void gus.invoke('widgets:store', Object.fromEntries(stored().map((k) => [k, read(k) ?? '']))), 800)
+}
+function takeStored(values: Record<string, string>): void {
+  try { for (const k of stored()) if (!(k in values)) localStorage.removeItem(k) } catch { /* storage unavailable */ }
+  for (const [k, v] of Object.entries(values)) write(k, v)
+  for (const area of document.querySelectorAll<HTMLTextAreaElement>('textarea[data-store]')) if (area !== document.activeElement) area.value = values[area.dataset.store!] ?? ''
+}
 const locale = (): string => (document.documentElement.lang === 'en' ? 'en-GB' : 'de-DE')
 const form = (submit: () => void, ...kids: Node[]): HTMLFormElement => { const f = make('form', { className: 'w-form' }, ...kids); f.addEventListener('submit', (e) => { e.preventDefault(); submit() }); return f }
 const field = (type: string, label: string, value = ''): HTMLInputElement => make('input', { type, className: 'field', value, placeholder: t(label), ariaLabel: t(label), autocomplete: 'off', spellcheck: false, maxLength: 80, required: true })
 
-export function mountWidgets(gus: Gus, start: HTMLElement): { element: (b: BlockInfo, editing: boolean) => HTMLElement | undefined } {
+export function mountWidgets(gus: Gus, start: HTMLElement): { element: (b: BlockInfo, editing: boolean) => HTMLElement | undefined; synced: (values: Record<string, string>) => void } {
   const cards = new Map<string, Card>()
   let data: WidgetData | null = null
   let language = ''
@@ -58,7 +71,7 @@ export function mountWidgets(gus: Gus, start: HTMLElement): { element: (b: Block
 
   function drawTodo(body: HTMLElement): void {
     const todos = parseTodos(read('widget:todo'))
-    const save = (next: Todo[]): void => { write('widget:todo', JSON.stringify(next)); drawTodo(body) }
+    const save = (next: Todo[]): void => { write('widget:todo', JSON.stringify(next)); mirrorStore(gus); drawTodo(body) }
     const input = field('text', 'Neue Aufgabe')
     body.replaceChildren(
       todos.length ? make('ul', { className: 'w-list' }, ...todos.map((todo, i) => {
@@ -93,7 +106,7 @@ export function mountWidgets(gus: Gus, start: HTMLElement): { element: (b: Block
     const days = daysUntil(date, new Date())
     if (editing || days === null) {
       const name = field('text', 'Worauf wartest du?', title), when = field('date', 'Datum', date)
-      body.replaceChildren(form(() => { write('widget:countdown', JSON.stringify({ title: name.value.trim(), date: when.value })); drawCountdown(body) }, name, when, make('button', { className: 'ghost solid', textContent: t('Speichern') })))
+      body.replaceChildren(form(() => { write('widget:countdown', JSON.stringify({ title: name.value.trim(), date: when.value })); mirrorStore(gus); drawCountdown(body) }, name, when, make('button', { className: 'ghost solid', textContent: t('Speichern') })))
       return
     }
     const line = days === 0 ? t('Heute') : days > 0 ? `${t(days === 1 ? 'Tag bis' : 'Tage bis')} ${title}` : `${t(days === -1 ? 'Tag seit' : 'Tage seit')} ${title}`
@@ -104,7 +117,7 @@ export function mountWidgets(gus: Gus, start: HTMLElement): { element: (b: Block
     const place = read('widget:weather') ?? ''
     if (editing || !place) {
       const input = field('text', 'Ort', place)
-      body.replaceChildren(form(() => { write('widget:weather', input.value.trim()); void drawWeather(body) }, input, make('button', { className: 'ghost solid', textContent: t('Anzeigen') })),
+      body.replaceChildren(form(() => { write('widget:weather', input.value.trim()); mirrorStore(gus); void drawWeather(body) }, input, make('button', { className: 'ghost solid', textContent: t('Anzeigen') })),
         empty('Open-Meteo erfährt den Ort und deine IP-Adresse.'))
       return
     }
@@ -178,5 +191,12 @@ export function mountWidgets(gus: Gus, start: HTMLElement): { element: (b: Block
     return card.el
   }
 
-  return { element }
+  const synced = (values: Record<string, string>): void => {
+    takeStored(values)
+    for (const c of cards.values()) if (!c.body.contains(document.activeElement)) draw(c)
+  }
+  // At the start: what sync brought while the window was closed, or the first copy of what is already here.
+  void gus.invoke<Record<string, string> | null>('widgets:stored').then((v) => { if (v) synced(v); else mirrorStore(gus) })
+
+  return { element, synced }
 }

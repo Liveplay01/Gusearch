@@ -1,0 +1,109 @@
+/* Gusearch shell tokens. Values taken from gustaff.dev main.css (see docs/03-designsprache.md).
+   Every colour is a light/dark pair; nothing else in the UI hard-codes a colour.
+   What each colour MEANS (accent moving = loading, accent steady = on, ink = selected, ...) is fixed in docs/25-farb-und-sprachregeln.md. */
+/* Everything lives in one layer so custom.css and themes win at equal specificity, whatever the load order. */
+@layer base {
+@font-face {
+  font-family: 'Inter';
+  src: url('fonts/inter-latin.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light;
+  /* roles */
+  --chrome: #F6F6F7;          /* window frame, sidebar */
+  --surface: #FFFFFF;         /* page card, active tab, popovers */
+  --text: #1D1D1F;
+  --text-secondary: #424245;
+  --text-muted: #55555A;
+  --text-subtle: #66666C;
+  --line: rgba(0, 0, 0, .10);
+  --line-soft: rgba(0, 0, 0, .055);
+  --soft: rgba(128, 128, 136, .14);
+  --soft-strong: rgba(128, 128, 136, .24);
+  --scrim: rgba(29, 29, 31, .32);
+  --accent: #E8651A;
+  --accent-text: #A4520E;
+  --accent-pale: #FAEADE;
+  --accent-ink: #1D1D1F;      /* text on solid accent */
+  --success: #1D7A46;
+  --destructive: #B3261E;
+
+  /* shape */
+  --radius-sm: 8px; --radius-md: 12px; --radius-lg: 24px; --radius-pill: 999px;
+  --radius-tab: var(--radius-pill);   /* set from config appearance.tab_radius */
+
+  /* space: 4 8 12 16 24 32 48 64 96 */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s6: 24px; --s8: 32px; --s12: 48px;
+
+  /* type: fixed scale for product UI (ratio ~1.15) */
+  --font: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  --t-xs: .75rem;    /* 12 */
+  --t-sm: .8125rem;  /* 13 */
+  --t-md: .875rem;   /* 14 */
+  --t-lg: 1rem;      /* 16 */
+  --t-xl: 1.25rem;   /* 20 */
+  --t-2xl: 1.75rem;  /* 28 */
+
+  /* motion */
+  --ease-out: cubic-bezier(.22, 1, .36, 1);
+  --ease-spring: cubic-bezier(.32, .72, 0, 1);
+  --ease-settle: cubic-bezier(.32, .72, 0, 1);   /* same curve, no overshoot: a fast start that settles softly */
+  --ease-back: cubic-bezier(.34, 1.56, .64, 1);   /* overshoots a little and lands: pops, badges, things that should feel alive */
+  --ease-wobble: linear(0, 0.061, 0.208, 0.396, 0.589, 0.763, 0.906, 1.011, 1.079, 1.116, 1.126, 1.119, 1.101, 1.077, 1.053, 1.031, 1.012, 0.999, 0.99, 0.985, 0.984, 0.985, 0.987, 0.99, 1);   /* liquid mode: overshoots and settles, as on gustaff.dev */
+  --dur-fast: 150ms; --dur-base: 250ms;
+  --dur-enter: 260ms;   /* things arriving: panels, bars, new tabs */
+  --dur-exit: 140ms;    /* things leaving are quicker and quieter than they arrived (keep in sync with EXIT_MS in ui.ts) */
+  --dur-slow: 420ms;    /* start page only */
+  --dur-pop: 380ms;     /* a small thing that pops: star, badge, selected icon */
+
+  /* depth: warm tinted, offset + blur */
+  --shadow-sm: 0 1px 2px rgba(28, 20, 16, .06);
+  --shadow-float: 0 12px 40px rgba(28, 20, 16, .14), 0 2px 6px rgba(28, 20, 16, .06);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+  --chrome: #0F0D0B;
+  --surface: #1C1916;
+  --text: #EDE8E0;
+  --text-secondary: #C9C1B6;
+  --text-muted: #A09389;
+  --text-subtle: #8C8078;
+  --line: rgba(237, 232, 224, .12);
+  --line-soft: rgba(255, 255, 255, .065);
+  --scrim: rgba(0, 0, 0, .55);
+  --accent-text: #F09060;
+  --accent-pale: #261B14;
+  --success: #5FC88A;
+  --destructive: #FF8A80;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .4);
+  --shadow-float: 0 12px 40px rgba(0, 0, 0, .55), 0 2px 6px rgba(0, 0, 0, .4);
+}
+
+/* Fast mode ([appearance] fast_mode): no durations, no soft shadows. shell.css switches the animations themselves off. */
+[data-fast] {
+  --dur-fast: 0ms; --dur-base: 0ms; --dur-enter: 0ms; --dur-exit: 0ms; --dur-slow: 0ms; --dur-pop: 0ms;
+  --shadow-sm: none;
+  --shadow-float: 0 0 0 1px var(--line);
+}
+
+/* accent choices (AA text pairs precomputed per theme) */
+[data-accent='blue']   { --accent: #2F6FE4; --accent-text: #1D4FB4; --accent-pale: #E4EDFC; --accent-ink: #fff; }
+[data-accent='green']  { --accent: #1D9A5C; --accent-text: #136B40; --accent-pale: #E0F3E9; --accent-ink: #fff; }
+[data-accent='violet'] { --accent: #7C4DDB; --accent-text: #5B34B0; --accent-pale: #EEE8FA; --accent-ink: #fff; }
+[data-accent='rose']   { --accent: #D6336C; --accent-text: #A6224F; --accent-pale: #FBE6EE; --accent-ink: #fff; }
+[data-theme='dark'][data-accent='blue']   { --accent-text: #8DB4F7; --accent-pale: #14203A; }
+[data-theme='dark'][data-accent='green']  { --accent-text: #6AD39C; --accent-pale: #11261B; }
+[data-theme='dark'][data-accent='violet'] { --accent-text: #B79BF2; --accent-pale: #221A38; }
+[data-theme='dark'][data-accent='rose']   { --accent-text: #F39AB9; --accent-pale: #3A1621; }
+
+/* Windows "more contrast": hairlines and quiet text step up; the palette keeps its roles. */
+@media (prefers-contrast: more) {
+  :root:not([data-theme='dark']) { --line: rgba(0, 0, 0, .5); --line-soft: rgba(0, 0, 0, .32); --text-muted: #3F3F44; --text-subtle: #4A4A50; }
+  [data-theme='dark'] { --line: rgba(237, 232, 224, .55); --line-soft: rgba(237, 232, 224, .34); --text-muted: #CFC7BC; --text-subtle: #BDB3A8; }
+}
+}

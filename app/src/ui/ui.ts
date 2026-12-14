@@ -14,7 +14,7 @@ import { mountExtras } from './extras.ts'
 import { float } from './float.ts'
 import { mountAsk } from './ask.ts'
 import { mountMenus } from './menu.ts'
-import { mountWidgets } from './widgets.ts'
+import { mirrorStore, mountWidgets } from './widgets.ts'
 import { setLanguage } from './i18n.ts'
 import { mountNotes } from './notes.ts'
 import type { BlockInfo, PermissionPrompt, CollectedRow, SyncStatus, SyncGroup, ConfigState, FindState, Screen, ScreenEvent, SiteInfoState, Suggestion, TabInfo, TabsState, Toast, ExtDetails, ExtInfo, DragItem, DropTarget } from '../shared/types.ts'
@@ -153,6 +153,7 @@ function paintFav(el: HTMLElement, url: string, letter: string): void {
 mountMenus(gus)
 mountAsk(gus)
 const widgets = mountWidgets(gus, document.getElementById('start')!)
+gus.on('widgets-synced', (v: Record<string, string>) => widgets.synced(v))
 const extras = mountExtras({ gus, getCfg: () => cfg, getScreen: () => screen, syncSegs, paintFav, setShown: (el, shown) => setShown(el, shown), motionOn })
 
 // ───── tabs ─────
@@ -1602,7 +1603,8 @@ function renderBlocks(): void {
       const area = Object.assign(document.createElement('textarea'), { placeholder: b.label || 'Notiz …', rows: 3, spellcheck: false, disabled: editing })
       area.setAttribute('aria-label', b.name)
       try { area.value = localStorage.getItem(`note:${b.id}`) ?? '' } catch { /* storage unavailable */ }
-      area.addEventListener('input', () => { try { localStorage.setItem(`note:${b.id}`, area.value) } catch { /* storage unavailable */ } })
+      area.dataset.store = `note:${b.id}`
+      area.addEventListener('input', () => { try { localStorage.setItem(`note:${b.id}`, area.value) } catch { /* storage unavailable */ } mirrorStore(gus) })
       el.append(area)
     } else el.append(Object.assign(document.createElement('span'), { className: 'block-label', textContent: b.label }))
     el.title = b.label || b.name
@@ -1759,7 +1761,7 @@ function renderSync(s: SyncStatus): void {
   $('sync-error-row').hidden = !s.lastError
   $('sync-error').textContent = s.lastError ?? ''
   $('sync-blocked-row').hidden = s.blocked.length === 0
-  const names = { bookmark: 'Lesezeichen', space: 'Spaces', pin: 'Pins', snapshot: 'Sitzungen', note: 'Notizen' }
+  const names = { bookmark: 'Lesezeichen', space: 'Spaces', pin: 'Pins', snapshot: 'Sitzungen', note: 'Notizen', history: 'Verlauf', password: 'Passwörter', ext: 'Erweiterungen', file: 'Einstellungsdateien' }
   $('sync-blocked').textContent = `${s.blocked.map((k) => names[k]).join(', ')}: Nichts wurde auf dem Server gelöscht.`
   ;($('sync-now') as HTMLButtonElement).disabled = s.busy
 }
@@ -1812,6 +1814,7 @@ $('sync-reveal').addEventListener('click', async () => {
   }
 })
 $('sync-disable').addEventListener('click', () => void gus.invoke('sync:disable'))
+twoStep($('sync-takeover'), 'Andere Geräte überschreiben?', () => void gus.invoke('sync:takeover'))
 twoStep($('sync-wipe'), 'Wirklich löschen?', () => void gus.invoke('sync:wipe'))
 twoStep($('sync-delete'), 'Wirklich löschen?', () => void force('delete'))
 

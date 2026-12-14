@@ -153,6 +153,8 @@ test('sidebar width: dragging the seam saves it, double click resets', async () 
 
 test('tooltip: appears after a pause with the shortcut; the switch removes the shortcut', async () => {
   const tip = () => h.ui.evaluate(() => { const t = document.getElementById('tip'); return t.hidden ? null : { text: t.textContent, kbd: !!t.querySelector('kbd') } })
+  await h.ui.mouse.move(600, 400)
+  await wait(600) // a label closed just before makes the next one come at once
   await h.ui.hover('#btn-reload')
   assert.equal(await tip(), null, 'not at once')
   await until(async () => (await tip())?.kbd === true, 'tooltip with shortcut', 3000)
