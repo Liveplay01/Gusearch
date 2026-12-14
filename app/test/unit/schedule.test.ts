@@ -38,12 +38,12 @@ test('pageAccent keeps brand colours, drops greys, caps saturation', () => {
 })
 
 test('space colour: set, clear, reject junk, survives parsing', () => {
-  const w0 = addSpace(emptyWorkspace(), 'Schule')!.w
-  const w1 = setSpaceColor(w0, 's2', '#12AB34')
+  const { w: w0, id: s2 } = addSpace(emptyWorkspace(), 'Schule')!
+  const w1 = setSpaceColor(w0, s2, '#12AB34')
   assert.equal(w1.spaces[1]!.color, '#12AB34')
-  assert.equal(setSpaceColor(w1, 's2', 'blue').spaces[1]!.color, 'blue')
-  assert.equal(setSpaceColor(w1, 's2', 'javascript:1').spaces[1]!.color, '#12AB34')
-  assert.equal(setSpaceColor(w1, 's2', '').spaces[1]!.color, undefined)
+  assert.equal(setSpaceColor(w1, s2, 'blue').spaces[1]!.color, 'blue')
+  assert.equal(setSpaceColor(w1, s2, 'javascript:1').spaces[1]!.color, '#12AB34')
+  assert.equal(setSpaceColor(w1, s2, '').spaces[1]!.color, undefined)
   assert.equal(parseWorkspace(JSON.parse(JSON.stringify(w1))).spaces[1]!.color, '#12AB34')
   const bad = JSON.parse(JSON.stringify(w1)); bad.spaces[1].color = 'url(x)'
   assert.equal(parseWorkspace(bad).spaces[1]!.color, undefined)

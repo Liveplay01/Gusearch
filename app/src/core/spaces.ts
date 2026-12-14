@@ -18,7 +18,8 @@ export function emptyWorkspace(): Workspace {
 }
 
 const cleanName = (n: string) => n.trim().replace(/\s+/g, ' ').slice(0, MAX_NAME)
-const nextId = (prefix: string, ids: string[]) => prefix + (Math.max(0, ...ids.map((i) => Number(i.slice(prefix.length)) || 0)) + 1)
+// Random, not counted: two devices that add something before they sync must not make the same id.
+export const nextId = (prefix: string) => prefix + Math.random().toString(36).slice(2, 10)
 const cleanEngine = (v: string) => {
   const s = v.trim().slice(0, 512)
   if (!s) return ''
@@ -28,7 +29,7 @@ const cleanEngine = (v: string) => {
 export function addSpace(w: Workspace, name: string): { w: Workspace; id: string } | null {
   const n = cleanName(name)
   if (!n) return null
-  const id = nextId('s', w.spaces.map((s) => s.id))
+  const id = nextId('s')
   return { w: { ...w, spaces: [...w.spaces, { id, name: n }] }, id }
 }
 
@@ -88,7 +89,7 @@ export function addPin(w: Workspace, spaceId: string, url: string, title: string
 /** Like addPin, but always a pin of its own: a tab dragged to the pins must not fall onto another one. */
 export function newPin(w: Workspace, spaceId: string, url: string, title: string): { w: Workspace; pin: Pin } | null {
   if (!/^https?:/.test(url) || !w.spaces.some((s) => s.id === spaceId)) return null
-  const pin = { id: nextId('p', w.pins.map((p) => p.id)), spaceId, url, title: title.slice(0, 120) }
+  const pin = { id: nextId('p'), spaceId, url, title: title.slice(0, 120) }
   return { w: { ...w, pins: [...w.pins, pin] }, pin }
 }
 

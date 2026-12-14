@@ -7,15 +7,18 @@ test('add and rename spaces, names are trimmed and limited, empty names are refu
   assert.equal(addSpace(w0, '   '), null)
   const a = addSpace(w0, '  Code   Projekte ')!
   assert.equal(a.w.spaces[1]!.name, 'Code Projekte')
-  assert.equal(a.id, 's2')
-  assert.equal(renameSpace(a.w, 's2', 'x'.repeat(40)).spaces[1]!.name.length, 24)
-  assert.deepEqual(renameSpace(a.w, 's2', '  '), a.w)
+  const s2 = a.id
+  assert.match(s2, /^s[a-z0-9]+$/)
+  assert.equal(renameSpace(a.w, s2, 'x'.repeat(40)).spaces[1]!.name.length, 24)
+  assert.deepEqual(renameSpace(a.w, s2, '  '), a.w)
 })
 
 test('removing a space moves its pins to the first one; the last space stays', () => {
-  let w = addSpace(emptyWorkspace(), 'Code')!.w
-  w = addPin(w, 's2', 'https://github.com/', 'GitHub')!.w
-  const r = removeSpace(w, 's2')!
+  const added = addSpace(emptyWorkspace(), 'Code')!
+  const s2 = added.id
+  let w = added.w
+  w = addPin(w, s2, 'https://github.com/', 'GitHub')!.w
+  const r = removeSpace(w, s2)!
   assert.equal(r.moveTo, 's1')
   assert.equal(r.w.pins[0]!.spaceId, 's1')
   assert.equal(removeSpace(r.w, 's1'), null)
@@ -33,10 +36,10 @@ test('pins: http(s) only, no duplicates per space, ids stay unique after removal
 })
 
 test('space cycling wraps', () => {
-  const w = addSpace(emptyWorkspace(), 'B')!.w
-  assert.equal(neighbourSpace(w, 's1', 1), 's2')
-  assert.equal(neighbourSpace(w, 's2', 1), 's1')
-  assert.equal(neighbourSpace(w, 's1', -1), 's2')
+  const { w, id: s2 } = addSpace(emptyWorkspace(), 'B')!
+  assert.equal(neighbourSpace(w, 's1', 1), s2)
+  assert.equal(neighbourSpace(w, s2, 1), 's1')
+  assert.equal(neighbourSpace(w, 's1', -1), s2)
 })
 
 test('parseWorkspace survives garbage and drops pins of unknown spaces', () => {
@@ -48,13 +51,13 @@ test('parseWorkspace survives garbage and drops pins of unknown spaces', () => {
 })
 
 test('space sleep rules inherit, persist valid overrides, and reject invalid values', () => {
-  const w = addSpace(emptyWorkspace(), 'Arbeit')!.w
-  const timed = setSpaceSleepAfter(w, 's2', 15)
+  const { w, id: s2 } = addSpace(emptyWorkspace(), 'Arbeit')!
+  const timed = setSpaceSleepAfter(w, s2, 15)
   assert.equal(timed.spaces[1]!.sleepAfterMinutes, 15)
   assert.equal(parseWorkspace(JSON.parse(JSON.stringify(timed))).spaces[1]!.sleepAfterMinutes, 15)
-  assert.equal(setSpaceSleepAfter(timed, 's2', null).spaces[1]!.sleepAfterMinutes, undefined)
-  assert.equal(setSpaceSleepAfter(w, 's2', 1441), w)
-  assert.equal(setSpaceSleepAfter(w, 's2', 2.5), w)
+  assert.equal(setSpaceSleepAfter(timed, s2, null).spaces[1]!.sleepAfterMinutes, undefined)
+  assert.equal(setSpaceSleepAfter(w, s2, 1441), w)
+  assert.equal(setSpaceSleepAfter(w, s2, 2.5), w)
   assert.equal(setSpaceSleepAfter(w, 'missing', 5), w)
   assert.equal(parseWorkspace({ spaces: [{ id: 's1', name: 'Arbeit', sleepAfterMinutes: -1 }] }).spaces[0]!.sleepAfterMinutes, undefined)
 })

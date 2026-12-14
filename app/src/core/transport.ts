@@ -1,5 +1,5 @@
 // HTTP client for the sync server. The server itself is not part of this project; docs/11-sync.md describes the contract.
-import type { Transport } from './sync.ts'
+import type { PushResult, Transport } from './sync.ts'
 
 class TooLarge extends Error { constructor() { super('Server antwortet mit 413') } }
 
@@ -36,18 +36,31 @@ export class HttpTransport implements Transport {
     return res
   }
 
+  // In pages, so a long history fits into the time limit of a single request. An older server sends everything at once.
   async pull(since: number) {
-    const body = (await (await this.call(`/v1/records?since=${Math.max(0, Math.floor(since))}`)).json()) as { records?: unknown; rev?: unknown }
-    const records = (Array.isArray(body.records) ? body.records : []).filter(
-      (r): r is { id: string; rev: number; blob: string } => typeof r?.id === 'string' && typeof r?.blob === 'string' && typeof r?.rev === 'number')
-    return { records, rev: typeof body.rev === 'number' ? body.rev : since }
+    const records: { id: string; rev: number; blob: string }[] = []
+    let rev = Math.max(0, Math.floor(since))
+    for (;;) {
+      const body = (await (await this.call(`/v1/records?since=${rev}&limit=500`)).json()) as { records?: unknown; rev?: unknown; more?: unknown; epoch?: unknown }
+      records.push(...(Array.isArray(body.records) ? body.records : []).filter(
+        (r): r is { id: string; rev: number; blob: string } => typeof r?.id === 'string' && typeof r?.blob === 'string' && typeof r?.rev === 'number'))
+      const next = typeof body.rev === 'number' ? body.rev : rev
+      const done = body.more !== true || next <= rev
+      rev = next
+      if (done) return { records, rev, epoch: typeof body.epoch === 'number' ? body.epoch : undefined }
+    }
   }
 
   // In small requests (a first history upload is thousands of records). One the server finds too large is split, down to the single record.
-  async push(items: { id: string; blob: string }[]): Promise<string[]> {
-    const refused: string[] = []
+  async push(items: { id: string; blob: string; base?: number }[]): Promise<Required<PushResult>> {
+    const refused: string[] = [], conflicts: string[] = [], revs: Record<string, number> = {}
     const send = async (part: typeof items): Promise<void> => {
-      try { await this.call('/v1/records', { method: 'POST', body: JSON.stringify({ records: part }) }) } catch (e) {
+      try {
+        const res = await this.call('/v1/records', { method: 'POST', body: JSON.stringify({ records: part }) })
+        const body = (await res.json().catch(() => null)) as { conflicts?: unknown; revs?: unknown } | null // an older server says nothing
+        if (Array.isArray(body?.conflicts)) conflicts.push(...body.conflicts.filter((x): x is string => typeof x === 'string'))
+        if (body?.revs && typeof body.revs === 'object') Object.assign(revs, body.revs)
+      } catch (e) {
         if (!(e instanceof TooLarge)) throw e
         if (part.length === 1) { refused.push(part[0]!.id); return }
         await send(part.slice(0, part.length >> 1))
@@ -60,7 +73,7 @@ export class HttpTransport implements Transport {
       await send(items.slice(i, j))
       i = j
     }
-    return refused
+    return { refused, conflicts, revs }
   }
 
   async wipe() {

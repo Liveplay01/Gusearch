@@ -1,14 +1,24 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { newKey, deriveKeys, encrypt, decrypt, opaqueId } from '../../src/core/crypto.ts'
-import { syncOnce, localChanges, toRecords, type LocalState, type Meta, type Transport } from '../../src/core/sync.ts'
+import { syncOnce, localChanges, toRecords, keepEdits, ServerReset, type LocalState, type Meta, type Pending, type Transport } from '../../src/core/sync.ts'
+import { emptyWorkspace, newPin } from '../../src/core/spaces.ts'
 import { HttpTransport, checkServerUrl } from '../../src/core/transport.ts'
 
 // Test double for the server: an append-only log with revisions, last write per id wins.
 function fakeServer(): Transport & { log: Map<string, { rev: number; blob: string }>; rev: number } {
   const s = { log: new Map<string, { rev: number; blob: string }>(), rev: 0 } as any
   s.pull = async (since: number) => ({ records: [...s.log].filter(([, v]) => v.rev > since).map(([id, v]) => ({ id, ...v })), rev: s.rev })
-  s.push = async (items: { id: string; blob: string }[]) => { for (const i of items) s.log.set(i.id, { rev: ++s.rev, blob: i.blob }) }
+  s.push = async (items: { id: string; blob: string; base?: number }[]) => {
+    const revs: Record<string, number> = {}, conflicts: string[] = []
+    for (const i of items) {
+      const cur = s.log.get(i.id)
+      if (i.base !== undefined && cur && cur.rev !== i.base) { conflicts.push(i.id); continue }
+      s.log.set(i.id, { rev: ++s.rev, blob: i.blob })
+      revs[i.id] = s.rev
+    }
+    return { revs, conflicts }
+  }
   s.wipe = async () => { s.log.clear() }
   return s
 }
@@ -16,6 +26,7 @@ function fakeServer(): Transport & { log: Map<string, { rev: number; blob: strin
 class Device {
   rev = 0
   meta: Meta = {}
+  pending: Pending = {}
   name: string
   keys: ReturnType<typeof deriveKeys>
   server: Transport
@@ -27,7 +38,7 @@ class Device {
     this.state = { bookmarks: [], spaces: [{ id: 's1', name: 'Alltag' }], pins: [] }
   }
   async sync(now: number, force?: Parameters<typeof syncOnce>[0]['force']) {
-    const r = await syncOnce({ transport: this.server, keys: this.keys, device: this.name, rev: this.rev, meta: this.meta, state: this.state, now, force })
+    const r = await syncOnce({ transport: this.server, keys: this.keys, device: this.name, rev: this.rev, meta: this.meta, state: this.state, now, force, pending: this.pending })
     this.state = r.state; this.rev = r.rev; this.meta = r.meta
     return r
   }
@@ -165,10 +176,10 @@ test('HttpTransport: bearer token, redirect refused, errors named, url rules', a
   const f = (async (url: string, init: any) => { calls.push({ url, init }); return new Response(JSON.stringify({ records: [{ id: 'a', rev: 3, blob: 'b' }, { bad: 1 }], rev: 3 })) }) as any
   const t = new HttpTransport('https://sync.example/api', 'TOKEN', f)
   const r = await t.pull(2)
-  assert.equal(calls[0]!.url, 'https://sync.example/api/v1/records?since=2')
+  assert.equal(calls[0]!.url, 'https://sync.example/api/v1/records?since=2&limit=500')
   assert.equal(calls[0]!.init.headers.authorization, 'Bearer TOKEN')
   assert.equal(calls[0]!.init.redirect, 'error')
-  assert.deepEqual(r, { records: [{ id: 'a', rev: 3, blob: 'b' }], rev: 3 })
+  assert.deepEqual(r, { records: [{ id: 'a', rev: 3, blob: 'b' }], rev: 3, epoch: undefined })
   const denied = new HttpTransport('https://s', 't', (async () => new Response('', { status: 401 })) as any)
   await assert.rejects(denied.pull(0), /Schlüssel/)
   assert.equal(checkServerUrl('http://example.com'), null)
@@ -269,6 +280,146 @@ test('pushes go out in small requests; a single record the server refuses is rep
     return new Response(null, { status: records.some((r) => r.id === 'big') ? 413 : 200 })
   }) as unknown as typeof fetch
   const items = [...Array.from({ length: 450 }, (_, i) => ({ id: String(i), blob: 'x' })), { id: 'big', blob: 'x' }]
-  assert.deepEqual(await new HttpTransport('https://s.example', 't', f).push(items), ['big'])
+  assert.deepEqual((await new HttpTransport('https://s.example', 't', f).push(items)).refused, ['big'])
   assert.ok(Math.max(...sizes) <= 200)
+})
+
+const pin = (id: string, url: string, spaceId = 's1') => ({ id, spaceId, url, title: url })
+const two = () => { const srv = fakeServer(), k = deriveKeys(key); return { srv, k, A: new Device('A', k, srv), B: new Device('B', k, srv) } }
+const urls = (d: Device) => d.state.pins.map((p) => p.url).sort()
+
+test('pins and spaces with the same old id on two devices both survive the first sync', async () => {
+  const { A, B } = two()
+  A.state.spaces.push({ id: 's2', name: 'Code' }); A.state.pins = [pin('p1', 'https://a/', 's2')]
+  B.state.spaces.push({ id: 's2', name: 'Reisen' }); B.state.pins = [pin('p1', 'https://b/', 's2')]
+  await A.sync(10); await B.sync(20); await A.sync(30); await B.sync(40)
+  for (const d of [A, B]) {
+    assert.deepEqual(urls(d), ['https://a/', 'https://b/'])
+    const space = (url: string) => d.state.spaces.find((s) => s.id === d.state.pins.find((p) => p.url === url)!.spaceId)!.name
+    assert.deepEqual([space('https://a/'), space('https://b/')], ['Code', 'Reisen'])
+  }
+})
+
+test('new pins made independently get different ids', () => {
+  const id = () => newPin(emptyWorkspace(), 's1', 'https://a/', 'a')!.pin.id
+  assert.notEqual(id(), id())
+})
+
+test('a device with a fast clock cannot freeze a record: the next edit elsewhere still arrives', async () => {
+  const { A, B } = two(), h = 3_600_000
+  A.state.bookmarks = [bm('https://x/', 'start')]
+  await A.sync(1000 + h); await B.sync(2000)
+  B.state.bookmarks = [bm('https://x/', 'edited on B')]
+  await B.sync(3000); await A.sync(4000 + h); await B.sync(5000)
+  assert.equal(A.state.bookmarks[0]!.t, 'edited on B')
+  assert.equal(B.state.bookmarks[0]!.t, 'edited on B')
+})
+
+test('an edit made offline counts from when it was made, not from when it syncs', async () => {
+  const { srv, A, B } = two()
+  A.state.bookmarks = [bm('https://x/', 'start')]
+  await A.sync(100); await B.sync(200)
+  A.state.bookmarks = [bm('https://x/', 'old edit')]
+  A.server = { ...srv, pull: async () => { throw new Error('offline') } }
+  await assert.rejects(A.sync(300), /offline/)
+  A.server = srv
+  B.state.bookmarks = [bm('https://x/', 'new edit')]
+  await B.sync(500); await A.sync(900); await B.sync(1000)
+  assert.equal(A.state.bookmarks[0]!.t, 'new edit')
+  assert.equal(B.state.bookmarks[0]!.t, 'new edit')
+})
+
+test('an edit beats a deletion, whichever side synced first', async () => {
+  for (const deleterFirst of [true, false]) {
+    const { A, B } = two()
+    A.state.bookmarks = [bm('https://x/', 'start')]
+    await A.sync(100); await B.sync(200)
+    A.state.bookmarks = []
+    B.state.bookmarks = [bm('https://x/', 'edited')]
+    for (const d of deleterFirst ? [A, B, A] : [B, A, B]) await d.sync(300)
+    await A.sync(400); await B.sync(500)
+    assert.deepEqual([A.state.bookmarks[0]?.t, B.state.bookmarks[0]?.t], ['edited', 'edited'])
+  }
+})
+
+test('a write by another device between pull and push is not overwritten', async () => {
+  const { srv, A, B } = two()
+  A.state.bookmarks = [bm('https://x/', 'start')]
+  await A.sync(100); await B.sync(200)
+  A.state.bookmarks = [bm('https://x/', 'from A, later')]
+  B.state.bookmarks = [bm('https://x/', 'from B, earlier')]
+  await B.sync(250) // B stamps its edit at 250
+  B.state.bookmarks = [bm('https://x/', 'from B, newest')]
+  A.server = { ...srv, pull: async (since) => { const r = await srv.pull(since); await B.sync(900); return r } }
+  const res = await A.sync(300)
+  assert.equal(res.conflicts, 1)
+  A.server = srv
+  await A.sync(1000); await B.sync(1100)
+  assert.deepEqual([A.state.bookmarks[0]!.t, B.state.bookmarks[0]!.t], ['from B, newest', 'from B, newest'])
+})
+
+test('the order of pins and spaces travels', async () => {
+  const { A, B } = two()
+  A.state.spaces.push({ id: 's2', name: 'Code' }); A.state.pins = [pin('p1', 'https://a/'), pin('p2', 'https://b/')]
+  await A.sync(100); await B.sync(200)
+  B.state = { ...B.state, spaces: [...B.state.spaces].reverse(), pins: [...B.state.pins].reverse() }
+  await B.sync(300); await A.sync(400)
+  assert.deepEqual(A.state.pins.map((p) => p.id), ['p2', 'p1'])
+  assert.deepEqual(A.state.spaces.map((s) => s.id), ['s2', 's1'])
+  assert.equal((await A.sync(500)).pushed, 0, 'no echo')
+})
+
+test('two devices adding to the same list file keep both entries', async () => {
+  const { A, B } = two()
+  const list = (...u: string[]) => JSON.stringify(u.map((url) => ({ url })))
+  const read = (d: Device) => (JSON.parse(d.state.files!['readlater.json']!) as { url: string }[]).map((x) => x.url).sort()
+  A.state.files = { 'readlater.json': list('a') }
+  await A.sync(100); await B.sync(200)
+  A.state.files = { 'readlater.json': list('a', 'from-a') }
+  B.state.files = { 'readlater.json': list('from-b') } // B also removed "a"
+  await A.sync(300); await B.sync(400); await A.sync(500)
+  assert.deepEqual([read(A), read(B)], [['from-a', 'from-b'], ['from-a', 'from-b']])
+})
+
+test('a pin whose space was removed elsewhere moves to the first space instead of being deleted', async () => {
+  const { A, B } = two()
+  A.state.spaces.push({ id: 's2', name: 'Code' })
+  await A.sync(100); await B.sync(200)
+  A.state = { ...A.state, spaces: A.state.spaces.filter((s) => s.id !== 's2') }
+  B.state = { ...B.state, pins: [pin('pnew', 'https://new/', 's2')] }
+  await A.sync(300); await B.sync(400); await A.sync(500)
+  for (const d of [A, B]) assert.deepEqual(d.state.pins.map((p) => [p.url, p.spaceId]), [['https://new/', 's1']])
+})
+
+test('a wiped server is noticed instead of being silently half filled', async () => {
+  const srv = fakeServer(), k = deriveKeys(key)
+  const with_ = (epoch: number): Transport => ({ ...srv, pull: async (since) => ({ ...(await srv.pull(since)), epoch }) })
+  const base = { keys: k, device: 'A', rev: 0, meta: {}, state: { bookmarks: [bm('https://x/')], spaces: [], pins: [] }, now: 1 }
+  assert.equal((await syncOnce({ ...base, transport: with_(5) })).epoch, 5)
+  await assert.rejects(syncOnce({ ...base, transport: with_(0), epoch: 5 }), ServerReset)
+  await assert.rejects(syncOnce({ ...base, transport: with_(9), epoch: 5 }), ServerReset)
+})
+
+test('edits made while a pass ran survive writing its result', () => {
+  const key_ = (x: { id: string }) => x.id
+  const v = (id: string, t = id) => ({ id, t })
+  const before = [v('a'), v('b'), v('c')]
+  const current = [v('c'), v('a', 'edited'), v('new')] // b deleted, a edited, new added, c moved to the front
+  const synced = [v('a'), v('b'), v('c'), v('remote')]
+  assert.deepEqual(keepEdits(before, current, synced, key_), [v('c'), v('a', 'edited'), v('new'), v('remote')])
+  assert.deepEqual(keepEdits(before, before, synced, key_), synced)
+})
+
+test('HttpTransport reads all pages and collects conflicts and revisions', async () => {
+  const seen: string[] = []
+  const f = (async (url: string, init: RequestInit) => {
+    seen.push(url)
+    if (init.method === 'POST') return new Response(JSON.stringify({ revs: { a: 7 }, conflicts: ['b'] }))
+    const first = url.includes('since=0')
+    return new Response(JSON.stringify({ rev: first ? 1 : 2, more: first, epoch: 4, records: [{ id: first ? 'a' : 'b', rev: first ? 1 : 2, blob: 'x' }] }))
+  }) as unknown as typeof fetch
+  const t = new HttpTransport('https://s.example', 't', f)
+  const r = await t.pull(0)
+  assert.deepEqual([r.records.map((x) => x.id), r.rev, r.epoch, seen.length], [['a', 'b'], 2, 4, 2])
+  assert.deepEqual(await t.push([{ id: 'a', blob: 'x' }, { id: 'b', blob: 'x', base: 1 }]), { refused: [], conflicts: ['b'], revs: { a: 7 } })
 })

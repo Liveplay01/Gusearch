@@ -73,11 +73,13 @@ test('suggest: full-text tab content search and ? prefix find matching tabs with
 })
 
 test('spaces: isolation flag toggles and persists', () => {
-  let w = addSpace({ spaces: [{ id: 's1', name: 'Alltag' }], pins: [] }, 'Arbeit')!.w
-  w = toggleSpaceIsolation(w, 's2')
-  assert.equal(w.spaces.find((s) => s.id === 's2')?.isolated, true)
+  const added = addSpace({ spaces: [{ id: 's1', name: 'Alltag' }], pins: [] }, 'Arbeit')!
+  const s2 = added.id
+  let w = added.w
+  w = toggleSpaceIsolation(w, s2)
+  assert.equal(w.spaces.find((s) => s.id === s2)?.isolated, true)
   const parsed = parseWorkspace(JSON.parse(JSON.stringify(w)))
-  assert.equal(parsed.spaces.find((s) => s.id === 's2')?.isolated, true)
+  assert.equal(parsed.spaces.find((s) => s.id === s2)?.isolated, true)
 })
 
 test('sites: js and ua presets resolve properly', () => {
