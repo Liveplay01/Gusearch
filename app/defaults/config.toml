@@ -119,7 +119,7 @@ language = "de"             # de | en
 launcher_key = ""          # globales Kürzel, öffnet die Adressleiste aus jeder App, z. B. "Ctrl+Alt+Space". Leer = aus
 
 [sync]
-interval_minutes = 15     # 0 = nur von Hand und nach Änderungen
+interval_minutes = 1      # alle so viele Minuten holen, was andere Geräte geändert haben (0 = nur von Hand und nach Änderungen)
 
 # Mausgesten (rechte Maustaste halten und ziehen): Striche aus L R U D, bis zu drei. Wert = Name einer Aktion (siehe [keys]) oder eines Befehls
 # der Befehlsleiste (> ...), "" = Geste aus. Standard: L back, R forward, D focus_bar, DR close_tab, U scroll_top, UD reload.

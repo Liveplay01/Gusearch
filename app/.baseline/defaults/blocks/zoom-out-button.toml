@@ -1,0 +1,7 @@
+name = "Verkleinern-Knopf"
+description = "Seite verkleinern"
+slot = "topbar"
+type = "command"
+label = "Verkleinern"
+command = "zoom_out"
+icon = "zoom-out"

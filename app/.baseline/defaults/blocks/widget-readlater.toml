@@ -1,0 +1,6 @@
+name = "Leseliste"
+description = "Die letzten Artikel, die du dir gemerkt hast"
+slot = "start"
+type = "widget"
+icon = "bookmark"
+category = "Widgets"

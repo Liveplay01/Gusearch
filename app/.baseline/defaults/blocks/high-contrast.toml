@@ -1,0 +1,7 @@
+name = "Hoher Kontrast"
+description = "Kräftigerer Text und deutlichere Linien"
+slot = "sidebar"
+type = "style"
+css = """
+:root { --text-secondary: var(--text); --text-muted: var(--text); --line-soft: var(--line); }
+"""

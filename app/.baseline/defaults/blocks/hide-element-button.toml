@@ -1,0 +1,7 @@
+name = "Verbergen-Knopf"
+description = "Ein Element auf der Seite verbergen"
+slot = "topbar"
+type = "command"
+label = "Element verbergen"
+icon = "eye-off"
+command = "hide_element"

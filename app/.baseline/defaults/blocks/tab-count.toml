@@ -1,0 +1,4 @@
+name = "Tab-Zähler"
+description = "Wie viele Tabs offen sind und wie viele schlafen"
+slot = "sidebar"
+type = "tabcount"

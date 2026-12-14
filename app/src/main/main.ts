@@ -58,6 +58,7 @@ import { Blocker } from './blocker.ts'
 import { BraveBlocker, braveLiveName } from './brave.ts'
 import { CLAUDE_ID, claudePreloads, setupClaude } from './claude.ts'
 import { SyncService } from './sync.ts'
+import { isSynced, readParts, writeParts, type FileHost } from './syncfiles.ts'
 import { applySettings, hasSettings, readSettings, type SyncGroup } from '../core/syncsettings.ts'
 import { Favicons } from './favicons.ts'
 import { packLook, unpackLook } from '../core/lookpack.ts'
@@ -1432,8 +1433,16 @@ function addToReadLater(url: string, title: string, quiet = false): void {
   saveReadLater()
   if (!quiet) toast({ id: 'rl' + Date.now(), text: 'Auf der Leseliste. Anzeigen: „+“ in der Adressleiste', done: true, ok: false })
 }
+// Tasks, countdown, weather place and note blocks live in the shell's storage; this copy is what travels.
+const widgetValues = (v: unknown): Record<string, string> => (v && typeof v === 'object'
+  ? Object.fromEntries(Object.entries(v as Record<string, unknown>).filter((e): e is [string, string] => /^(widget|note):/.test(e[0]) && typeof e[1] === 'string' && e[1].length < 100_000).sort())
+  : {})
+function storedWidgets(): Record<string, string> | null {
+  try { const t = data.read('widgets.json'); return t ? widgetValues(JSON.parse(t)) : null } catch { return null }
+}
 function forgetHistory(n: number, what: string): void {
   data.saveHistory()
+  if (n) sync?.allowDelete('history')
   toast({ id: 'fh' + Date.now(), text: n ? `${n} Einträge ${what} gelöscht` : `Nichts ${what} gefunden`, done: true, ok: false })
 }
 
@@ -1905,7 +1914,7 @@ async function runCommand(id: string): Promise<void> {
     case 'open_profile': void shell.openPath(data.dir); return
     case 'clear_history': {
       if (!await sure('Verlauf löschen?', 'Alle Einträge dieses Profils. Das lässt sich nicht rückgängig machen.', 'Löschen')) return
-      data.history.clear(); data.saveHistory(); usage = {}; usageDirty = true; saveUsage(); tell('Verlauf gelöscht')
+      data.history.clear(); data.saveHistory(); sync?.allowDelete('history'); usage = {}; usageDirty = true; saveUsage(); tell('Verlauf gelöscht')
       return
     }
     case 'clear_data': { // cookies and cache only: a wider wipe would also take the extensions' own storage
@@ -2340,6 +2349,7 @@ function saveSessionSoon(): void {
 }
 
 // ───── IPC ─────
+const URL_MAX = 100_000 // sign-in and shop links get long
 const str = (v: unknown, max = 4096): string => { if (typeof v !== 'string' || v.length > max) throw new Error('bad argument'); return v }
 const num = (v: unknown): number => { if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error('bad argument'); return v }
 
@@ -2419,7 +2429,7 @@ function registerIpc(): void {
   on('win:close', () => win.close())
   on('win:new', () => openSecondWindow())
   on('nav:go', (input, newTab) => {
-    const text = str(input)
+    const text = str(input, URL_MAX)
     const note = noteIdOf(text) // a note found by the search opens as a note tab
     if (note !== null) { if (cleanNote({ id: note, text: '' })) openNoteTab(note); return }
     if (newTab === true || floatFor === ui.webContents.id) tabs.create(text, true)
@@ -2448,7 +2458,7 @@ function registerIpc(): void {
     const kb = w && !w.isDestroyed() ? app.getAppMetrics().find((m) => m.pid === w.getOSProcessId())?.memory.workingSetSize : undefined
     return { thumb: thumbs.get(t.id) ?? null, mb: kb ? Math.round(kb / 1024) : null, sleeping: t.sleeping }
   })
-  on('suggest', (q) => warmUp(str(q, 512), suggest(str(q, 512), { tabs: tabs.list().filter((t) => !isOwnPage(t.url)), history: data.history, bookmarks: data.bookmarks, engine: config.search.engine, httpsUpgrade: config.privacy.https_upgrade, recent: config.start.recent, keywords: config.keywords, tabText: tabs.contentMap(), readLater, snoozed, collected: collectedRows(), downloads, memory: String(q).trim().startsWith('%') ? memoryMap() : undefined, now: Date.now() })))
+  on('suggest', (q) => str(q, URL_MAX).length > 4096 ? [] : warmUp(str(q, URL_MAX), suggest(str(q, URL_MAX), { tabs: tabs.list().filter((t) => !isOwnPage(t.url)), history: data.history, bookmarks: data.bookmarks, engine: config.search.engine, httpsUpgrade: config.privacy.https_upgrade, recent: config.start.recent, keywords: config.keywords, tabText: tabs.contentMap(), readLater, snoozed, collected: collectedRows(), downloads, memory: String(q).trim().startsWith('%') ? memoryMap() : undefined, now: Date.now() })))
   on('find:start', (text, matchCase) => { find = { open: true, active: 0, total: 0 }; findCase = matchCase === true; tabs.stopFind(); tabs.find(str(text, 512), true, false, findCase) }) // a new search: Chromium keeps the case rule of a running one
   on('find:next', (fwd) => { const t = tabs.currentWc(); if (t && find.total) t.findInPage('', { forward: fwd !== false, findNext: true, matchCase: findCase }) })
   on('sidebar:hidden', (side) => watchHiddenSide(ui.webContents, side))
@@ -2581,7 +2591,7 @@ function registerIpc(): void {
       { label: 'Als Markdown-Link kopieren', enabled: web, click: () => copied(`[${(cur!.customTitle || cur!.title || cur!.url).replace(/[[\]]/g, '')}](${cur!.url})`, 'Markdown-Link kopiert') },
       { label: 'Link per E-Mail senden', enabled: web, click: () => tabs.openMail(`mailto:?subject=${encodeURIComponent(cur!.customTitle || cur!.title || '')}&body=${encodeURIComponent(cur!.url)}`) },
       { label: 'QR-Code dieser Seite', enabled: web, click: () => void runCommand('qr_code') },
-      { label: 'In Vorschau öffnen', enabled: web, click: () => { void openPeek(str(cur!.url, 512), str(cur!.customTitle || cur!.title || '', 200)) } },
+      { label: 'In Vorschau öffnen', enabled: web, click: () => { void openPeek(cur!.url, (cur!.customTitle || cur!.title || '').slice(0, 200)) } },
       { type: 'separator' },
       { label: 'Website-Info und Datenschutz', enabled: web, click: () => void runCommand('site_info') },
     ]).popup()
@@ -2682,8 +2692,9 @@ function registerIpc(): void {
   on('sync:status', () => sync.status())
   on('sync:enable', (url, key) => sync.enable(str(url, 300), typeof key === 'string' ? str(key, 100) : undefined))
   on('sync:now', () => sync.now())
+  on('sync:takeover', () => sync.takeover())
   on('sync:force', (kind, action) => {
-    if ((kind === 'bookmark' || kind === 'space' || kind === 'pin' || kind === 'snapshot' || kind === 'note') && (action === 'delete' || action === 'restore')) return sync.now([{ kind, action }])
+    if ((kind === 'bookmark' || kind === 'space' || kind === 'pin' || kind === 'snapshot' || kind === 'note' || kind === 'history' || kind === 'password' || kind === 'ext' || kind === 'file') && (action === 'delete' || action === 'restore')) return sync.now([{ kind, action }])
   })
   on('sync:group', (group, value) => {
     const g = str(group, 20) as SyncGroup
@@ -2810,6 +2821,11 @@ function registerIpc(): void {
       screentime: { on: config.privacy.screen_time, total: seconds < 60 ? '' : formatSpan(seconds), top: seconds < 60 ? [] : topHosts(usage, day, 3).map((x) => ({ title: x.host, note: formatSpan(x.seconds) })) },
     }
   })
+  on('widgets:stored', () => storedWidgets())
+  on('widgets:store', (values) => {
+    const text = JSON.stringify(widgetValues(values))
+    if (text !== data.read('widgets.json')) data.write('widgets.json', text)
+  })
   on('widgets:read-done', (url) => { if (here?.priv) return; readLater = removeRead(readLater, str(url, 4096)); saveReadLater() })
   // Weather is asked for only by the widget, with a place the user typed. Kept for half an hour; offline the last answer stays.
   const weather = new Map<string, Weather>()
@@ -2865,7 +2881,7 @@ function registerIpc(): void {
   on('start:clear-image', () => { try { rmSync(data.path('start-bg.jpg'), { force: true }) } catch { /* already gone */ } if (config.start.background === 'image') setConfigValue('start', 'background', 'none'); return startData() })
   on('api:info', () => apiInfo())
   on('api:rotate', () => { data.write('api-token', tokenFrom(randomBytes(32))); return apiInfo() })
-  on('history:clear', () => { data.history.clear(); data.saveHistory(); usage = {}; usageDirty = true; saveUsage() })
+  on('history:clear', () => { data.history.clear(); data.saveHistory(); sync?.allowDelete('history'); usage = {}; usageDirty = true; saveUsage() })
   on('qr:get', () => {
     const t = tabs.current()
     if (!t || !/^https?:/i.test(t.url)) return null
@@ -3065,7 +3081,7 @@ function registerIpc(): void {
   on('update:state', () => updater?.get())
   on('update:check', () => { void updater?.check(true) })
   on('update:install', () => updater?.install())
-  on('peek:open', (url, title) => { void openPeek(str(url, 512), typeof title === 'string' ? str(title, 200) : '') })
+  on('peek:open', (url, title) => { void openPeek(str(url, URL_MAX), typeof title === 'string' ? str(title, 200) : '') })
   on('default:status', () => defaultBrowserStatus())
   on('default:open', () => openDefaultBrowserSettings())
   on('profile:create', (name) => {
@@ -3423,6 +3439,7 @@ function createWindow(): void {
   }
   const main = openWindow(state, true)
   main.win.on('focus', syncUsageTimer)
+  main.win.on('focus', () => sync?.kick()) // coming back to this device: fetch what the others did
   main.win.on('blur', syncUsageTimer)
   main.win.on('minimize', syncUsageTimer)
   main.win.on('restore', syncUsageTimer)
@@ -3603,17 +3620,9 @@ app.on('web-contents-created', (_e, wc) => {
   wc.on('did-frame-finish-load', (_ev, _main, pid, rid) => { const f = electron.webFrameMain.fromId(pid, rid); if (f) paintPdfFrame(f) })
 })
 
-app.whenReady().then(async () => {
-  applyStaged(app.getPath('userData')) // before any session opens its storage
-  loadWidevine()
-  T('ready')
-  data = new Data(app.getPath('userData'))
-  if (!data.has('config.toml')) data.write('config.toml', readFileSync(join(__dirname, 'defaults', 'config.toml'), 'utf8'))
+// The small profile files that are held in memory. Read at the start, and again when sync replaces them.
+function loadProfileFiles(): void {
   try { hidden = JSON.parse(data.read('hidden.json') ?? '{}') as HiddenRules } catch { hidden = {} }
-  try {
-    const l: unknown = JSON.parse(data.read('downloads.json') ?? '[]')
-    downloads = Array.isArray(l) ? l.filter((x): x is Download => !!x && typeof x.name === 'string' && typeof x.path === 'string' && typeof x.ts === 'number').slice(0, 200) : []
-  } catch { downloads = [] }
   try { const d: unknown = JSON.parse(data.read('dusk.json') ?? '[]'); dusk = Array.isArray(d) ? d.filter((x): x is string => typeof x === 'string') : [] } catch { dusk = [] }
   try { const j: unknown = JSON.parse(data.read('jsoff.json') ?? '[]'); jsOffHosts = Array.isArray(j) ? j.filter((x): x is string => typeof x === 'string') : [] } catch { jsOffHosts = [] }
   try {
@@ -3623,6 +3632,22 @@ app.whenReady().then(async () => {
   try { const a: unknown = JSON.parse(data.read('awake.json') ?? '[]'); awakeHosts = Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string' && /^[a-z0-9.-]+$/i.test(x)).slice(-500) : [] } catch { awakeHosts = [] }
   try { const a: unknown = JSON.parse(data.read('nohistory.json') ?? '[]'); noHistoryHosts = Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string' && /^[a-z0-9.-]+$/i.test(x)).slice(-500) : [] } catch { noHistoryHosts = [] }
   try { const a: unknown = JSON.parse(data.read('blockeroff.json') ?? '[]'); blockerOffHosts = Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string' && /^[a-z0-9.-]+$/i.test(x)).slice(-MAX_EXEMPT) : [] } catch { blockerOffHosts = [] }
+  try { readLater = parseReadLater(JSON.parse(data.read('readlater.json') ?? '[]')) } catch { readLater = [] }
+  try { snoozed = parseSnoozed(JSON.parse(data.read('snoozed.json') ?? '[]')) } catch { snoozed = [] }
+  try { perms = JSON.parse(data.read('permissions.json') ?? '{}') as Remembered } catch { perms = {} }
+}
+
+app.whenReady().then(async () => {
+  applyStaged(app.getPath('userData')) // before any session opens its storage
+  loadWidevine()
+  T('ready')
+  data = new Data(app.getPath('userData'))
+  if (!data.has('config.toml')) data.write('config.toml', readFileSync(join(__dirname, 'defaults', 'config.toml'), 'utf8'))
+  loadProfileFiles()
+  try {
+    const l: unknown = JSON.parse(data.read('downloads.json') ?? '[]')
+    downloads = Array.isArray(l) ? l.filter((x): x is Download => !!x && typeof x.name === 'string' && typeof x.path === 'string' && typeof x.ts === 'number').slice(0, 200) : []
+  } catch { downloads = [] }
   // notes.json replaces annotations.json, which is only read and stays as it was.
   const savedNotes = data.read('notes.json')
   try {
@@ -3631,10 +3656,7 @@ app.whenReady().then(async () => {
     sweepImages()
   } catch { notes = emptyNotes(); if (savedNotes) data.write('notes.broken.json', savedNotes) } // no sweep: the pictures may belong to the broken file
   try { snapshots = parseSnapshots(JSON.parse(data.read('snapshots.json') ?? '[]')) } catch { snapshots = [] }
-  try { readLater = parseReadLater(JSON.parse(data.read('readlater.json') ?? '[]')) } catch { readLater = [] }
-  try { snoozed = parseSnoozed(JSON.parse(data.read('snoozed.json') ?? '[]')) } catch { snoozed = [] }
   try { usage = parseUsage(JSON.parse(data.read('usage.json') ?? '{}')) } catch { usage = {} }
-  try { perms = JSON.parse(data.read('permissions.json') ?? '{}') as Remembered } catch { perms = {} }
   favicons = new Favicons(data.dir, (host) => send('favicon', host))
   try { ws = parseWorkspace(JSON.parse(data.read('workspace.json') ?? 'null')) } catch { ws = emptyWorkspace() }
   // A process cannot start from inside the asar archive; electron-builder unpacks dist/tor next to it.
@@ -3655,6 +3677,7 @@ app.whenReady().then(async () => {
   let t: NodeJS.Timeout | undefined
   // Only the files we care about are watched. A recursive watch on the profile would wake us for every cache and cookie write Chromium makes.
   const onFile = (n: string) => {
+    if (isSynced(n)) sync?.kick()
     if (n !== 'config.toml' && n !== 'custom.css' && !n.startsWith('themes') && !n.startsWith('blocks')) return
     clearTimeout(t)
     t = setTimeout(() => {
@@ -3670,11 +3693,24 @@ app.whenReady().then(async () => {
     watchedDirs.add(sub)
     try { watch(data.path(sub), (_ev, f) => onFile(`${sub}/${f ?? ''}`)).on('error', () => watchedDirs.delete(sub)) } catch { watchedDirs.delete(sub) }
   }
-  watch(data.dir, (_ev, name) => { const n = String(name); if (n === 'themes' || n === 'blocks') watchSub(n); onFile(n) }).on('error', () => {})
-  watchSub('themes'); watchSub('blocks')
+  const SUBS = ['themes', 'blocks', 'extensions', 'extensions-off']
+  watch(data.dir, (_ev, name) => { const n = String(name); if (SUBS.includes(n)) watchSub(n); onFile(n) }).on('error', () => {})
+  SUBS.forEach(watchSub)
+  const files: FileHost = {
+    data: () => data,
+    ext: () => ext,
+    filesChanged: (names) => {
+      loadProfileFiles()
+      loadBlocks()
+      applyShellCss()
+      sendConfig()
+      if (names.includes('widgets.json')) send('widgets-synced', storedWidgets())
+    },
+    extensionsChanged: () => { loadBlocks(); sendConfig() },
+  }
   sync = new SyncService(data, {
-    read: (groups) => ({ bookmarks: data.bookmarks.all(), spaces: ws.spaces, pins: ws.pins, snapshots, notes: notes.notes, settings: readSettings(configText, groups) }),
-    write: (s, before) => {
+    read: async (groups) => ({ bookmarks: data.bookmarks.all(), spaces: ws.spaces, pins: ws.pins, snapshots, notes: notes.notes, settings: readSettings(configText, groups), ...await readParts(files, groups) }),
+    write: async (s, before) => {
       if (s.notes) {
         const texts = notes.notes.map((n) => n.text).join('\n')
         notes = { notes: reconcile(before.notes ?? [], notes.notes, s.notes) }
@@ -3694,6 +3730,7 @@ app.whenReady().then(async () => {
       pushTabs()
       const next = applySettings(configText, before.settings ?? {}, s.settings ?? {})
       if (next !== configText) { data.write('config.toml', next); applyConfigText(next) }
+      await writeParts(files, s, before)
     },
     intervalMinutes: () => config.sync.interval_minutes,
     onStatus: (s) => send('sync', s),

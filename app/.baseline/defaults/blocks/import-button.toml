@@ -1,0 +1,7 @@
+name = "Import-Knopf"
+description = "Lesezeichen aus einem anderen Browser holen"
+slot = "sidebar"
+type = "command"
+label = "Lesezeichen importieren"
+icon = "download"
+command = "import_bookmarks"

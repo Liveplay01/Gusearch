@@ -279,7 +279,7 @@ export function mountExtras(ctx: Ctx) {
     const hint = $('start-hint')
     hint.hidden = rows.length > 0 || s.links === 'off'
     hint.textContent = rows.length === 0 && s.links === 'bookmarks'
-      ? 'Noch leer hier. Deine ersten Lesezeichen landest du mit dem Stern oben rechts. Strg+L öffnet die Suche überall.'
+      ? 'Noch leer hier. Deine ersten Lesezeichen setzt du mit dem Stern oben rechts. Strg+L öffnet die Suche überall.'
       : 'Noch leer hier. Tipp etwas ein, danach füllt sich das von selbst. Strg+L öffnet die Suche überall.'
     const proof = $('start-proof')
     const st = await gus.invoke<{ today: number; total: number; since: string; time?: string }>('stats:get')

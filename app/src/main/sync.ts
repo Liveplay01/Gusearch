@@ -8,11 +8,12 @@ import { HttpTransport, checkServerUrl } from '../core/transport.ts'
 import type { SyncStatus } from '../shared/types.ts'
 import type { Data } from './data.ts'
 
-type Saved = { url: string; keyEnc: string; device: string; rev: number; meta: Meta; lastSync: number | null; groups?: SyncGroup[] }
+type Saved = { url: string; keyEnc: string; device: string; rev: number; meta: Meta; lastSync: number | null; groups?: SyncGroup[]; v?: 2 }
+type Force = { kind: RecordKind; action: 'delete' | 'restore' }
 
 export type SyncHost = {
-  read: (groups: SyncGroup[]) => LocalState
-  write: (s: LocalState, before: LocalState) => void // `before` is what the pass started from: edits made meanwhile must survive
+  read: (groups: SyncGroup[]) => Promise<LocalState>
+  write: (s: LocalState, before: LocalState) => Promise<void> // `before` is what the pass started from: edits made meanwhile must survive
   intervalMinutes: () => number
   onStatus: (s: SyncStatus) => void
 }
@@ -27,12 +28,25 @@ export class SyncService {
   private kickTimer?: NodeJS.Timeout
   private data: Data
   private host: SyncHost
+  private again = false // asked for while a pass ran
+  private takingOver = false
+  private deleted: Force[] = [] // deletions the user asked for, so the mass-delete guard lets them pass
 
   constructor(data: Data, host: SyncHost) {
     this.data = data
     this.host = host
     try { this.saved = JSON.parse(data.read('sync.json') ?? 'null') as Saved | null } catch { this.saved = null }
     this.device = this.saved?.device ?? randomBytes(6).toString('hex')
+    // Once: profiles from before everything synced by default.
+    if (this.saved && this.saved.v !== 2) {
+      const config = data.read('config.toml')
+      if (config !== null) {
+        data.write('config.before-sync.toml', config)
+        data.write('config.toml', config.replace(/^(interval_minutes\s*=\s*)15\b/m, (_, key: string) => `${key}1`)) // the old default, written into every profile
+      }
+      this.saved = { ...this.saved, v: 2, rev: 0, groups: [...SYNC_GROUPS] }
+      this.persist()
+    }
   }
 
   status(): SyncStatus {
@@ -73,7 +87,7 @@ export class SyncService {
     if (!await safeStorage.isAsyncEncryptionAvailable()) return { ok: false, error: 'Der Schlüsselspeicher von Windows ist nicht verfügbar' }
     const key = existingKey?.trim() || newKey()
     try { deriveKeys(key) } catch { return { ok: false, error: 'Der Schlüssel ist ungültig' } }
-    this.saved = { url, keyEnc: (await safeStorage.encryptStringAsync(key)).toString('base64'), device: this.device, rev: 0, meta: {}, lastSync: null }
+    this.saved = { url, keyEnc: (await safeStorage.encryptStringAsync(key)).toString('base64'), device: this.device, rev: 0, meta: {}, lastSync: null, v: 2 }
     this.persist()
     this.lastError = null
     this.schedule()
@@ -87,6 +101,7 @@ export class SyncService {
     this.lastError = null
     clearInterval(this.timer)
     clearTimeout(this.kickTimer)
+    this.kickTimer = undefined
     this.data.write('sync.json', 'null')
     this.emit()
   }
@@ -110,38 +125,55 @@ export class SyncService {
     this.timer?.unref()
   }
 
-  // Called after local edits to bookmarks, spaces, pins or notes: one pass a few seconds later, however many edits came in.
+  // Called after anything that syncs changed. Not restarted by further changes, so steady browsing cannot starve it.
   kick(): void {
-    if (!this.saved) return
-    clearTimeout(this.kickTimer)
-    this.kickTimer = setTimeout(() => void this.now(), 5000)
+    if (!this.saved || this.kickTimer) return
+    this.kickTimer = setTimeout(() => { this.kickTimer = undefined; void this.now() }, 3000)
     this.kickTimer.unref()
   }
 
-  async now(force?: { kind: RecordKind; action: 'delete' | 'restore' }[]): Promise<void> {
+  /** This device's state replaces what the others have. */
+  takeover(): Promise<void> {
+    this.takingOver = true
+    return this.now()
+  }
+
+  /** The user deleted on purpose (cleared the history): pass it on instead of asking. */
+  allowDelete(kind: RecordKind): void {
+    this.deleted.push({ kind, action: 'delete' })
+    this.kick()
+  }
+
+  async now(force?: Force[]): Promise<void> {
     const s = this.saved
     const key = await this.key()
-    if (!s || s !== this.saved || this.busy) return // switched off or started elsewhere while the key was being read
+    if (!s || s !== this.saved) return // switched off or started elsewhere while the key was being read
+    if (this.busy) { this.again = true; return }
     if (!key) { this.lastError = 'Schlüssel nicht lesbar. Bitte Sync neu einrichten'; this.emit(); return }
     this.busy = true
     this.emit()
     try {
       const groups = this.groups()
-      const before = this.host.read(groups)
-      const r = await syncOnce({ transport: new HttpTransport(s.url, deriveKeys(key).token), keys: deriveKeys(key), device: s.device, rev: s.rev, meta: s.meta, state: before, now: Date.now(), groups, force })
+      const before = await this.host.read(groups)
+      const takeover = this.takingOver, deleted = this.deleted
+      const r = await syncOnce({ transport: new HttpTransport(s.url, deriveKeys(key).token), keys: deriveKeys(key), device: s.device, rev: s.rev, meta: s.meta, state: before, now: Date.now(), groups, takeover, force: [...deleted, ...(force ?? [])] })
       if (s !== this.saved) { this.kick(); return } // switched off, or a group was switched, while this pass ran
-      if (r.applied > 0) this.host.write(r.state, before)
+      if (r.applied > 0) await this.host.write(r.state, before)
+      if (takeover) this.takingOver = false
+      this.deleted = this.deleted.filter((f) => !deleted.includes(f))
       s.rev = r.rev
       s.meta = r.meta
       s.lastSync = Date.now()
       this.blocked = r.blocked
-      this.lastError = r.undecryptable ? `${r.undecryptable} Einträge ließen sich nicht entschlüsseln (anderer Schlüssel?)` : null
+      this.lastError = r.undecryptable ? `${r.undecryptable} Einträge ließen sich nicht entschlüsseln (anderer Schlüssel?)`
+        : r.tooBig ? `${r.tooBig} Einträge sind dem Server zu groß` : null
       this.persist()
     } catch (e) {
       this.lastError = msg(e)
     } finally {
       this.busy = false
       this.emit()
+      if (this.again) { this.again = false; this.kick() }
     }
   }
 }

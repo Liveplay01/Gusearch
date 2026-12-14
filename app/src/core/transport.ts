@@ -1,6 +1,8 @@
 // HTTP client for the sync server. The server itself is not part of this project; docs/11-sync.md describes the contract.
 import type { Transport } from './sync.ts'
 
+class TooLarge extends Error { constructor() { super('Server antwortet mit 413') } }
+
 export function checkServerUrl(raw: string): string | null {
   try {
     const u = new URL(raw.trim())
@@ -28,6 +30,7 @@ export class HttpTransport implements Transport {
       signal: AbortSignal.timeout(15_000),
       redirect: 'error', // a redirect could carry the token somewhere else
     })
+    if (res.status === 413) throw new TooLarge()
     if (res.status === 401 || res.status === 403) throw new Error('Server lehnt den Schlüssel ab')
     if (!res.ok) throw new Error(`Server antwortet mit ${res.status}`)
     return res
@@ -40,8 +43,24 @@ export class HttpTransport implements Transport {
     return { records, rev: typeof body.rev === 'number' ? body.rev : since }
   }
 
-  async push(items: { id: string; blob: string }[]) {
-    await this.call('/v1/records', { method: 'POST', body: JSON.stringify({ records: items }) })
+  // In small requests (a first history upload is thousands of records). One the server finds too large is split, down to the single record.
+  async push(items: { id: string; blob: string }[]): Promise<string[]> {
+    const refused: string[] = []
+    const send = async (part: typeof items): Promise<void> => {
+      try { await this.call('/v1/records', { method: 'POST', body: JSON.stringify({ records: part }) }) } catch (e) {
+        if (!(e instanceof TooLarge)) throw e
+        if (part.length === 1) { refused.push(part[0]!.id); return }
+        await send(part.slice(0, part.length >> 1))
+        await send(part.slice(part.length >> 1))
+      }
+    }
+    for (let i = 0; i < items.length;) {
+      let j = i, size = 0
+      while (j < items.length && j - i < 200 && (j === i || size + items[j]!.blob.length < 500_000)) size += items[j++]!.blob.length
+      await send(items.slice(i, j))
+      i = j
+    }
+    return refused
   }
 
   async wipe() {

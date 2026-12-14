@@ -1,0 +1,7 @@
+name = "Anpinnen-Knopf"
+description = "Tab anpinnen oder lösen"
+slot = "topbar"
+type = "command"
+label = "Anpinnen"
+icon = "pin"
+command = "pin_tab"

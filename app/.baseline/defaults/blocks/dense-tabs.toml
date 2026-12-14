@@ -1,0 +1,7 @@
+name = "Dichte Tabs"
+description = "Niedrigere Tab-Zeilen, mehr Tabs auf einen Blick"
+slot = "sidebar"
+type = "style"
+css = """
+:root { --tab-h: 30px; }
+"""

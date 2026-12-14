@@ -153,7 +153,7 @@ const SCHEMA: Record<string, Record<string, Rule>> = {
   downloads: { dir: { t: 'dir', def: '' }, ask: { t: 'bool', def: false }, sort: { t: 'bool', def: false } },
   update: { check: { t: 'bool', def: true }, nightly: { t: 'bool', def: false }, repo: { t: 'repo', def: 'Liveplay01/Gusearch' } },
   window: { launcher_key: { t: 'accel', def: '' } },
-  sync: { interval_minutes: { t: 'int', min: 0, max: 1440, def: 15 } },
+  sync: { interval_minutes: { t: 'int', min: 0, max: 1440, def: 1 } },
 }
 
 export function hasKey(section: string, key: string): boolean {

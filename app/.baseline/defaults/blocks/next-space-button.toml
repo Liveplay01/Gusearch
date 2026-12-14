@@ -1,0 +1,7 @@
+name = "Nächster-Space-Knopf"
+description = "Zum nächsten Space wechseln"
+slot = "sidebar"
+type = "command"
+label = "Nächster Space"
+icon = "spaces"
+command = "next_space"
