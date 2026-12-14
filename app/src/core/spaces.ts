@@ -1,7 +1,7 @@
 // Spaces and pins as plain data. Pure; persistence is main's job. Shaped for sync later: flat records with ids.
 import { isAccent } from './color.ts'
 export type Space = { id: string; name: string; isolated?: boolean; color?: string; sleepAfterMinutes?: number; searchEngine?: string } // color: preset name or #RRGGBB, overrides the accent while this space is open; sleepAfterMinutes: 0 disables idle sleeping, absent inherits the global rule; searchEngine: optional URL template (%s) used instead of the global search engine
-export type Pin = { id: string; spaceId: string; url: string; title: string; url2?: string; essential?: boolean } // url2: a pin of two pages: opens as a split view; essential: shown in every space
+export type Pin = { id: string; spaceId: string; url: string; title: string; url2?: string; essential?: boolean; folder?: string[] } // folder: path of the pin folder it sits in (core/pins.ts); url2: a pin of two pages: opens as a split view; essential: shown in every space
 export type Workspace = { spaces: Space[]; pins: Pin[] }
 
 export const MAX_NAME = 24
@@ -76,7 +76,12 @@ export function removeSpace(w: Workspace, id: string): { w: Workspace; moveTo: s
 export function addPin(w: Workspace, spaceId: string, url: string, title: string): { w: Workspace; pin: Pin } | null {
   if (!/^https?:/.test(url) || !w.spaces.some((s) => s.id === spaceId)) return null
   const existing = w.pins.find((p) => !p.essential && p.spaceId === spaceId && p.url === url)
-  if (existing) return { w, pin: existing }
+  return existing ? { w, pin: existing } : newPin(w, spaceId, url, title)
+}
+
+/** Like addPin, but always a pin of its own: a tab dragged to the pins must not fall onto another one. */
+export function newPin(w: Workspace, spaceId: string, url: string, title: string): { w: Workspace; pin: Pin } | null {
+  if (!/^https?:/.test(url) || !w.spaces.some((s) => s.id === spaceId)) return null
   const pin = { id: nextId('p', w.pins.map((p) => p.id)), spaceId, url, title: title.slice(0, 120) }
   return { w: { ...w, pins: [...w.pins, pin] }, pin }
 }
@@ -131,6 +136,6 @@ export function parseWorkspace(raw: unknown): Workspace {
   const ids = new Set(spaces.map((s) => s.id))
   const pins = (Array.isArray(o.pins) ? o.pins : []).flatMap((p: Partial<Pin>) =>
     typeof p?.id === 'string' && typeof p?.url === 'string' && /^https?:/.test(p.url) && typeof p?.spaceId === 'string' && ids.has(p.spaceId)
-      ? [{ id: p.id, spaceId: p.spaceId, url: p.url, title: typeof p.title === 'string' ? p.title : '', ...(typeof p.url2 === 'string' && /^https?:/.test(p.url2) ? { url2: p.url2 } : {}), ...(p.essential === true ? { essential: true } : {}) }] : [])
+      ? [{ id: p.id, spaceId: p.spaceId, url: p.url, title: typeof p.title === 'string' ? p.title : '', ...(typeof p.url2 === 'string' && /^https?:/.test(p.url2) ? { url2: p.url2 } : {}), ...(p.essential === true ? { essential: true } : {}), ...(Array.isArray(p.folder) && p.folder.length && p.folder.every((n) => typeof n === 'string') ? { folder: p.folder.slice(0, 6) } : {}) }] : [])
   return { spaces, pins }
 }

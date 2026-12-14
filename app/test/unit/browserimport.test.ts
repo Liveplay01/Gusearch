@@ -28,14 +28,18 @@ test('read pulls bookmarks and history from a Firefox-style database', () => {
   const dir = mkdtempSync(join(tmpdir(), 'gus-ff-'))
   const db = new DatabaseSync(join(dir, 'places.sqlite'))
   db.exec(`CREATE TABLE moz_places (id INTEGER PRIMARY KEY, url TEXT, title TEXT, visit_count INTEGER, last_visit_date INTEGER, hidden INTEGER DEFAULT 0);
-    CREATE TABLE moz_bookmarks (id INTEGER PRIMARY KEY, type INTEGER, fk INTEGER, title TEXT);`)
+    CREATE TABLE moz_bookmarks (id INTEGER PRIMARY KEY, type INTEGER, fk INTEGER, title TEXT, parent INTEGER, position INTEGER, guid TEXT);`)
   const now = Date.UTC(2026, 11, 11, 12)
   db.prepare('INSERT INTO moz_places (id,url,title,visit_count,last_visit_date) VALUES (?,?,?,?,?)').run(1, 'https://example.org/a', 'A', 3, now * 1000)
   db.prepare('INSERT INTO moz_places (id,url,title,visit_count,last_visit_date) VALUES (?,?,?,?,?)').run(2, 'place:folder=1', 'intern', 1, now * 1000)
-  db.prepare('INSERT INTO moz_bookmarks (id,type,fk,title) VALUES (?,?,?,?)').run(1, 1, 1, 'Meine A')
+  const folder = db.prepare('INSERT INTO moz_bookmarks (id,type,title,parent,guid) VALUES (?,2,?,?,?)')
+  folder.run(2, 'toolbar', 0, 'toolbar_____')
+  folder.run(3, 'Arbeit', 2, 'aaaa')
+  db.prepare('INSERT INTO moz_bookmarks (id,type,fk,title,parent,position) VALUES (?,?,?,?,?,?)').run(1, 1, 1, 'Meine A', 3, 0)
   db.close()
   const r = read({ id: 'zen', name: 'Zen', kind: 'firefox', dir }, now)
   assert.deepEqual(r.bookmarks.map((b) => [b.u, b.t]), [['https://example.org/a', 'Meine A']])
+  assert.deepEqual(r.bookmarks[0]!.f, ['Arbeit']) // the toolbar itself is no folder
   assert.deepEqual(r.history.map((v) => [v.u, v.n, v.ts]), [['https://example.org/a', 3, now]])
 })
 

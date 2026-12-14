@@ -54,7 +54,7 @@ export const ACTION_LABELS: Record<ActionName, string> = {
   prev_tab: 'Vorheriger Tab', reload: 'Neu laden', back: 'Zurück', forward: 'Vor', find: 'Auf der Seite suchen',
   zoom_in: 'Vergrößern', zoom_out: 'Verkleinern', zoom_reset: 'Zoom zurücksetzen', bookmark: 'Lesezeichen setzen',
   settings: 'Einstellungen', toggle_sidebar: 'Seitenleiste ein/aus', reopen_tab: 'Geschlossenen Tab wiederherstellen',
-  private_tab: 'Privater Tab', pin_tab: 'Tab anpinnen oder lösen', print: 'Seite drucken', next_space: 'Nächster Space', prev_space: 'Vorheriger Space',
+  private_tab: 'Privates Fenster', pin_tab: 'Tab anpinnen oder lösen', print: 'Seite drucken', next_space: 'Nächster Space', prev_space: 'Vorheriger Space',
   reload_hard: 'Ohne Cache neu laden', library: 'Verlauf', fullscreen: 'Vollbild', devtools: 'Entwicklerwerkzeuge',
   search_tabs: 'Tabs durchsuchen (Titel & Inhalt)', notes: 'Seitennotizen & Markierungen', new_note: 'Neue Notiz',
   open_file: 'Datei öffnen …', save_page: 'Seite speichern (komplett)', view_source: 'Seitenquelltext anzeigen',

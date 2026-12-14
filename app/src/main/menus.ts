@@ -43,11 +43,40 @@ export function menuPicked(id: number | null): void {
   const p = pending
   if (!p) return
   pending = null
-  host?.()?.lower()
+  if (!asks.size) host?.()?.lower() // a question still open keeps the shell on top
   const item = id === null ? undefined : p.items.get(id)
   // Role items (copy, paste ...) act on the page that had focus before the shell took it.
   if (item?.enabled) (item.click as unknown as (e: unknown, w: undefined, wc: WebContents | undefined) => void)({}, undefined, p.focus)
   p.done?.()
+}
+
+type AskOptions = { message: string; detail?: string; type?: string; buttons?: string[]; defaultId?: number; cancelId?: number; title?: string; noLink?: boolean }
+const asks = new Map<number, (response: number) => void>()
+let askSeq = 0
+
+/** A question drawn by the shell (ui/ask.ts) instead of a Windows message box. Same options and answer as dialog.showMessageBox. */
+export function askBox(o: AskOptions): Promise<{ response: number }> {
+  const h = host?.()
+  const buttons = o.buttons?.length ? o.buttons : ['OK']
+  const cancelId = o.cancelId ?? 0
+  if (!h || h.ui.webContents.isDestroyed()) return Promise.resolve({ response: cancelId })
+  menuPicked(null)
+  const id = ++askSeq
+  return new Promise((resolve) => {
+    const gone = (): void => { if (asks.delete(id)) resolve({ response: cancelId }) } // the window closed under the question
+    asks.set(id, (response) => { h.ui.webContents.removeListener('destroyed', gone); resolve({ response }) })
+    h.ui.webContents.once('destroyed', gone)
+    h.raise()
+    h.ui.webContents.send('ask:show', { id, message: o.message, detail: o.detail ?? '', buttons, defaultId: o.defaultId ?? 0, cancelId })
+  })
+}
+
+export function askPicked(id: number, response: number): void {
+  const done = asks.get(id)
+  if (!done) return
+  asks.delete(id)
+  if (!asks.size) host?.()?.lower()
+  done(response)
 }
 
 /** Call once at start. `getHost` returns the main window's shell, or null for windows that keep the native menu. */

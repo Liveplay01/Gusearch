@@ -8,12 +8,16 @@ import { completeDomain, displayUrl, isOwnPage, isSecure, isLocal, noteIdOf, SET
 import { offersArchive } from '../core/errors.ts'
 import { PARTS, allowedIn, partById, type Zone } from '../core/layout.ts'
 import type { TabGroup } from '../core/groups.ts'
+import { isUnder, pinTree, type PinNode } from '../core/pins.ts'
+import type { Pin } from '../core/spaces.ts'
 import { mountExtras } from './extras.ts'
 import { float } from './float.ts'
+import { mountAsk } from './ask.ts'
 import { mountMenus } from './menu.ts'
+import { mountWidgets } from './widgets.ts'
 import { setLanguage } from './i18n.ts'
 import { mountNotes } from './notes.ts'
-import type { BlockInfo, PermissionPrompt, CollectedRow, SyncStatus, ConfigState, FindState, Screen, ScreenEvent, SiteInfoState, Suggestion, TabInfo, TabsState, Toast, ExtDetails, ExtInfo } from '../shared/types.ts'
+import type { BlockInfo, PermissionPrompt, CollectedRow, SyncStatus, ConfigState, FindState, Screen, ScreenEvent, SiteInfoState, Suggestion, TabInfo, TabsState, Toast, ExtDetails, ExtInfo, DragItem, DropTarget } from '../shared/types.ts'
 
 type Gus = { invoke: <T = unknown>(ch: string, ...a: unknown[]) => Promise<T>; on: (ch: string, cb: (p: never) => void) => () => void }
 declare global { interface Window { gus: Gus } }
@@ -112,7 +116,7 @@ function syncSegs(): void {
   })
 }
 
-let tabsState: TabsState = { split: null, splitRatio: 0.5, peekUrl: null, spaces: [], pins: [], groups: [], space: '', active: null, tabs: [], canBack: false, canForward: false, bookmarked: false, zoom: 100, blocked: 0 }
+let tabsState: TabsState = { priv: false, split: null, splitRatio: 0.5, peekUrl: null, spaces: [], pins: [], groups: [], space: '', active: null, tabs: [], canBack: false, canForward: false, bookmarked: false, zoom: 100, blocked: 0 }
 let cfg: ConfigState | null = null
 const dateLocale = () => cfg?.config.appearance.language === 'en' ? 'en-US' : 'de-DE'
 let screen: Screen = 'browse'
@@ -147,6 +151,8 @@ function paintFav(el: HTMLElement, url: string, letter: string): void {
 
 // Settings pages, start page, API panel, tooltips, sidebar resizing and pinned extensions live in extras.ts.
 mountMenus(gus)
+mountAsk(gus)
+const widgets = mountWidgets(gus, document.getElementById('start')!)
 const extras = mountExtras({ gus, getCfg: () => cfg, getScreen: () => screen, syncSegs, paintFav, setShown: (el, shown) => setShown(el, shown), motionOn })
 
 // ───── tabs ─────
@@ -158,18 +164,74 @@ newTabBtn.setAttribute('aria-label', 'Neuer Tab')
 newTabBtn.append(svg('i-plus'), Object.assign(document.createElement('span'), { textContent: 'Neuer Tab' }))
 newTabBtn.addEventListener('click', () => void gus.invoke('tab:new'))
 
-let dragId: number | null = null
-const clearDrop = () => tabList.querySelectorAll('[data-drop]').forEach((e) => e.removeAttribute('data-drop'))
-function dropTarget(e: DragEvent): { before: number | null; el: HTMLElement | null; after: boolean } {
-  const els = [...tabList.querySelectorAll<HTMLElement>('.tab:not([data-closing])')].filter((x) => Number(x.dataset.id) !== dragId)
-  for (const el of els) {
-    const r = el.getBoundingClientRect()
-    if (body.dataset.layout === 'top' ? e.clientX < r.left + r.width / 2 : e.clientY < r.top + r.height / 2) return { before: Number(el.dataset.id), el, after: false }
+// ───── drag and drop between essentials, pins, folders, groups and tabs ─────
+let drag: DragItem | null = null
+let dragFrom = 0 // where the drag began, along the list
+const horizontal = (): boolean => body.dataset.layout === 'top'
+const clearDrop = () => { for (const zone of [tabList, $('pins')]) zone.querySelectorAll('[data-drop]').forEach((e) => e.removeAttribute('data-drop')) }
+function movable(el: HTMLElement, item: () => DragItem): void {
+  el.draggable = true
+  el.addEventListener('dragstart', (e) => {
+    e.stopPropagation()
+    drag = item()
+    e.dataTransfer!.setData('text/plain', 'gusearch') // never an address: another window must not open it
+    e.dataTransfer!.effectAllowed = 'move'
+    el.classList.add('dragging')
+    hideCard()
+    dragFrom = horizontal() ? e.clientX : e.clientY
+  })
+  el.addEventListener('dragend', () => { el.classList.remove('dragging'); endTabDrag() })
+}
+// Empty essentials and an empty pin area have no place to drop on. They open once something is dragged up to the top,
+// not at the start of a drag: the list must not move away under the pointer.
+document.addEventListener('dragover', (e) => {
+  if (!drag || body.dataset.dragging) return
+  const r = tabList.getBoundingClientRect()
+  const at = horizontal() ? e.clientX : e.clientY
+  if (at < (horizontal() ? r.left : r.top) + 40 && at < dragFrom - 6) { body.dataset.dragging = drag.kind; renderPins() }
+})
+document.addEventListener('mousedown', () => endTabDrag(), true) // a drag whose row was redrawn never reports its end
+function endTabDrag(): void {
+  if (!drag) return
+  drag = null
+  delete body.dataset.dragging
+  clearDrop()
+  renderPins()
+}
+function dropItem(item: DragItem, to: DropTarget): void {
+  if (to.zone === 'pinned' && to.folder.length) setFolderOpen(to.folder, true) // what was dropped in stays in sight
+  void gus.invoke('item:move', item, to)
+}
+type Hit = { to: DropTarget; el: HTMLElement; mark: 'before' | 'on' }
+const pinOfRow = (el: Element | undefined): Pin | undefined => tabsState.pins.find((p) => p.id === (el as HTMLElement | undefined)?.dataset.pin)
+const firstInFolder = (path: string[]): Pin | undefined => tabsState.pins.find((p) => !p.essential && p.spaceId === tabsState.space && isUnder(p.folder, path))
+function hitAt(e: DragEvent): Hit {
+  const at = horizontal() ? e.clientX : e.clientY
+  const box = (el: Element): [number, number] => { const r = el.getBoundingClientRect(); return horizontal() ? [r.left, r.width] : [r.top, r.height] }
+  const header = (e.target as Element).closest<HTMLElement>('.tab-group')
+  if (header && !header.classList.contains('dragging')) { // the middle of a header means "into"
+    const [start, size] = box(header)
+    if (at > start + size * 0.25 && at < start + size * 0.75) {
+      if (header.dataset.folder) return { to: { zone: 'pinned', folder: JSON.parse(header.dataset.folder) as string[] }, el: header, mark: 'on' }
+      if (drag!.kind !== 'group') return { to: { zone: 'tabs', group: header.dataset.group! }, el: header, mark: 'on' }
+    }
   }
-  return { before: null, el: els[els.length - 1] ?? null, after: true }
+  const [lineAt, lineSize] = box(pinLine)
+  const pinned = lineSize > 0 && at < lineAt + (pinLine.hasAttribute('data-empty') ? lineSize : lineSize / 2)
+  const next = [...tabList.querySelectorAll<HTMLElement>(':scope > :is(.tab, .tab-group):not([data-closing]):not([hidden]):not(.dragging)')]
+    .find((el) => { const [start, size] = box(el); return !!(el.dataset.pin || el.dataset.folder) === pinned && at < start + size / 2 })
+  if (pinned) {
+    if (!next) return { to: { zone: 'pinned', folder: [] }, el: pinLine, mark: 'before' }
+    if (next.dataset.pin) return { to: { zone: 'pinned', folder: pinOfRow(next)?.folder ?? [], before: next.dataset.pin }, el: next, mark: 'before' }
+    const path = JSON.parse(next.dataset.folder!) as string[]
+    return { to: { zone: 'pinned', folder: path.slice(0, -1), before: firstInFolder(path)?.id }, el: next, mark: 'before' }
+  }
+  if (!next) return { to: { zone: 'tabs' }, el: newTabBtn, mark: 'before' }
+  const before = next.dataset.id ? Number(next.dataset.id) : tabsState.tabs.find((t) => t.groupId === next.dataset.group)?.id
+  return { to: { zone: 'tabs', before }, el: next, mark: 'before' }
 }
 // A link dragged in from a page or another window opens in a new tab. Only the types are readable during the drag, the address when it is dropped.
-const outsideDrag = (e: DragEvent): boolean => dragId === null && dragItem === null && !!e.dataTransfer && ['text/uri-list', 'text/plain'].some((t) => e.dataTransfer!.types.includes(t))
+const outsideDrag = (e: DragEvent): boolean => drag === null && dragItem === null && !!e.dataTransfer && ['text/uri-list', 'text/plain'].some((t) => e.dataTransfer!.types.includes(t))
 const droppedUrl = (dt: DataTransfer): string => {
   const list = dt.getData('text/uri-list').split(/\r?\n/).find((l) => l && !l.startsWith('#'))?.trim() ?? ''
   const text = dt.getData('text/plain').trim()
@@ -177,22 +239,20 @@ const droppedUrl = (dt: DataTransfer): string => {
 }
 tabList.addEventListener('dragover', (e) => {
   if (outsideDrag(e)) { e.preventDefault(); e.dataTransfer!.dropEffect = 'copy'; tabList.setAttribute('data-over', ''); return }
-  if (dragId === null) return
+  if (!drag) return
   e.preventDefault()
   clearDrop()
-  const d = dropTarget(e)
-  d.el?.setAttribute('data-drop', d.after ? 'after' : 'before')
+  const hit = hitAt(e)
+  hit.el.setAttribute('data-drop', hit.mark)
 })
-tabList.addEventListener('dragleave', (e) => { if (!tabList.contains(e.relatedTarget as Node | null)) tabList.removeAttribute('data-over') })
+tabList.addEventListener('dragleave', (e) => { if (!tabList.contains(e.relatedTarget as Node | null)) { tabList.removeAttribute('data-over'); clearDrop() } })
 tabList.addEventListener('drop', (e) => {
   tabList.removeAttribute('data-over')
   if (outsideDrag(e)) { e.preventDefault(); const u = droppedUrl(e.dataTransfer!); if (u) void gus.invoke('nav:go', u, true); return }
-  if (dragId === null) return
+  if (!drag) return
   e.preventDefault()
-  const d = dropTarget(e)
-  const id = dragId
-  clearDrop()
-  void gus.invoke('tab:move', id, d.before)
+  dropItem(drag, hitAt(e).to)
+  endTabDrag()
 })
 
 // ───── tab groups: a header row above a run of tabs; a collapsed group hides its tabs except the selected one ─────
@@ -214,9 +274,7 @@ function groupEl(g: TabGroup): HTMLElement {
   el.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === el) { e.preventDefault(); toggle() } })
   el.addEventListener('contextmenu', (e) => { e.preventDefault(); void gus.invoke('group:menu', g.id) })
   el.addEventListener('dblclick', (e) => { e.preventDefault(); const cur = tabsState.groups.find((x) => x.id === g.id); if (cur) startGroupRename(g.id, cur.name) })
-  el.addEventListener('dragover', (e) => { if (dragId === null) return; e.preventDefault(); e.stopPropagation(); clearDrop(); el!.setAttribute('data-drop', 'on') }) // dropping a tab on the header adds it to the group
-  el.addEventListener('dragleave', () => el!.removeAttribute('data-drop'))
-  el.addEventListener('drop', (e) => { if (dragId === null) return; e.preventDefault(); e.stopPropagation(); const id = dragId; clearDrop(); void gus.invoke('tab:group', id, g.id) })
+  movable(el, () => ({ kind: 'group', id: g.id }))
   groupEls.set(g.id, el)
   return el
 }
@@ -259,41 +317,140 @@ gus.on('group-rename', ({ id, name }: { id: string; name: string }) => {
   else requestAnimationFrame(() => startGroupRename(id, name)) // the tabs update may land a moment later
 })
 
-function tabEl(t: TabInfo): HTMLElement {
-  let el = tabEls.get(t.id)
-  if (el) return el
-  el = document.createElement('div')
+// One row for a tab and for a pinned tab: data-pin names the pin, data-id the open tab (a closed pin has none).
+function rowEl(): HTMLElement {
+  const el = document.createElement('div')
   el.className = 'tab'
   el.setAttribute('role', 'tab')
-  el.dataset.id = String(t.id)
   const fav = Object.assign(document.createElement('span'), { className: 'fav' })
   fav.setAttribute('aria-hidden', 'true')
   const title = Object.assign(document.createElement('span'), { className: 'title' })
   const state = Object.assign(document.createElement('span'), { className: 'state' })
   const close = Object.assign(document.createElement('button'), { className: 'close' })
-  close.setAttribute('aria-label', 'Tab schließen')
   close.tabIndex = -1
   close.append(svg('i-x'))
-  close.addEventListener('click', (e) => { e.stopPropagation(); void gus.invoke('tab:close', t.id) })
-  state.addEventListener('click', (e) => { if (el!.dataset.state === 'audio') { e.stopPropagation(); void gus.invoke('tab:mute', t.id) } }) // the speaker doubles as the mute switch
+  const id = (): number | undefined => (el.dataset.id ? Number(el.dataset.id) : undefined)
+  const shut = () => { if (id() !== undefined) void gus.invoke('tab:close', id()) }
+  close.addEventListener('click', (e) => { e.stopPropagation(); shut() })
+  state.addEventListener('click', (e) => { if (el.dataset.state === 'audio') { e.stopPropagation(); void gus.invoke('tab:mute', id()) } }) // the speaker doubles as the mute switch
   el.append(fav, title, state, close)
-  el.draggable = true
-  el.addEventListener('dragstart', (e) => { e.dataTransfer!.setData('text/plain', String(t.id)); e.dataTransfer!.effectAllowed = 'move'; el!.classList.add('dragging'); dragId = t.id })
-  el.addEventListener('dragend', () => { el!.classList.remove('dragging'); clearDrop(); dragId = null })
+  movable(el, () => (el.dataset.pin ? { kind: 'pin', id: el.dataset.pin } : { kind: 'tab', id: id()! }))
   el.addEventListener('mouseenter', () => {
-    scheduleCard(el!, t.id)
+    const tid = id()
+    if (tid === undefined) return
+    scheduleCard(el, tid)
     // A sleeping tab about to be clicked: its connection is opened while the pointer is still on the way.
-    if (tabsState.tabs.find((x) => x.id === t.id)?.sleeping) window.setTimeout(() => { if (el!.matches(':hover')) void gus.invoke('tab:hint', t.id) }, 120)
+    if (tabsState.tabs.find((x) => x.id === tid)?.sleeping) window.setTimeout(() => { if (el.matches(':hover')) void gus.invoke('tab:hint', tid) }, 120)
   })
   el.addEventListener('mouseleave', hideCard)
-  el.addEventListener('click', () => { hideCard(); void gus.invoke('tab:activate', t.id) })
-  el.addEventListener('auxclick', (e) => { if (e.button === 1) void gus.invoke('tab:close', t.id) })
-  el.addEventListener('contextmenu', (e) => { e.preventDefault(); void gus.invoke('menu:tab', t.id) })
+  el.addEventListener('click', () => { hideCard(); if (el.dataset.pin) void gus.invoke('pin:open', el.dataset.pin); else void gus.invoke('tab:activate', id()) })
+  el.addEventListener('auxclick', (e) => { if (e.button === 1) shut() })
+  el.addEventListener('contextmenu', (e) => { e.preventDefault(); if (el.dataset.pin) void gus.invoke('menu:pin', el.dataset.pin); else void gus.invoke('menu:tab', id()) })
   if (enterNew) el.setAttribute('data-enter', '')
   el.addEventListener('animationend', (e) => { if (e.target === el) el.removeAttribute('data-enter') })
-  tabEls.set(t.id, el)
   return el
 }
+
+function paintRow(el: HTMLElement, t: TabInfo | undefined, pin?: Pin): void {
+  const selected = !!t && t.id === tabsState.active
+  const url = t?.url ?? pin!.url
+  const split = !!t && !!tabsState.split?.includes(t.id)
+  const st = !t ? '' : t.priv ? 'private' : t.audible || t.muted ? 'audio' : split ? 'split' : t.sleeping ? 'sleeping' : ''
+  if (t) el.dataset.id = String(t.id); else delete el.dataset.id
+  el.setAttribute('aria-selected', String(selected))
+  el.tabIndex = selected ? 0 : -1
+  if (st) el.dataset.state = st; else delete el.dataset.state
+  el.toggleAttribute('data-loading', !!t?.loading)
+  el.toggleAttribute('data-muted', !!t?.muted)
+  markClaude(el, t?.claude)
+  const [fav, title, state, close] = el.children as unknown as HTMLElement[]
+  if (isOwnPage(url)) {
+    const icon = url === SETTINGS_URL ? 'i-gear' : 'i-note'
+    if (fav!.dataset.symbol !== icon) { fav!.dataset.symbol = icon; fav!.replaceChildren(svg(icon)) }
+  } else { delete fav!.dataset.symbol; paintFav(fav!, url, initial(t ?? pin!)) }
+  // a pinned tab keeps its own name, like a bookmark
+  const name = (pin ? pin.title || t?.title : t!.customTitle || t!.title) || displayUrl(url) || 'Neuer Tab'
+  if (!title!.querySelector('input')) title!.textContent = name
+  el.title = t?.customTitle && !pin ? `${t.customTitle} (${t.title || t.url})` : name
+  close!.setAttribute('aria-label', pin ? 'Tab schließen, Pin bleibt' : 'Tab schließen')
+  const stateIcon = st === 'private' ? 'i-private' : st === 'audio' ? (t!.muted ? 'i-mute' : 'i-sound') : st === 'split' ? 'i-split' : ''
+  if (state!.dataset.icon !== stateIcon) { state!.dataset.icon = stateIcon; state!.replaceChildren(...(stateIcon ? [svg(stateIcon)] : [])) }
+  const note = t?.claude ? CLAUDE_NOTE[t.claude] : st === 'sleeping' ? 'Tab schläft' : ''
+  if (note) el.setAttribute('aria-description', note); else el.removeAttribute('aria-description')
+  state!.title = st === 'private' ? 'Privater Tab: Verlauf und Cookies werden nicht gespeichert' : st === 'audio' ? (t!.muted ? 'Tab ist stumm. Klick schaltet den Ton wieder an' : 'Tab spielt Ton. Klick schaltet ihn stumm') : st === 'split' ? 'Teil der geteilten Ansicht' : st === 'sleeping' ? 'Tab schläft und braucht keinen Speicher. Klick weckt ihn' : ''
+}
+
+// ───── pinned tabs and their folders ─────
+const pinRows = new Map<string, HTMLElement>()
+const folderEls = new Map<string, HTMLElement>()
+const pinLine = Object.assign(document.createElement('div'), { className: 'pin-line', textContent: 'Zum Anpinnen hierher ziehen' })
+pinLine.setAttribute('role', 'separator')
+const privNote = Object.assign(document.createElement('div'), { className: 'priv-note' })
+privNote.append(svg('i-private'), Object.assign(document.createElement('span'), { textContent: 'Privates Fenster' }))
+
+// Which folders are open is how this PC looks at them, not part of the pins.
+const OPEN_FOLDERS = 'gus.open-folders'
+const openFolders = new Set<string>((() => { try { return JSON.parse(localStorage.getItem(OPEN_FOLDERS) ?? '[]') as string[] } catch { return [] } })())
+const folderKey = (path: string[]): string => JSON.stringify([tabsState.space, ...path])
+function setFolderOpen(path: string[], open: boolean): void {
+  if (open) for (let i = 1; i <= path.length; i++) openFolders.add(folderKey(path.slice(0, i)))
+  else openFolders.delete(folderKey(path))
+  localStorage.setItem(OPEN_FOLDERS, JSON.stringify([...openFolders]))
+}
+function folderEl(path: string[]): HTMLElement {
+  const k = folderKey(path)
+  let el = folderEls.get(k)
+  if (el) return el
+  el = document.createElement('div')
+  el.className = 'tab-group'
+  el.dataset.folder = JSON.stringify(path)
+  el.tabIndex = 0
+  el.setAttribute('role', 'button')
+  const chev = svg('i-down'), icon = svg('i-folder')
+  chev.classList.add('gchev')
+  icon.classList.add('gfold')
+  el.append(chev, icon, Object.assign(document.createElement('span'), { className: 'gname' }), Object.assign(document.createElement('span'), { className: 'gcount' }))
+  const toggle = () => { setFolderOpen(path, !openFolders.has(k)); renderTabs() }
+  el.addEventListener('click', (e) => { if (!(e.target instanceof HTMLInputElement)) toggle() })
+  el.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === el) { e.preventDefault(); toggle() } })
+  el.addEventListener('contextmenu', (e) => { e.preventDefault(); void gus.invoke('menu:folder', path) })
+  movable(el, () => ({ kind: 'folder', path }))
+  folderEls.set(k, el)
+  return el
+}
+
+function renameInline(holder: HTMLElement, current: string, save: (name: string) => void): void {
+  const inp = Object.assign(document.createElement('input'), { className: 'tab-rename-input', value: current, maxLength: 120 })
+  holder.replaceChildren(inp)
+  inp.focus(); inp.select()
+  let done = false
+  const finish = (keep: boolean) => {
+    if (done) return
+    done = true
+    holder.textContent = (keep && inp.value.trim()) || current
+    if (keep && inp.value.trim()) save(inp.value.trim())
+    renderTabs()
+  }
+  inp.addEventListener('click', (e) => e.stopPropagation())
+  inp.addEventListener('keydown', (e) => {
+    e.stopPropagation()
+    if (e.key === 'Enter') { e.preventDefault(); finish(true) }
+    else if (e.key === 'Escape') { e.preventDefault(); finish(false) }
+  })
+  inp.addEventListener('blur', () => finish(true))
+}
+gus.on('pin-rename', ({ id }: { id: string }) => {
+  const title = pinRows.get(id)?.querySelector<HTMLElement>('.title'), pin = tabsState.pins.find((p) => p.id === id)
+  if (title && pin) renameInline(title, pin.title, (name) => void gus.invoke('pin:rename', id, name))
+})
+gus.on('folder-rename', ({ path }: { path: string[] }) => {
+  setFolderOpen(path.slice(0, -1), true)
+  requestAnimationFrame(() => { // the tabs update may land a moment later
+    renderTabs()
+    const name = folderEls.get(folderKey(path))?.querySelector<HTMLElement>('.gname')
+    if (name) renameInline(name, path[path.length - 1]!, (next) => { if (openFolders.has(folderKey(path))) setFolderOpen([...path.slice(0, -1), next], true); void gus.invoke('folder:rename', path, next) })
+  })
+})
 
 // A closed tab shrinks away, then leaves the DOM; it no longer counts as a tab for focus, drag or keys.
 function retire(el: HTMLElement, animate: boolean): void {
@@ -310,7 +467,8 @@ let enterNew = false
 
 function renderTabs(): void {
   const hadFocus = tabList.contains(document.activeElement)
-  const shown = tabsState.tabs.filter((t) => t.spaceId === tabsState.space && !t.pinId) // pinned tabs live in the pin grid
+  const shown = tabsState.tabs.filter((t) => t.spaceId === tabsState.space && !t.pinId)
+  const pins = tabsState.pins.filter((p) => !p.essential && p.spaceId === tabsState.space)
   const live = new Set(shown.map((t) => t.id))
   const spaceChanged = tabsState.space !== lastSpace // a whole new list fades in as one, its tabs do not each pop in
   const animate = motionOn() && lastSpace !== null && !spaceChanged
@@ -318,53 +476,74 @@ function renderTabs(): void {
   lastSpace = tabsState.space
   enterNew = animate
   for (const [id, el] of tabEls) if (!live.has(id)) { tabEls.delete(id); retire(el, animate) }
+
+  const list: HTMLElement[] = tabsState.priv ? [privNote] : []
+  const activePin = tabsState.tabs.find((t) => t.id === tabsState.active)?.pinId
+  const walk = (nodes: PinNode[], depth: number, closed: boolean): void => {
+    for (const n of nodes) {
+      if ('pin' in n) {
+        if (closed && n.pin.id !== activePin) continue // a closed folder still shows the pin in front
+        let el = pinRows.get(n.pin.id)
+        if (!el) { el = rowEl(); el.dataset.pin = n.pin.id; pinRows.set(n.pin.id, el) }
+        el.style.setProperty('--depth', String(depth))
+        paintRow(el, tabsState.tabs.find((t) => t.pinId === n.pin.id), n.pin)
+        list.push(el)
+        continue
+      }
+      const open = openFolders.has(folderKey(n.path))
+      if (!closed) {
+        const el = folderEl(n.path)
+        const name = n.name, count = pins.filter((p) => isUnder(p.folder, n.path)).length
+        el.style.setProperty('--depth', String(depth))
+        el.setAttribute('aria-expanded', String(open))
+        el.dataset.collapsed = String(!open)
+        el.setAttribute('aria-label', `Ordner ${name}, ${count} ${count === 1 ? 'Tab' : 'Tabs'}`)
+        el.title = `${name}: Klick klappt ${open ? 'ein' : 'auf'}, Rechtsklick für mehr`
+        const label = el.querySelector('.gname')!
+        if (!label.querySelector('input')) label.textContent = name
+        el.querySelector('.gcount')!.textContent = String(count)
+        list.push(el)
+      }
+      walk(n.items, depth + 1, closed || !open)
+    }
+  }
+  walk(pinTree(pins), 0, false)
+  pinLine.toggleAttribute('data-empty', !pins.length)
+  list.push(pinLine)
+
   const groups = new Map(tabsState.groups.map((g) => [g.id, g]))
   const sizes = new Map<string, number>()
   for (const t of shown) if (t.groupId) sizes.set(t.groupId, (sizes.get(t.groupId) ?? 0) + 1)
-  for (const [id, el] of groupEls) if (!sizes.has(id) || !groups.has(id)) { groupEls.delete(id); el.remove() }
+  let prevGroup: string | undefined
+  for (const t of shown) {
+    const g = t.groupId ? groups.get(t.groupId) : undefined
+    if (g && g.id !== prevGroup) { const h = groupEl(g); paintGroup(h, g, sizes.get(g.id) ?? 0); list.push(h) }
+    prevGroup = g?.id
+    let el = tabEls.get(t.id)
+    if (!el) { el = rowEl(); tabEls.set(t.id, el) }
+    if (g) { el.dataset.group = g.id; el.style.setProperty('--gc', groupColor(g.color)) } else { delete el.dataset.group; el.style.removeProperty('--gc') }
+    el.hidden = !!g?.collapsed && t.id !== tabsState.active
+    paintRow(el, t)
+    list.push(el)
+  }
+  list.push(newTabBtn)
+  newTabBtn.toggleAttribute('data-active', tabsState.active === null) // no tab yet: only "New tab" is highlighted
+
+  const keep = new Set<Element>(list)
+  for (const child of [...tabList.children]) if (!keep.has(child) && !child.hasAttribute('data-closing')) child.remove()
+  for (const map of [pinRows, folderEls, groupEls]) for (const [id, el] of map) if (!keep.has(el)) map.delete(id)
   let cursor: Element | null = tabList.firstElementChild // moving only what is out of order keeps running animations and focus intact
-  const place = (el: HTMLElement): void => {
+  for (const el of list) {
     while (cursor?.hasAttribute('data-closing')) cursor = cursor.nextElementSibling
     if (cursor === el) cursor = cursor.nextElementSibling
     else tabList.insertBefore(el, cursor)
   }
-  let prevGroup: string | undefined
-  for (const t of shown) {
-    const g = t.groupId ? groups.get(t.groupId) : undefined
-    if (g && g.id !== prevGroup) { const h = groupEl(g); paintGroup(h, g, sizes.get(g.id) ?? 0); place(h) }
-    prevGroup = g?.id
-    const el = tabEl(t)
-    const selected = t.id === tabsState.active
-    if (g) { el.dataset.group = g.id; el.style.setProperty('--gc', groupColor(g.color)) } else { delete el.dataset.group; el.style.removeProperty('--gc') }
-    el.hidden = !!g?.collapsed && !selected
-    const split = !!tabsState.split?.includes(t.id)
-    const st = t.priv ? 'private' : t.audible || t.muted ? 'audio' : split ? 'split' : t.sleeping ? 'sleeping' : ''
-    el.setAttribute('aria-selected', String(selected))
-    el.tabIndex = selected ? 0 : -1
-    if (st) el.dataset.state = st; else delete el.dataset.state
-    el.toggleAttribute('data-loading', !!t.loading)
-    el.toggleAttribute('data-muted', !!t.muted)
-    markClaude(el, t.claude)
-    const [fav, title, state] = el.children as unknown as HTMLElement[]
-    if (isOwnPage(t.url)) {
-      const icon = t.url === SETTINGS_URL ? 'i-gear' : 'i-note'
-      if (fav!.dataset.symbol !== icon) { fav!.dataset.symbol = icon; fav!.replaceChildren(svg(icon)) }
-    } else { delete fav!.dataset.symbol; paintFav(fav!, t.url, initial(t)) }
-    if (!title!.querySelector('input')) title!.textContent = t.customTitle || t.title || displayUrl(t.url) || 'Neuer Tab'
-    el.title = t.customTitle ? `${t.customTitle} (${t.title || t.url})` : (t.title || t.url)
-    const stateIcon = st === 'private' ? 'i-private' : st === 'audio' ? (t.muted ? 'i-mute' : 'i-sound') : st === 'split' ? 'i-split' : ''
-    if (state!.dataset.icon !== stateIcon) { state!.dataset.icon = stateIcon; state!.replaceChildren(...(stateIcon ? [svg(stateIcon)] : [])) }
-    const note = t.claude ? CLAUDE_NOTE[t.claude] : st === 'sleeping' ? 'Tab schläft' : ''
-    if (note) el.setAttribute('aria-description', note); else el.removeAttribute('aria-description')
-    state!.title = st === 'private' ? 'Privater Tab: Verlauf und Cookies werden nicht gespeichert' : st === 'audio' ? (t.muted ? 'Tab ist stumm. Klick schaltet den Ton wieder an' : 'Tab spielt Ton. Klick schaltet ihn stumm') : st === 'split' ? 'Teil der geteilten Ansicht' : st === 'sleeping' ? 'Tab schläft und braucht keinen Speicher. Klick weckt ihn' : ''
-    place(el)
-  }
-  tabList.append(newTabBtn)
-  newTabBtn.toggleAttribute('data-active', tabsState.active === null) // no tab yet: only "New tab" is highlighted
-  if (refocusTab !== null && tabEls.has(refocusTab)) { tabEls.get(refocusTab)!.focus(); refocusTab = null }
-  else if (hadFocus && document.activeElement === document.body) tabEls.get(tabsState.active ?? -1)?.focus()
-  if (tabsState.active !== lastActive) { lastActive = tabsState.active; tabEls.get(lastActive ?? -1)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) } // Ctrl+Tab in a long list must not leave the new tab out of sight
 
+  const activeRow = (): HTMLElement | undefined => (activePin ? pinRows.get(activePin) : tabEls.get(tabsState.active ?? -1))
+  const again = refocusTab === null ? undefined : (pinRows.get(refocusTab) ?? tabEls.get(Number(refocusTab)))
+  if (again) { again.focus(); refocusTab = null }
+  else if (hadFocus && document.activeElement === document.body) activeRow()?.focus()
+  if (tabsState.active !== lastActive) { lastActive = tabsState.active; activeRow()?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) } // Ctrl+Tab in a long list must not leave the new tab out of sight
 }
 
 const CLAUDE_NOTE = { open: 'Claude ist in diesem Tab geöffnet', working: 'Claude arbeitet in diesem Tab' } as const
@@ -410,7 +589,6 @@ document.addEventListener('mousedown', hideCard, true)
 const spacesEl = $('spaces')
 const pinsEl = $('pins')
 const pinEls = new Map<string, HTMLButtonElement>()
-const pinSeparator = Object.assign(document.createElement('hr'), { className: 'pin-sep' })
 function renderSpaces(): void {
   const { spaces, space } = tabsState
   spacesEl.style.setProperty('--n', String(Math.max(1, spaces.length)))
@@ -449,29 +627,31 @@ function renderSpaceChip(): void {
   chip.setAttribute('aria-label', `Space ${s.name}. Klicken zum Wechseln`)
   $('profile-dot').style.background = s.color ? (isHex(s.color) ? s.color : PRESETS[s.color] ?? '') : ''
 }
+const essentialHint = Object.assign(document.createElement('span'), { className: 'pin-hint', textContent: 'Hierher ziehen für Essentials' })
 function renderPins(): void {
   const essentials = tabsState.pins.filter((p) => p.essential)
-  const mine = tabsState.pins.filter((p) => !p.essential && p.spaceId === tabsState.space)
-  const all = [...essentials, ...mine]
-  pinsEl.hidden = all.length === 0
-  const wanted = new Set(all.map((p) => p.id))
+  const offer = !essentials.length && !tabsState.priv && (body.dataset.dragging === 'tab' || body.dataset.dragging === 'pin')
+  pinsEl.hidden = !essentials.length && !offer
+  const wanted = new Set(essentials.map((p) => p.id))
   for (const [id, el] of pinEls) if (!wanted.has(id)) { pinEls.delete(id); el.remove() }
   const tiles: HTMLElement[] = []
-  for (const p of all) {
+  for (const p of essentials) {
     const tab = tabsState.tabs.find((t) => t.pinId === p.id)
     let b = pinEls.get(p.id)
     if (!b) {
       b = document.createElement('button')
       b.className = 'pin'
+      b.dataset.pin = p.id
       b.addEventListener('click', () => void gus.invoke('pin:open', p.id))
       b.addEventListener('contextmenu', (e) => { e.preventDefault(); void gus.invoke('menu:pin', p.id) })
+      movable(b, () => ({ kind: 'pin', id: p.id }))
       pinEls.set(p.id, b)
     }
     paintFav(b, p.url, (p.title || displayUrl(p.url)).trim().charAt(0))
     b.title = p.title || displayUrl(p.url)
-    b.setAttribute('aria-label', `${p.essential ? 'Essential' : 'Pin'}: ${p.title || displayUrl(p.url)}`)
-    b.toggleAttribute('data-essential', !!p.essential)
-    if (tab?.id === tabsState.active) b.setAttribute('aria-current', 'true')
+    b.setAttribute('aria-label', `Essential: ${p.title || displayUrl(p.url)}`)
+    b.toggleAttribute('data-essential', true)
+    if (tab && tab.id === tabsState.active) b.setAttribute('aria-current', 'true')
     else b.removeAttribute('aria-current')
     b.toggleAttribute('data-awake', !!tab && !tab.sleeping)
     markClaude(b, tab?.claude)
@@ -479,7 +659,7 @@ function renderPins(): void {
     else b.removeAttribute('aria-description')
     tiles.push(b)
   }
-  if (essentials.length && mine.length) tiles.splice(essentials.length, 0, pinSeparator)
+  if (offer) tiles.push(essentialHint)
   for (let i = 0; i < tiles.length; i++) {
     const tile = tiles[i]!
     const current = pinsEl.children[i] ?? null
@@ -487,6 +667,25 @@ function renderPins(): void {
   }
   while (pinsEl.children.length > tiles.length) pinsEl.lastElementChild?.remove()
 }
+// Essentials take tabs and pinned tabs; a tile dropped on another goes in front of it.
+function essentialBefore(e: DragEvent): HTMLElement | undefined {
+  return [...pinsEl.querySelectorAll<HTMLElement>('.pin:not(.dragging)')].find((el) => { const r = el.getBoundingClientRect(); return e.clientY < r.top || (e.clientY < r.bottom && e.clientX < r.left + r.width / 2) })
+}
+pinsEl.addEventListener('dragover', (e) => {
+  if (drag?.kind !== 'tab' && drag?.kind !== 'pin') return
+  e.preventDefault()
+  clearDrop()
+  essentialBefore(e)?.setAttribute('data-drop', 'before')
+  pinsEl.setAttribute('data-drop', 'on')
+})
+pinsEl.addEventListener('dragleave', (e) => { if (!pinsEl.contains(e.relatedTarget as Node | null)) { clearDrop(); pinsEl.removeAttribute('data-drop') } })
+pinsEl.addEventListener('drop', (e) => {
+  pinsEl.removeAttribute('data-drop')
+  if (!drag) return
+  e.preventDefault()
+  dropItem(drag, { zone: 'essential', before: essentialBefore(e)?.dataset.pin })
+  endTabDrag()
+})
 
 // Double click on the empty part of the list opens a tab, as on the tab strip of any other browser.
 tabList.addEventListener('dblclick', (e) => { if (e.target === tabList && !arranging()) void gus.invoke('tab:new') })
@@ -495,28 +694,35 @@ tabList.addEventListener('contextmenu', (e) => {
   e.preventDefault()
   void gus.invoke('menu:tab-list')
 })
-let refocusTab: number | null = null // a tab that was moved with the keyboard keeps the focus it had
+let refocusTab: string | null = null // a row that was moved with the keyboard keeps the focus it had (pin id or tab id)
 tabList.addEventListener('keydown', (e) => {
   const els = [...tabList.querySelectorAll<HTMLElement>('.tab:not([data-closing]):not([hidden])')] // a tab folded into a collapsed group cannot take focus
   const i = els.indexOf(document.activeElement as HTMLElement)
   if (i < 0) return
   const next = body.dataset.layout === 'top' ? 'ArrowRight' : 'ArrowDown'
   const prev = body.dataset.layout === 'top' ? 'ArrowLeft' : 'ArrowUp'
-  if (e.altKey && (e.key === next || e.key === prev)) { // moving a tab must not need a drag: Alt + arrow
+  if (e.altKey && (e.key === next || e.key === prev)) { // moving a tab must not need a drag: Alt + arrow, also into and out of the pins
     e.preventDefault()
-    const to = i + (e.key === next ? 1 : -1)
-    if (to < 0 || to >= els.length) return
-    const id = Number(els[i]!.dataset.id)
-    const before = e.key === next ? (els[to + 1] ? Number(els[to + 1]!.dataset.id) : null) : Number(els[to]!.dataset.id)
-    refocusTab = id
-    window.setTimeout(() => { if (refocusTab === id) refocusTab = null }, 800)
-    void gus.invoke('tab:move', id, before)
+    const dir = e.key === next ? 1 : -1
+    const el = els[i]!, other = els[i + dir], after = els[i + 2]
+    if (!other) return
+    const item: DragItem = el.dataset.pin ? { kind: 'pin', id: el.dataset.pin } : { kind: 'tab', id: Number(el.dataset.id) }
+    let to: DropTarget
+    if (other.dataset.pin) {
+      const folder = pinOfRow(other)?.folder ?? []
+      const behind = after?.dataset.pin && JSON.stringify(pinOfRow(after)?.folder ?? []) === JSON.stringify(folder) ? after.dataset.pin : undefined
+      to = el.dataset.pin ? { zone: 'pinned', folder, before: dir < 0 ? other.dataset.pin : behind } : { zone: 'pinned', folder: [] }
+    } else to = { zone: 'tabs', before: el.dataset.pin || dir < 0 ? Number(other.dataset.id) : after ? Number(after.dataset.id) : undefined }
+    const key = el.dataset.pin ?? el.dataset.id!
+    refocusTab = key
+    window.setTimeout(() => { if (refocusTab === key) refocusTab = null }, 800)
+    dropItem(item, to)
     return
   }
   if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); els[e.key === 'Home' ? 0 : els.length - 1]!.focus(); return }
   if (e.key === next || e.key === prev) { e.preventDefault(); els[(i + (e.key === next ? 1 : els.length - 1)) % els.length]!.focus() }
   else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); els[i]!.click() }
-  else if (e.key === 'Delete') { e.preventDefault(); void gus.invoke('tab:close', Number(els[i]!.dataset.id)) }
+  else if (e.key === 'Delete' && els[i]!.dataset.id) { e.preventDefault(); void gus.invoke('tab:close', Number(els[i]!.dataset.id)) }
 })
 
 // ───── topbar ─────
@@ -1374,6 +1580,11 @@ function renderBlocks(): void {
       made.set(b.id, x)
       continue
     }
+    if (b.type === 'widget') {
+      const w = widgets.element(b, editing)
+      if (w) { wireItem(w); made.set(b.id, w) }
+      continue
+    }
     const button = b.type === 'link' || b.type === 'command'
     const el = document.createElement(b.type === 'search' ? 'form' : button ? 'button' : 'span')
     el.className = 'block'
@@ -2057,7 +2268,7 @@ gus.on('tabs', (s: TabsState) => {
 })
 function renderTabState(): void {
   applyColors()
-  renderSpaces(); renderSpaceChip(); renderPins(); renderTabs(); renderTopbar(); renderSpaceSettings(); updateLive()
+  body.toggleAttribute('data-priv', tabsState.priv); renderSpaces(); renderSpaceChip(); renderPins(); renderTabs(); renderTopbar(); renderSpaceSettings(); updateLive()
   if (!tabOverlay.hidden) renderTabOverlay() // the overview follows the tabs: a tab closed from it leaves the list
   notes.refresh()
 }

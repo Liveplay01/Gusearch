@@ -124,14 +124,14 @@ test('split view shows draggable handle and session snapshot saves tabs', async 
 
 test('connect a phone: QR dialog, page lists tabs without private ones, a sent link arrives', async () => {
   await h.ui.evaluate(() => window.gus.invoke('tab:new-private'))
-  await until(async () => (await h.screen()) === 'command', 'command open')
-  await h.ui.fill('#cmd-input', `http://${h.origin}/page-b?geheim`)
-  await h.ui.keyboard.press('Enter')
+  const priv = await until(() => h.browser.contexts()[0].pages().find((p) => p !== h.ui && p.url().endsWith('/ui/index.html')), 'private window')
+  await until(() => priv.evaluate(() => !!document.querySelector('.priv-note')), 'marked as private')
+  await priv.evaluate((url) => window.gus.invoke('nav:go', url, true), `http://${h.origin}/page-b?geheim`)
   await until(() => h.page('?geheim'), 'private tab loaded')
 
-  await h.ui.evaluate(() => window.gus.invoke('cmd:run', 'phone'))
-  await until(() => h.ui.evaluate(() => !document.getElementById('qr-overlay').hidden && !document.getElementById('qr-phone').hidden), 'phone dialog')
-  const url = await h.ui.evaluate(() => document.getElementById('qr-url').textContent)
+  await priv.evaluate(() => window.gus.invoke('cmd:run', 'phone')) // asked in the private window: the list is still the normal one
+  await until(() => priv.evaluate(() => !document.getElementById('qr-overlay').hidden && !document.getElementById('qr-phone').hidden), 'phone dialog')
+  const url = await priv.evaluate(() => document.getElementById('qr-url').textContent)
   assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/[\w-]{22}$/)
 
   const page = await (await fetch(url)).text()
@@ -143,6 +143,7 @@ test('connect a phone: QR dialog, page lists tabs without private ones, a sent l
   assert.equal(res.status, 303)
   await until(async () => (await h.tabs()).length === before + 1, 'tab from phone')
 
-  await h.ui.click('#qr-stop')
+  await priv.click('#qr-stop')
   await until(() => fetch(url).then(() => false, () => true), 'server stopped')
+  await priv.evaluate(() => window.gus.invoke('win:close')).catch(() => {}) // the next tests work in the normal window
 })

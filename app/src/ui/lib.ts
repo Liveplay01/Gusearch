@@ -1,7 +1,8 @@
 // Library window: every part and block, with icon, switch and drag handle. Runs in its own window; talks to main only through window.gus.
-import { partById } from '../core/layout.ts'
+import { ZONES, ZONE_LABELS, partById } from '../core/layout.ts'
 import { applyAccent } from './accent.ts'
 import { setLanguage } from './i18n.ts'
+import { mountPreview } from './preview.ts'
 import type { BlockInfo, ConfigState } from '../shared/types.ts'
 
 type Gus = { invoke: <T = unknown>(ch: string, ...a: unknown[]) => Promise<T>; on: (ch: string, cb: (p: never) => void) => () => void }
@@ -16,6 +17,7 @@ const svg = (id: string) => { const s = document.createElementNS('http://www.w3.
 
 let blocks: BlockInfo[] = []
 let dragItem: string | null = null // set by main when an item is picked up in the shell window: dropping it here hides it
+const peek = mountPreview($('block-list'), (id) => blocks.find((b) => b.id === id))
 
 function make(b: BlockInfo): HTMLElement {
   const row = document.createElement('div')
@@ -38,7 +40,7 @@ function make(b: BlockInfo): HTMLElement {
   ico.append(b.type === 'extension' ? Object.assign(new Image(18, 18), { src: `crx://extension-icon/${b.id.slice(4)}/32/2`, alt: '' }) : svg(`i-${iconFor(b)}`))
   const lbl = Object.assign(document.createElement('div'), { className: 'lbl' })
   const sub = b.error ? `Fehler: ${b.error}` : `${b.description || b.label}${b.builtin ? '' : ' · eigener Baustein'}`
-  const small = Object.assign(document.createElement('small'), { textContent: sub, title: sub })
+  const small = Object.assign(document.createElement('small'), { textContent: sub, title: b.error ? sub : '' })
   small.classList.toggle('bad', !!b.error)
   lbl.append(Object.assign(document.createElement('b'), { textContent: b.name }), small)
   const right = Object.assign(document.createElement('div'), { className: 'inline' })
@@ -63,9 +65,10 @@ function make(b: BlockInfo): HTMLElement {
 // Four calm views instead of one long list: the shell's own elements, small blocks (groups folded), extensions, and what is on right now.
 type View = 'parts' | 'blocks' | 'ext' | 'active'
 let view: View = 'parts'
-const open = new Set<string>() // folded groups the user opened in the block view
+const open = new Set<string>(['Widgets']) // folded groups the user opened in the block view
 
 function render(): void {
+  peek.hide()
   const list = [...blocks].sort((a, b) => a.order - b.order)
   const rows = $('block-list')
   const focusedId = rows.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.id : undefined // keyboard users keep their place
@@ -77,9 +80,14 @@ function render(): void {
   const shown = q ? list.filter((b) => `${b.name} ${b.description} ${b.category}`.toLowerCase().includes(q)) : list.filter(inView) // a search looks everywhere
   const nodes: HTMLElement[] = []
   const grouped = q || view === 'blocks' || view === 'active'
-  if (!grouped) nodes.push(...shown.map(make))
+  if (view === 'parts' && !q) { // the elements by the place they sit at, in the order they appear there
+    for (const zone of ZONES) {
+      const here = shown.filter((b) => b.slot === zone)
+      if (here.length) nodes.push(Object.assign(document.createElement('h3'), { className: 'grp', textContent: ZONE_LABELS[zone] }), ...here.map(make))
+    }
+  } else if (!grouped) nodes.push(...shown.map(make))
   else {
-    const cats = ['Oberfläche', 'Knöpfe', 'Verknüpfungen', 'Info', 'Stil', 'Erweiterungen', ...new Set(shown.map((b) => b.category))].filter((c, i, a) => a.indexOf(c) === i)
+    const cats = ['Oberfläche', 'Widgets', 'Knöpfe', 'Verknüpfungen', 'Info', 'Stil', 'Erweiterungen', ...new Set(shown.map((b) => b.category))].filter((c, i, a) => a.indexOf(c) === i)
     for (const c of cats) {
       const inCat = shown.filter((b) => b.category === c).sort((a, b) => (c === 'Oberfläche' ? a.order - b.order : a.name.localeCompare(b.name, 'de')))
       if (!inCat.length) continue
