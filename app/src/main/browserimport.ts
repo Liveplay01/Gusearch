@@ -4,12 +4,12 @@ import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSyn
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { parseChromeBookmarks } from '../core/importer.ts'
-import type { Bookmark, Visit } from '../core/history.ts'
+import { parseChromeBookmarks, type Found } from '../core/importer.ts'
+import type { Visit } from '../core/history.ts'
 import type { Cookie } from '../core/cookiefile.ts'
 
 export type Source = { id: string; name: string; kind: 'chromium' | 'firefox'; dir: string }
-export type Imported = { bookmarks: Bookmark[]; history: Visit[] }
+export type Imported = { bookmarks: Found[]; history: Visit[] }
 
 const MAX_VISITS = 5000
 const WEBKIT_EPOCH_MS = 11_644_473_600_000 // 1601-01-01 to 1970-01-01
@@ -71,7 +71,7 @@ function query<T>(dir: string, file: string, sql: string): T[] {
 const web = (u: unknown): u is string => typeof u === 'string' && /^https?:\/\//i.test(u)
 
 export function read(src: Source, now: number): Imported {
-  const bookmarks: Bookmark[] = []
+  const bookmarks: Found[] = []
   const history: Visit[] = []
   if (src.kind === 'chromium') {
     try { bookmarks.push(...parseChromeBookmarks(readFileSync(join(src.dir, 'Bookmarks'), 'utf8'), now)) } catch { /* no bookmarks file */ }
@@ -80,8 +80,24 @@ export function read(src: Source, now: number): Imported {
       for (const r of rows) if (web(r.url)) history.push({ u: r.url, t: r.title ?? '', ts: webkitToMs(Number(r.last_visit_time)), n: Math.max(1, Number(r.visit_count)) })
     }
   } else {
-    const bm = query<{ url: string; title: string | null }>(src.dir, 'places.sqlite', `SELECT p.url AS url, b.title AS title FROM moz_bookmarks b JOIN moz_places p ON p.id = b.fk WHERE b.type = 1 AND p.url LIKE 'http%'`)
-    for (const r of bm) if (web(r.url)) bookmarks.push({ u: r.url, t: r.title ?? '', ts: now })
+    const folders = new Map(query<{ id: number; parent: number; title: string | null; guid: string }>(src.dir, 'places.sqlite', 'SELECT id, parent, title, guid FROM moz_bookmarks WHERE type = 2').map((r) => [Number(r.id), r]))
+    // The toolbar itself is not a folder; the other roots get a name, tags are not bookmarks of their own.
+    const roots: Record<string, string[]> = { toolbar_____: [], menu________: ['Lesezeichen-Menü'], unfiled_____: ['Weitere Lesezeichen'], mobile______: ['Mobile Lesezeichen'] }
+    const pathOf = (id: number): string[] | null => {
+      const path: string[] = []
+      for (let f = folders.get(id), i = 0; f && i < 20; f = folders.get(Number(f.parent)), i++) {
+        if (f.guid === 'tags________') return null
+        const root = roots[f.guid]
+        if (root) return [...root, ...path]
+        if (f.title) path.unshift(f.title)
+      }
+      return path
+    }
+    const bm = query<{ url: string; title: string | null; parent: number }>(src.dir, 'places.sqlite', `SELECT p.url AS url, b.title AS title, b.parent AS parent FROM moz_bookmarks b JOIN moz_places p ON p.id = b.fk WHERE b.type = 1 AND p.url LIKE 'http%' ORDER BY b.parent, b.position`)
+    for (const r of bm) {
+      const f = pathOf(Number(r.parent))
+      if (f && web(r.url)) bookmarks.push({ u: r.url, t: r.title ?? '', ts: now, ...(f.length ? { f } : {}) })
+    }
     const rows = query<{ url: string; title: string | null; visit_count: number; last_visit_date: number }>(src.dir, 'places.sqlite', `SELECT url, title, visit_count, last_visit_date FROM moz_places WHERE visit_count > 0 AND last_visit_date IS NOT NULL AND hidden = 0 ORDER BY last_visit_date DESC LIMIT ${MAX_VISITS}`)
     for (const r of rows) if (web(r.url)) history.push({ u: r.url, t: r.title ?? '', ts: firefoxToMs(Number(r.last_visit_date)), n: Math.max(1, Number(r.visit_count)) })
   }

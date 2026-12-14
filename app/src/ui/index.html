@@ -7,6 +7,7 @@
 <title>Gusearch</title>
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="shell.css">
+<link rel="stylesheet" href="widgets.css">
 </head>
 <body data-screen="browse" data-layout="left">
 
@@ -113,7 +114,7 @@
         <svg class="ico" aria-hidden="true"><use href="#i-down"/></svg>
       </button>
       <div class="spaces" id="spaces" role="group" aria-label="Spaces" title="Spaces: getrennte Sammlungen von Tabs, zum Beispiel Arbeit und Privat"><span class="mark" aria-hidden="true"></span></div>
-      <div class="pins" id="pins" role="group" aria-label="Angepinnte Seiten" title="Angepinnte Seiten: bleiben immer hier und schlafen, wenn du sie nicht brauchst" hidden></div>
+      <div class="pins" id="pins" role="group" aria-label="Essentials" title="Essentials: in jedem Space sichtbar" hidden></div>
       <nav class="tabs" id="tabs" role="tablist" aria-label="Offene Tabs" aria-orientation="vertical"></nav>
       <div class="zone-row">
         <span class="stat" id="stat"></span>
@@ -337,7 +338,9 @@
             <div class="row"><div class="lbl"><b>Schlafen nach</b><small>Ein schlafender Tab gibt Speicher frei und lädt beim Öffnen neu. Tabs mit Ton oder laufendem Laden bleiben wach</small></div>
               <div class="seg" id="sleep-after-options" role="group" aria-label="Schlafen nach" data-set="tabs.sleep_after_minutes" data-num>
                 <button data-v="0">Nie</button><button data-v="1">1 Min</button><button data-v="2">2 Min</button><button data-v="5">5 Min</button><button data-v="10">10 Min</button><button data-v="20">20 Min</button><button data-v="30">30 Min</button><button data-v="60">60 Min</button></div></div>
-            <div class="row"><div class="lbl"><b>Beim Start wiederherstellen</b><small>Nur der aktive Tab wird sofort geladen</small></div>
+            <div class="row"><div class="lbl"><b>Angepinnte Tabs schlafen legen</b><small>Aus: Angepinnte Tabs und Essentials bleiben wach, bis du sie selbst schlafen legst</small></div>
+              <button class="switch" role="switch" aria-checked="false" aria-label="Angepinnte Tabs automatisch schlafen legen" data-set="tabs.sleep_pinned" data-bool></button></div>
+            <div class="row"><div class="lbl"><b>Beim Start wiederherstellen</b><small>Nur der aktive Tab wird sofort geladen. Aus: offene Tabs sind nach dem Beenden weg, Pins bleiben</small></div>
               <button class="switch" role="switch" aria-checked="false" aria-label="Tabs beim Start wiederherstellen" data-set="tabs.restore_session" data-bool></button></div>
             <div class="row"><div class="lbl"><b>Neuer Tab</b><small>Eigene Seite, oder die Befehlsleiste schwebt über der offenen Seite</small></div>
               <div class="seg" role="group" aria-label="Neuer Tab" data-set="tabs.new_tab">
@@ -381,6 +384,8 @@
               <div class="inline" id="imp-browsers"></div></div>
             <div class="row"><div class="lbl"><b>Lesezeichen</b><small>Datei aus Google Takeout oder aus einem anderen Browser (HTML)</small></div>
               <div class="inline"><button class="ghost solid" data-cmd="import_bookmarks">Importieren</button><button class="ghost solid" data-cmd="export_bookmarks">Exportieren</button></div></div>
+            <div class="row"><div class="lbl"><b>Passwort-Manager</b><small>Fragt nach dem Speichern und füllt Anmeldungen auf Klick aus. Aus: keine Abfragen, Gespeichertes bleibt erhalten</small></div>
+              <button class="switch" role="switch" aria-checked="true" aria-label="Passwort-Manager" data-set="privacy.passwords" data-bool></button></div>
             <div class="row"><div class="lbl"><b>Passwörter</b><small>Google: passwords.google.com, Einstellungen, „Passwörter exportieren“. Dann die CSV-Datei hier wählen und danach löschen</small></div>
               <div class="inline"><button class="ghost solid" data-cmd="import_passwords">CSV importieren</button></div></div>
             <div class="row"><div class="lbl"><b>Erweiterungen</b><small>Aus einem Browser auf diesem PC</small></div>

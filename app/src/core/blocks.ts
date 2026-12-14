@@ -1,10 +1,11 @@
 // UI building blocks ("Bausteine"): small declarative widgets users can write as TOML files. No scripts, no HTML. Pure.
 import { parse } from 'smol-toml'
 import { ALL_COMMANDS } from './commands.ts'
+import { WIDGETS, widgetKind } from './widgets.ts'
 
 export const SLOTS = ['sidebar', 'topbar', 'bottombar', 'sidetop', 'start'] as const
 // link/command are buttons, text is a label, style is CSS only. clock, date, tabcount, blocked, greeting show live values; search is an inline search field; note is a small notepad.
-export const TYPES = ['link', 'command', 'text', 'style', 'clock', 'date', 'tabcount', 'blocked', 'greeting', 'search', 'note'] as const
+export const TYPES = ['link', 'command', 'text', 'style', 'clock', 'date', 'tabcount', 'blocked', 'greeting', 'search', 'note', 'widget'] as const
 const NEEDS_LABEL = ['link', 'command', 'text']
 export const ICONS = ['plus', 'search', 'panel', 'book', 'split', 'lock', 'go', 'cmd', 'star', 'gear', 'moon', 'sound', 'reload', 'more',
   'sleep', 'private', 'eye-off', 'key', 'trash', 'print', 'user', 'reader', 'archive', 'download', 'globe', 'copy', 'pip', 'undo', 'zoom-in', 'zoom-out', 'zoom-reset', 'layout', 'spaces', 'home', 'keyboard', 'sync', 'code', 'sliders', 'bookmark', 'sun', 'folder', 'shield', 'note', 'tabs', 'calendar', 'clock', 'image', 'puzzle', 'pin', 'info', 'qr'] as const
@@ -24,7 +25,7 @@ export type Block = {
 }
 export type BlockResult = { block: Block; error?: undefined } | { block?: undefined; error: string }
 
-export const defaultCategory = (type: string): string => (type === 'command' ? 'Knöpfe' : type === 'link' ? 'Verknüpfungen' : type === 'style' ? 'Stil' : 'Info')
+export const defaultCategory = (type: string): string => (type === 'command' ? 'Knöpfe' : type === 'link' ? 'Verknüpfungen' : type === 'style' ? 'Stil' : type === 'widget' ? 'Widgets' : 'Info')
 export const validId = (id: string): boolean => /^[a-z0-9][a-z0-9-]{0,39}$/.test(id)
 
 // Mod CSS runs with the shell's rights: it may not pull in anything from the network.
@@ -55,9 +56,10 @@ export function parseBlock(id: string, text: string): BlockResult {
     command = s('command', 40)
     if (!ALL_COMMANDS.some((c) => c.id === command)) return { error: `command „${command}“ ist unbekannt` }
   }
+  if (type === 'widget' && !widgetKind(id)) return { error: `Ein Widget heißt wie seine Art: widget-${WIDGETS.join(', widget-')}` }
   const css = typeof t.css === 'string' ? t.css : ''
   if (css && !safeCss(css)) return { error: 'css: höchstens 4000 Zeichen, kein @import, kein url() außer data:' }
-  return { block: { id, name: s('name', 40) || id, description: s('description', 120), slot, type, label, category: s('category', 20) || defaultCategory(type), icon, url, command, css } }
+  return { block: { id, name: s('name', 40) || id, description: s('description', 120), slot: type === 'widget' ? 'start' : slot, type, label, category: s('category', 20) || defaultCategory(type), icon, url, command, css } }
 }
 
 export const TEMPLATE = (name: string): string => `# Ein Baustein. Speichern genügt, er erscheint sofort in Einstellungen > Bibliothek.

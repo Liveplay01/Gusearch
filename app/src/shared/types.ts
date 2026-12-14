@@ -29,7 +29,12 @@ export type TabInfo = {
   error?: { title: string; hint: string }
 }
 
+/** What the sidebar lets the person drag, and where it can land. */
+export type DragItem = { kind: 'tab'; id: number } | { kind: 'pin'; id: string } | { kind: 'folder'; path: string[] } | { kind: 'group'; id: string }
+export type DropTarget = { zone: 'essential'; before?: string } | { zone: 'pinned'; folder: string[]; before?: string } | { zone: 'tabs'; before?: number; group?: string }
+
 export type TabsState = {
+  priv: boolean // a private window
   spaces: Space[]
   pins: Pin[]
   groups: TabGroup[]
@@ -126,7 +131,7 @@ export type NotesPayload = {
 // Everything the UI may ask main to do. Anything else is rejected in the preload and in main.
 export const INVOKE_CHANNELS = [
   'tab:new', 'tab:new-private', 'tab:hint', 'tab:activate', 'tab:close', 'tab:reopen', 'tab:mute', 'tab:rename', 'tab:split-with', 'win:min', 'win:max', 'win:close', 'win:new',
-  'space:set', 'space:menu', 'space:add', 'space:rename', 'space:remove', 'space:isolate', 'space:color', 'space:search-engine', 'space:sleep-after', 'pin:toggle', 'pin:open', 'pin:remove',
+  'space:set', 'space:menu', 'space:add', 'space:rename', 'space:remove', 'space:isolate', 'space:color', 'space:search-engine', 'space:sleep-after', 'pin:toggle', 'pin:open', 'pin:remove', 'pin:rename', 'folder:rename', 'menu:folder', 'item:move',
   'nav:go', 'nav:back', 'nav:forward', 'nav:reload', 'nav:stop',
   'screen:set', 'page:rect', 'suggest', 'split:ratio', 'peek:keep', 'peek:close', 'clipboard:copy', 'ui:top', 'ui:float', 'shield:menu', 'toast:paint',
   'find:start', 'find:next', 'find:stop', 'sidebar:hidden',
@@ -137,7 +142,7 @@ export const INVOKE_CHANNELS = [
   'sync:status', 'sync:enable', 'sync:now', 'sync:force', 'sync:disable', 'sync:wipe', 'sync:key',
   'menu:tab', 'menu:tab-list', 'menu:pin', 'menu:address', 'menu:start', 'menu:start-link', 'keys:capture', 'custom:open', 'profile:open',
   'ext:list', 'ext:install', 'ext:remove', 'ext:enable', 'ext:details', 'ext:options', 'ext:store', 'ext:update', 'ext:auto', 'side:width',
-  'menu:main', 'menu:shell', 'menu:pick', 'start:get', 'start:shelf', 'tab:card', 'stats:get', 'import:detect', 'import:run', 'cookies:ext-start', 'cookies:ext-wait', 'cookies:ext-folder', 'welcome:state', 'welcome:done', 'start:links-set', 'start:pick-image', 'start:clear-image', 'api:info', 'api:rotate', 'peek:open',
+  'menu:main', 'menu:shell', 'menu:pick', 'ask:pick', 'widgets:data', 'widgets:read-done', 'weather:get', 'start:get', 'start:shelf', 'tab:card', 'stats:get', 'import:detect', 'import:run', 'cookies:ext-start', 'cookies:ext-wait', 'cookies:ext-folder', 'welcome:state', 'welcome:done', 'start:links-set', 'start:pick-image', 'start:clear-image', 'api:info', 'api:rotate', 'peek:open',
   'qr:get', 'phone:stop', 'notes:get', 'notes:list', 'notes:read', 'notes:put', 'notes:meta', 'notes:image', 'notes:typing', 'notes:remove', 'notes:scroll', 'notes:new', 'notes:open', 'notes:shot', 'notes:shot-data', 'notes:copy', 'notes:export', 'collected:list',
   'site:info', 'site:toggle-blocker', 'site:toggle-dusk', 'site:toggle-js', 'site:set-zoom', 'site:toggle-awake', 'site:toggle-history', 'site:clear-permissions', 'site:clear',
   'profile:state', 'profile:menu', 'profile:create', 'profile:rename', 'profile:color', 'profile:switch', 'profile:remove',
@@ -151,7 +156,7 @@ export const INVOKE_CHANNELS = [
 ] as const
 export type InvokeChannel = (typeof INVOKE_CHANNELS)[number]
 
-export const EVENT_CHANNELS = ['side-panel', 'settings-page', 'toast-act', 'tabs', 'screen', 'settings-page', 'config', 'find', 'toast', 'fullscreen', 'sidebar', 'focus', 'focus-set', 'sync', 'drag', 'permission', 'favicon', 'library', 'window', 'rename', 'group-rename', 'qr', 'notes', 'notes-changed', 'site-info', 'profile', 'update', 'welcome', 'near', 'reveal', 'widevine', 'arm-bar', 'menu:show', 'cookie-guide'] as const
+export const EVENT_CHANNELS = ['side-panel', 'settings-page', 'toast-act', 'tabs', 'screen', 'settings-page', 'config', 'find', 'toast', 'fullscreen', 'sidebar', 'focus', 'focus-set', 'sync', 'drag', 'permission', 'favicon', 'library', 'window', 'rename', 'group-rename', 'qr', 'notes', 'notes-changed', 'pin-rename', 'folder-rename', 'site-info', 'profile', 'update', 'welcome', 'near', 'reveal', 'widevine', 'arm-bar', 'menu:show', 'ask:show', 'cookie-guide'] as const
 export type EventChannel = (typeof EVENT_CHANNELS)[number]
 
 export type ExtInfo = { id: string; name: string; version: string; action: boolean; enabled: boolean; builtin: boolean } // action: it has a toolbar button, so it can be pinned

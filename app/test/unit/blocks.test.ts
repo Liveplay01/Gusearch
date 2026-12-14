@@ -52,5 +52,5 @@ test('library: every built-in block parses, ids are unique, there are plenty', (
     assert.equal(r.error, undefined, `${f}: ${r.error}`)
   }
   const cats = new Set(files.map((f) => parseBlock(f.slice(0, -5), readFileSync(new URL(f, dir), 'utf8')).block!.category))
-  assert.deepEqual([...cats].sort(), ['Info', 'Knöpfe', 'Stil', 'Verknüpfungen'])
+  assert.deepEqual([...cats].sort(), ['Info', 'Knöpfe', 'Stil', 'Verknüpfungen', 'Widgets'])
 })

@@ -11,6 +11,8 @@ after(() => h?.close())
 
 const spaceButtons = () => h.ui.evaluate(() => [...document.querySelectorAll('#spaces button')].map((b) => ({ name: b.textContent, on: b.getAttribute('aria-pressed') === 'true' })))
 const titles = async () => (await h.tabs()).map((t) => t.title)
+const pinRows = () => h.ui.locator('#tabs .tab[data-pin]')
+const privateUi = () => h.browser.contexts()[0].pages().find((p) => p !== h.ui && p.url().endsWith('/ui/index.html'))
 
 test('a second space appears in the switcher and starts empty; tabs stay in their own space', async () => {
   await h.go(`${h.origin}/a`)
@@ -27,16 +29,17 @@ test('a second space appears in the switcher and starts empty; tabs stay in thei
   assert.deepEqual(await titles(), ['Seite A'])
 })
 
-test('Ctrl+Shift+P pins the tab: it moves into the pin grid and reopens from there', async () => {
+test('Ctrl+Shift+P pins the tab: it moves above the line and stays when its tab is closed', async () => {
   await h.press('Ctrl+Shift+P')
-  await until(() => h.ui.locator('#pins .pin').count().then((n) => n === 1), 'pin shown')
-  assert.equal((await titles()).length, 0, 'pinned tab is not in the list')
+  await until(() => pinRows().count().then((n) => n === 1), 'pin shown')
   assert.match(readFileSync(join(h.profile, 'workspace.json'), 'utf8'), /Seite A/)
+  await h.press('Ctrl+W')
+  await until(async () => (await pinRows().count()) === 1 && (await pinRows().getAttribute('data-id')) === null, 'pin stays without its tab')
   await h.ui.locator('#spaces button').nth(1).click()
-  await until(async () => (await h.ui.locator('#pins .pin').count()) === 0, 'pin belongs to space one only')
+  await until(async () => (await pinRows().count()) === 0, 'pin belongs to space one only')
   await h.ui.locator('#spaces button').first().click()
-  await h.ui.locator('#pins .pin').click()
-  await until(() => h.ui.locator('#pins .pin[aria-current="true"]').count().then((n) => n === 1), 'pin active')
+  await pinRows().click()
+  await until(() => h.ui.locator('#tabs .tab[data-pin][aria-selected="true"]').count().then((n) => n === 1), 'pin active')
 })
 
 test('an essential shows in every space and opens in the space it is clicked from', async () => {
@@ -51,16 +54,20 @@ test('an essential shows in every space and opens in the space it is clicked fro
   await h.ui.locator('#spaces button').first().click()
 })
 
-test('private tabs are marked, leave no history, and are not saved in the session', async () => {
+test('private tabs open in a window of their own, leave no history, and are not saved', async () => {
+  const before = (await titles()).length
   await h.press('Ctrl+Shift+N')
-  await until(async () => (await h.tabs()).some((t) => t.state === 'private'), 'private tab')
-  await h.ui.keyboard.press('Escape')
-  await h.go(`${h.origin}/secret`)
-  await until(async () => (await h.tabs()).some((t) => t.title === 'Geheim' && t.state === 'private'), 'secret loaded')
-  await h.press('Ctrl+W')
-  await until(async () => !(await titles()).includes('Geheim'), 'private tab closed')
-  const hist = existsSync(join(h.profile, 'history.jsonl')) ? readFileSync(join(h.profile, 'history.jsonl'), 'utf8') : ''
-  assert.doesNotMatch(hist, /secret/)
+  const priv = await until(() => privateUi(), 'private window')
+  await until(() => priv.evaluate(() => !!document.querySelector('.priv-note')), 'marked as private')
+  await priv.evaluate((url) => window.gus.invoke('nav:go', url, true), `${h.origin}/secret`)
+  await until(() => priv.evaluate(() => [...document.querySelectorAll('.tab')].some((e) => e.querySelector('.title').textContent === 'Geheim' && e.dataset.state === 'private')), 'secret loaded')
+  assert.equal(await priv.locator('#tabs .tab[data-pin]').count(), 0, 'no pins in a private window')
+  assert.equal((await titles()).length, before, 'the normal window got no tab')
+  await priv.evaluate(() => window.gus.invoke('win:close')).catch(() => {}) // the page goes with its window
+  await until(() => !privateUi(), 'private window gone')
+  const read = (f) => (existsSync(join(h.profile, f)) ? readFileSync(join(h.profile, f), 'utf8') : '')
+  assert.doesNotMatch(read('history.jsonl'), /secret/)
+  assert.doesNotMatch(read('session.json'), /secret/)
 })
 
 test('a Space sleep rule is editable and persists', async () => {
