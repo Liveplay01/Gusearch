@@ -81,7 +81,8 @@ test('a Space sleep rule is editable and persists', async () => {
 })
 
 test('removing a space moves its tabs to the first space', async () => {
-  const id = await h.ui.evaluate(() => window.gus.invoke('space:remove', 's2').then(() => 'ok'))
+  const second = JSON.parse(readFileSync(join(h.profile, 'workspace.json'), 'utf8')).spaces[1].id
+  const id = await h.ui.evaluate((s) => window.gus.invoke('space:remove', s).then(() => 'ok'), second)
   assert.equal(id, 'ok')
   await until(async () => (await spaceButtons()).length === 0 || true, 'settled')
   await until(() => h.ui.locator('#spaces').isHidden(), 'switcher hidden again')

@@ -1,5 +1,5 @@
 // Pinned tabs and their folders. A folder is a path on its pins (`folder`), so it lives, syncs and vanishes with them. Pure.
-import { cleanLook, MAX_ESSENTIALS, type FolderLook, type Pin, type Workspace } from './spaces.ts'
+import { cleanLook, MAX_ESSENTIALS, nextId, type FolderLook, type Pin, type Workspace } from './spaces.ts'
 
 export const MAX_FOLDER_DEPTH = 6
 export const MAX_FOLDER_NAME = 60
@@ -124,13 +124,12 @@ export function importPins(w: Workspace, spaceId: string, list: { u: string; t: 
   if (!w.spaces.some((s) => s.id === spaceId)) return { w, added: 0 }
   const key = (url: string, folder: string[] = []) => JSON.stringify([url, folder])
   const seen = new Set(w.pins.filter((p) => p.spaceId === spaceId && !p.essential).map((p) => key(p.url, p.folder)))
-  let n = Math.max(0, ...w.pins.map((p) => Number(p.id.slice(1)) || 0))
   const fresh: Pin[] = []
   for (const b of list) {
     const folder = cleanFolder(b.f)
     if (!/^https?:/i.test(b.u) || seen.has(key(b.u, folder))) continue
     seen.add(key(b.u, folder))
-    fresh.push(withFolder({ id: 'p' + ++n, spaceId, url: b.u, title: b.t.slice(0, 120) }, folder))
+    fresh.push(withFolder({ id: nextId('p'), spaceId, url: b.u, title: b.t.slice(0, 120) }, folder))
   }
   return { w: { ...w, pins: [...w.pins, ...fresh] }, added: fresh.length }
 }

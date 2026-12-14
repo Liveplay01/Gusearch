@@ -59,6 +59,7 @@ import { Blocker } from './blocker.ts'
 import { BraveBlocker, braveLiveName } from './brave.ts'
 import { CLAUDE_ID, claudePreloads, setupClaude } from './claude.ts'
 import { SyncService } from './sync.ts'
+import { keepEdits } from '../core/merge.ts'
 import { isSynced, readParts, writeParts, type FileHost } from './syncfiles.ts'
 import { applySettings, hasSettings, readSettings, type SyncGroup } from '../core/syncsettings.ts'
 import { Favicons } from './favicons.ts'
@@ -2698,7 +2699,7 @@ function registerIpc(): void {
   on('perm:forget', (origin, perm) => { perms = forget(perms, str(origin, 300), str(perm, 40)); data.write('permissions.json', JSON.stringify(perms)) })
   on('sync:status', () => sync.status())
   on('sync:enable', (url, key) => sync.enable(str(url, 300), typeof key === 'string' ? str(key, 100) : undefined))
-  on('sync:now', () => sync.now())
+  on('sync:now', () => sync.manual())
   on('sync:takeover', () => sync.takeover())
   on('sync:force', (kind, action) => {
     if ((kind === 'bookmark' || kind === 'space' || kind === 'pin' || kind === 'snapshot' || kind === 'note' || kind === 'history' || kind === 'password' || kind === 'ext' || kind === 'file') && (action === 'delete' || action === 'restore')) return sync.now([{ kind, action }])
@@ -3715,7 +3716,7 @@ app.whenReady().then(async () => {
     extensionsChanged: () => { loadBlocks(); sendConfig() },
   }
   sync = new SyncService(data, {
-    read: async (groups) => ({ bookmarks: data.bookmarks.all(), spaces: ws.spaces, pins: ws.pins, snapshots, notes: notes.notes, settings: readSettings(configText, groups), ...await readParts(files, groups) }),
+    read: async (groups) => ({ bookmarks: [...data.bookmarks.all()], spaces: ws.spaces, pins: ws.pins, snapshots: [...snapshots], notes: notes.notes, settings: readSettings(configText, groups), ...await readParts(files, groups) }),
     write: async (s, before) => {
       if (s.notes) {
         const texts = notes.notes.map((n) => n.text).join('\n')
@@ -3727,10 +3728,13 @@ app.whenReady().then(async () => {
         send('notes-changed')
       toNotePages('notes-changed')
       }
-      data.bookmarks.load(s.bookmarks)
+      // What was changed here while the pass ran stays; the next pass sends it.
+      data.bookmarks.load(keepEdits(before.bookmarks, data.bookmarks.all(), s.bookmarks, (b) => b.u))
       data.saveBookmarks()
-      ws = { spaces: s.spaces, pins: s.pins }
-      if (s.snapshots) { snapshots = s.snapshots.slice(0, 100); saveSnapshots() }
+      const spaces = keepEdits(before.spaces, ws.spaces, s.spaces, (x) => x.id)
+      const pins = keepEdits(before.pins, ws.pins, s.pins, (p) => p.id)
+      ws = { spaces, pins: pins.map((p) => (spaces.some((x) => x.id === p.spaceId) ? p : { ...p, spaceId: spaces[0]!.id })) }
+      if (s.snapshots) { snapshots = keepEdits(before.snapshots ?? [], snapshots, s.snapshots, (x) => x.id).slice(0, 100); saveSnapshots() }
       data.write('workspace.json', JSON.stringify(ws, null, 1))
       everyShell(() => tabs.reconcile(ws.spaces.map((x) => x.id), ws.pins.map((x) => x.id)))
       pushTabs()

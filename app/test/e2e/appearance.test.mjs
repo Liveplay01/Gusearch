@@ -61,7 +61,9 @@ test('a space can carry its own accent colour', async () => {
   await h.ui.evaluate(() => window.gus.invoke('space:add', 'Schule'))
   await until(() => root(() => document.querySelectorAll('#space-list .space-color').length === 2), 'two spaces listed')
   await h.ui.evaluate(() => window.gus.invoke('space:set', 's1')) // adding a space opens it: go back to the first
-  await h.ui.evaluate(() => window.gus.invoke('space:color', 's2', '#12AB34')) // another space: the open one is unaffected
+  const { readFileSync } = await import('node:fs')
+  const second = (await until(() => { try { return JSON.parse(readFileSync(`${h.profile}/workspace.json`, 'utf8')).spaces[1] } catch { return null } }, 'second space saved')).id
+  await h.ui.evaluate((s) => window.gus.invoke('space:color', s, '#12AB34'), second) // another space: the open one is unaffected
   await until(() => root(() => !!document.querySelector('.space-dot')), 'dot in the switcher')
   assert.equal(await accentVar(), '')
   await h.ui.evaluate(() => window.gus.invoke('space:color', 's1', 'blue')) // the open space: a preset name works too
@@ -71,7 +73,7 @@ test('a space can carry its own accent colour', async () => {
   assert.equal(await root(() => document.documentElement.dataset.accent), 'custom')
   await h.ui.evaluate(() => window.gus.invoke('space:color', 's1', ''))
   await until(async () => (await accentVar()) === '', 'back to the global accent')
-  await h.ui.evaluate(() => window.gus.invoke('space:color', 's2', '')) // adding a space may open it: leave no colour behind
+  await h.ui.evaluate((s) => window.gus.invoke('space:color', s, ''), second) // adding a space may open it: leave no colour behind
   assert.equal(await root(() => document.documentElement.dataset.accent), 'orange')
 })
 
