@@ -5,7 +5,7 @@
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts/verify-signature.ps1
-  powershell -ExecutionPolicy Bypass -File scripts/verify-signature.ps1 "release\Gusearch Setup 0.1.0.exe"
+  powershell -ExecutionPolicy Bypass -File scripts/verify-signature.ps1 "release\Gusearch-Update.exe"
 #>
 param(
   [string]$File = ""
@@ -46,7 +46,7 @@ if (Test-Path -LiteralPath $yml) {
   $path = (Select-String -LiteralPath $yml -Pattern "^\s*path:\s*(\S+)" | Select-Object -First 1).Matches[0].Groups[1].Value.Trim()
   $line = Select-String -LiteralPath $yml -Pattern "^\s*sha512:\s*(\S+)" | Select-Object -First 1
   if ($path -and (Split-Path -Leaf $path) -ne (Split-Path -Leaf $File)) {
-    # GitHub-Assets werden ohne Leerzeichen hochgeladen; lokal heißt die Datei weiter "Gusearch Setup ....exe".
+    # latest.yml beschreibt nur den NSIS-Installer, nicht den HTML-Installer.
     Write-Host "Prüfsumme:     latest.yml nennt '$path' – für diese Datei übersprungen" -ForegroundColor Yellow
   } elseif ($line) {
     $expected = $line.Matches[0].Groups[1].Value.Trim()

@@ -87,6 +87,7 @@
       "icon": "build/icons/gusearch-orange.ico"
     },
     "nsis": {
+      "artifactName": "Gusearch-Update.exe",
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
