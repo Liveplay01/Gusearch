@@ -19,7 +19,7 @@ npm run installer
 
 Ergebnis in `app/release/`:
 
-- `Gusearch Setup <Version>.exe` – NSIS-Installer
+- `Gusearch-Update.exe` – NSIS-Installer für Updates (Name bleibt in jeder Version gleich)
 - `latest.yml` – Version, Dateiname und SHA512 für den Updater
 - `win-unpacked/` – entpackte App zum Testen
 - `builder-effective-config.yaml` – tatsächlich verwendete Konfiguration
@@ -68,7 +68,7 @@ electron-builder schreibt den Publisher in `app-update.yml`. Der Updater akzepti
 ```powershell
 npm run verify:signature
 # oder eine bestimmte Datei
-powershell -ExecutionPolicy Bypass -File scripts/verify-signature.ps1 "release\Gusearch Setup 0.1.1.exe"
+powershell -ExecutionPolicy Bypass -File scripts/verify-signature.ps1 "release\Gusearch-Update.exe"
 ```
 
 Das Skript prüft:
@@ -81,8 +81,8 @@ Eine gültige Signatur ohne Zeitstempel wird ungültig, sobald das Zertifikat ab
 Zusätzlich prüfen:
 
 ```powershell
-Get-AuthenticodeSignature "release\Gusearch Setup 0.1.1.exe" | Format-List
-Get-FileHash "release\Gusearch Setup 0.1.1.exe" -Algorithm SHA512
+Get-AuthenticodeSignature "release\Gusearch-Update.exe" | Format-List
+Get-FileHash "release\Gusearch-Update.exe" -Algorithm SHA512
 ```
 
 ## 5. Veröffentlichen
@@ -98,7 +98,7 @@ Alternativ den Installer und `latest.yml` manuell an ein GitHub-Release hängen.
 
 - Das Release darf **kein Draft** und **kein Pre-Release** sein, sonst findet der Updater es nicht.
 - `latest.yml` muss im selben Release liegen wie der Installer.
-- Der Dateiname in `latest.yml` muss exakt zum hochgeladenen Installer passen. GitHub-Assets lädt electron-builder ohne Leerzeichen hoch (`Gusearch-Setup-0.1.1.exe`), lokal heißt die Datei weiter `Gusearch Setup 0.1.1.exe`. Beim manuellen Hochladen deshalb auf den Namen aus `latest.yml` umbenennen.
+- Der Dateiname in `latest.yml` muss exakt zum hochgeladenen Installer passen. Der Name ist fest (`build.nsis.artifactName`), damit eine Virenscanner-Ausnahme über Updates hinweg gilt.
 - Bei einem neuen Release die alte `latest.yml` nicht zusätzlich hochladen.
 
 ### Fester Download-Link
