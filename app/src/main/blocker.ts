@@ -11,10 +11,10 @@ export class Blocker {
   private engine: ElectronBlocker | null = null
   private counts = new Map<number, number>()
   private hosts = new Map<number, Map<string, number>>() // per tab: which hosts were stopped, for the site-info list
-  private on = false
-  private sessions: Session[]
+  protected on = false
+  protected sessions: Session[]
   private onCount: () => void
-  private exempt: (topUrl: string) => boolean
+  protected exempt: (topUrl: string) => boolean
 
   /** `exempt` answers for the address of the page being looked at: true means the blocker leaves that site alone. */
   constructor(sessions: Session[], onCount: () => void, exempt: (topUrl: string) => boolean = () => false) {
@@ -39,7 +39,7 @@ export class Blocker {
     e.onInjectCosmeticFilters = async (ev, url, msg) => { if (!this.exempt(ev.sender.getURL())) await cosmetic(ev, url, msg as never) }
   }
 
-  private recordBlocked(tabId: number, url: string): void {
+  protected recordBlocked(tabId: number, url: string): void {
     this.counts.set(tabId, (this.counts.get(tabId) ?? 0) + 1)
     try {
       const h = new URL(url).hostname.replace(/^www\./, '')
@@ -109,13 +109,15 @@ export class Blocker {
   setEnabled(on: boolean): void {
     if (on === this.on) return
     this.on = on
-    if (!this.engine) return
+    if (!this.loaded) return
     for (const s of this.sessions) { if (on) this.enable(s); else this.disable(s) }
   }
 
   // The library registers its two ipcMain handlers per session, but Electron allows one handler per channel and the handlers are
   // identical for one engine. So: replace before enabling, and put them back after a disable while another session still blocks.
-  private enable(s: Session): void {
+  protected get loaded(): boolean { return this.engine !== null }
+
+  protected enable(s: Session): void {
     const e = this.engine!
     if (e.isBlockingEnabled(s)) return
     ipcMain.removeHandler(COSMETIC); ipcMain.removeHandler(MUTATION)
@@ -124,7 +126,7 @@ export class Blocker {
     s.webRequest.onHeadersReceived({ urls: ['http://*/*', 'https://*/*'], types: ['mainFrame', 'subFrame'] }, (d, cb) => e.onHeadersReceived(d, cb))
   }
 
-  private disable(s: Session): void {
+  protected disable(s: Session): void {
     const e = this.engine!
     if (!e.isBlockingEnabled(s)) return
     e.disableBlockingInSession(s)
@@ -136,10 +138,10 @@ export class Blocker {
   addSession(s: Session): void {
     if (this.sessions.includes(s)) return
     this.sessions.push(s)
-    if (this.on && this.engine) this.enable(s)
+    if (this.on && this.loaded) this.enable(s)
   }
 
-  get ready(): boolean { return this.engine !== null }
+  get ready(): boolean { return this.loaded }
   blocked(wcId: number): number { return this.counts.get(wcId) ?? 0 }
   reset(wcId: number): void { this.counts.delete(wcId); this.hosts.delete(wcId) }
   /** The hosts stopped most often on this tab. */

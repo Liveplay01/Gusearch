@@ -1,4 +1,32 @@
-﻿; Registers Gusearch as a browser Windows can offer under "Default apps" (per user, no admin rights needed).
+﻿; Update window. electron-updater runs the installer silently (/S), so a large update showed nothing for a long time.
+; When the person clicked "install" (--updated plus --force-run), the installer drops silent mode: it shows its
+; progress page, then starts Gusearch and closes. An update installed while quitting (no --force-run) stays invisible.
+; This lives in the new installer, so it also works when the installed version is older.
+!ifndef BUILD_UNINSTALLER
+  Var gusUpdateWindow
+!endif
+
+!macro customInit
+  StrCpy $gusUpdateWindow "0"
+  ${if} ${Silent}
+  ${andIf} ${isUpdated}
+  ${andIf} ${isForceRun}
+    StrCpy $gusUpdateWindow "1"
+    SetSilent normal
+  ${endIf}
+!macroend
+
+!macro customPageAfterChangeDir
+  Function ShowUpdateHeader
+    ${if} $gusUpdateWindow == "1"
+      !insertmacro MUI_HEADER_TEXT "Gusearch wird aktualisiert" "Die neue Version öffnet sich gleich von selbst."
+      BringToFront
+    ${endIf}
+  FunctionEnd
+  !define MUI_PAGE_CUSTOMFUNCTION_SHOW ShowUpdateHeader
+!macroend
+
+; Registers Gusearch as a browser Windows can offer under "Default apps" (per user, no admin rights needed).
 ; Windows 10/11 still ask the person to pick it in Settings once; the app cannot force that choice.
 !macro customInstall
   WriteRegStr HKCU "Software\Classes\GusearchURL" "" "Gusearch URL"
@@ -15,6 +43,10 @@
   WriteRegStr HKCU "Software\Clients\StartMenuInternet\Gusearch\Capabilities\FileAssociations" ".html" "GusearchHTML"
   WriteRegStr HKCU "Software\Clients\StartMenuInternet\Gusearch\Capabilities\FileAssociations" ".htm" "GusearchHTML"
   WriteRegStr HKCU "Software\RegisteredApplications" "Gusearch" "Software\Clients\StartMenuInternet\Gusearch\Capabilities"
+  ; The update window must not wait for a click once the progress bar is full.
+  ${if} $gusUpdateWindow == "1"
+    SetAutoClose true
+  ${endIf}
 !macroend
 
 ; A browser is a per-user program: no "all users / only me" question, no administrator prompt.
@@ -46,6 +78,16 @@
     ExecShell "open" "ms-settings:defaultapps"
   FunctionEnd
 
+  ; Update window: no finish page, start the new version right away.
+  Function SkipFinishOnUpdate
+    ${if} $gusUpdateWindow == "1"
+      HideWindow
+      Call StartApp
+      Abort
+    ${endIf}
+  FunctionEnd
+
+  !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipFinishOnUpdate
   !define MUI_FINISHPAGE_TITLE "Gusearch ist installiert"
   !define MUI_FINISHPAGE_TEXT "Alles ist bereit. Updates lädt Gusearch von selbst im Hintergrund und installiert sie beim nächsten Beenden."
   !define MUI_FINISHPAGE_RUN

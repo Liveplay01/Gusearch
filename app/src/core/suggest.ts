@@ -4,7 +4,7 @@ import { completeInline } from './autocomplete.ts'
 import { evaluateCommandBar } from './calc.ts'
 import { findCommands } from './commands.ts'
 import type { Bookmarks, History } from './history.ts'
-import { exactKeyword, type Keyword } from './keywords.ts'
+import { exactKeyword, expandAt, type Keyword } from './keywords.ts'
 import type { ReadItem } from './readlater.ts'
 import { dueLabel, type Snoozed } from './snooze.ts'
 import { searchCollected, snippetOf, type CollectedRow } from './collected.ts'
@@ -90,9 +90,10 @@ export function suggest(
   }
 
   // "? <query>" or "@ <query>": dedicated full-text open tab search across all spaces
-  if (q.startsWith('?') || q.startsWith('@')) {
+  if ((q.startsWith('?') || q.startsWith('@')) && !expandAt(q, src.keywords ?? [])) {
     const tq = q.slice(1).trim().toLowerCase()
     let words = tq.split(/\s+/).filter(Boolean)
+    if (q.startsWith('@') && words[0] === 'tabs') words = words.slice(1)
     const scope = words.length && Object.hasOwn(SCOPES, words[0]!) ? SCOPES[words[0]!] : undefined
     if (scope) words = words.slice(1)
     const dupes = scope === 'dupe' ? duplicateTabIds(src.tabs) : undefined

@@ -129,7 +129,7 @@ export const INVOKE_CHANNELS = [
   'space:set', 'space:menu', 'space:add', 'space:rename', 'space:remove', 'space:isolate', 'space:color', 'space:search-engine', 'space:sleep-after', 'pin:toggle', 'pin:open', 'pin:remove',
   'nav:go', 'nav:back', 'nav:forward', 'nav:reload', 'nav:stop',
   'screen:set', 'page:rect', 'suggest', 'split:ratio', 'peek:keep', 'peek:close', 'clipboard:copy', 'ui:top', 'ui:float', 'shield:menu', 'toast:paint',
-  'find:start', 'find:next', 'find:stop',
+  'find:start', 'find:next', 'find:stop', 'sidebar:hidden',
   'config:set', 'config:open', 'config:state',
   'bookmark:toggle', 'toast:reveal', 'toast:dismiss', 'toast:pause', 'toast:cancel', 'toast:open', 'history:clear', 'menu:history',
   'download:reveal', 'tab:move', 'tab:group', 'group:toggle', 'group:rename', 'group:menu', 'lib:list', 'lib:remove', 'block:toggle', 'block:place', 'layout:reset', 'menu:layout', 'drag:set', 'lib:close', 'block:new', 'block:open',
@@ -138,7 +138,7 @@ export const INVOKE_CHANNELS = [
   'menu:tab', 'menu:pin', 'menu:address', 'keys:capture', 'custom:open', 'profile:open',
   'ext:list', 'ext:install', 'ext:remove', 'ext:enable', 'ext:details', 'ext:options', 'ext:store', 'ext:update', 'ext:auto', 'side:width',
   'menu:main', 'menu:shell', 'menu:pick', 'start:get', 'start:shelf', 'tab:card', 'stats:get', 'import:detect', 'import:run', 'cookies:ext-start', 'cookies:ext-wait', 'cookies:ext-folder', 'welcome:state', 'welcome:done', 'start:links-set', 'start:pick-image', 'start:clear-image', 'api:info', 'api:rotate', 'peek:open',
-  'qr:get', 'phone:stop', 'notes:get', 'notes:list', 'notes:read', 'notes:put', 'notes:meta', 'notes:image', 'notes:typing', 'notes:remove', 'notes:scroll', 'notes:new', 'notes:open', 'notes:shot', 'notes:shot-data', 'collected:list',
+  'qr:get', 'phone:stop', 'notes:get', 'notes:list', 'notes:read', 'notes:put', 'notes:meta', 'notes:image', 'notes:typing', 'notes:remove', 'notes:scroll', 'notes:new', 'notes:open', 'notes:shot', 'notes:shot-data', 'notes:copy', 'notes:export', 'collected:list',
   'site:info', 'site:toggle-blocker', 'site:toggle-dusk', 'site:toggle-js', 'site:set-zoom', 'site:toggle-awake', 'site:toggle-history', 'site:clear-permissions', 'site:clear',
   'profile:state', 'profile:menu', 'profile:create', 'profile:rename', 'profile:color', 'profile:switch', 'profile:remove',
   'update:state', 'update:check', 'update:install', 'default:status', 'default:open',
@@ -151,7 +151,7 @@ export const INVOKE_CHANNELS = [
 ] as const
 export type InvokeChannel = (typeof INVOKE_CHANNELS)[number]
 
-export const EVENT_CHANNELS = ['side-panel', 'settings-page', 'toast-act', 'tabs', 'screen', 'settings-page', 'config', 'find', 'toast', 'fullscreen', 'sidebar', 'focus', 'focus-set', 'sync', 'drag', 'permission', 'favicon', 'library', 'window', 'rename', 'group-rename', 'qr', 'notes', 'notes-changed', 'site-info', 'profile', 'update', 'welcome', 'near', 'widevine', 'arm-bar', 'menu:show', 'cookie-guide'] as const
+export const EVENT_CHANNELS = ['side-panel', 'settings-page', 'toast-act', 'tabs', 'screen', 'settings-page', 'config', 'find', 'toast', 'fullscreen', 'sidebar', 'focus', 'focus-set', 'sync', 'drag', 'permission', 'favicon', 'library', 'window', 'rename', 'group-rename', 'qr', 'notes', 'notes-changed', 'site-info', 'profile', 'update', 'welcome', 'near', 'reveal', 'widevine', 'arm-bar', 'menu:show', 'cookie-guide'] as const
 export type EventChannel = (typeof EVENT_CHANNELS)[number]
 
 export type ExtInfo = { id: string; name: string; version: string; action: boolean; enabled: boolean; builtin: boolean } // action: it has a toolbar button, so it can be pinned

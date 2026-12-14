@@ -68,7 +68,7 @@ export function mountNotes({ gus, setShown, reportRect, svg, confirm, activeNote
   // ───── drawer: the notes of the page beside it ─────
   const drawer = $('notes-drawer')
   const list = $('notes-list')
-  const cards = new Map<string, { root: HTMLElement; ed: Editor; quote: HTMLButtonElement; rm: HTMLButtonElement }>()
+  const cards = new Map<string, { root: HTMLElement; ed: Editor; quote: HTMLButtonElement; actions: HTMLElement }>()
   let pageUrl = ''
   let blankId = ''
   let lastId = '' // the sheet typed in last: a screenshot joins it (the button itself takes the focus)
@@ -82,9 +82,18 @@ export function mountNotes({ gus, setShown, reportRect, svg, confirm, activeNote
     rm.append(svg('i-trash'))
     quote.addEventListener('click', () => void gus.invoke('notes:scroll', id))
     confirm(rm, 'Wirklich löschen?', () => void gus.invoke('notes:remove', id).then(() => { cards.get(id)?.root.remove(); cards.delete(id); refreshDrawer() }))
+    const actions = el('div', { className: 'note-actions' })
+    for (const [ch, icon, label] of [['notes:copy', 'i-copy', 'Notiz kopieren'], ['notes:export', 'i-download', 'Als .md exportieren']] as const) {
+      const b = el('button', { type: 'button', className: 'ghost', title: label })
+      b.setAttribute('aria-label', label)
+      b.append(svg(icon))
+      b.addEventListener('click', () => { cards.get(id)?.ed.flush(); void gus.invoke(ch, id) })
+      actions.append(b)
+    }
+    actions.append(rm)
     area.addEventListener('focus', () => { lastId = id })
-    root.append(quote, area, rm)
-    return { root, ed: editor(area, id, url, { label: t('Notiz zu dieser Seite …') }), quote, rm }
+    root.append(quote, area, actions)
+    return { root, ed: editor(area, id, url, { label: t('Notiz zu dieser Seite …') }), quote, actions }
   }
 
   function renderDrawer(p: NotesPayload): void {
@@ -116,7 +125,7 @@ export function mountNotes({ gus, setShown, reportRect, svg, confirm, activeNote
       c.ed.rich.root.dataset.placeholder = hint
       c.ed.rich.root.setAttribute('aria-label', hint)
       if (n.id === blankId) c.ed.rich.root.id = 'notes-page'
-      c.rm.hidden = !note
+      c.actions.hidden = !note
     }
     const focus = p.focus ? cards.get(p.focus) : undefined
     if (focus) { focus.root.scrollIntoView({ block: 'nearest' }); focus.ed.rich.focus() }
@@ -189,7 +198,7 @@ export function mountNotes({ gus, setShown, reportRect, svg, confirm, activeNote
     const value = n ? n.folder ?? '' : pendingFolder
     folderSelect.replaceChildren(el('option', { value: '', textContent: t('Kein Ordner') }), ...folders().map((f) => el('option', { value: f, textContent: f })))
     folderSelect.value = value
-    $('sheet-delete').hidden = !n
+    $('sheet-delete').hidden = $('sheet-copy').hidden = $('sheet-export').hidden = !n
   }
 
   function renderFolders(): void {
@@ -312,6 +321,10 @@ export function mountNotes({ gus, setShown, reportRect, svg, confirm, activeNote
     sheet = undefined // nothing left to save
     void gus.invoke('notes:remove', id).then(() => (next ? gus.invoke('notes:open', next, true) : gus.invoke('notes:new'))).then(() => follow())
   })
+
+  for (const [button, ch] of [['sheet-copy', 'notes:copy'], ['sheet-export', 'notes:export']] as const) {
+    $(button).addEventListener('click', () => { if (!sheet) return; sheet.flush(); void gus.invoke(ch, sheet.id) })
+  }
 
   // ───── the format bar ─────
   const tools = $('sheet-tools')

@@ -112,6 +112,19 @@ const plainLine = (l: string): string => l
 export const plainLines = (text: string): string[] => text.split('\n').map(plainLine).filter(Boolean)
 export const noteTitle = (n: Note): string => (plainLines(n.text)[0] ?? n.quote ?? '').slice(0, 80)
 
+/** A note as a Markdown file of its own: passage as a quote, the text, the page it belongs to. `picture` gives the link for an image, without it images are left out. */
+export function noteMarkdown(n: Note, picture?: (name: string) => string): string {
+  const text = n.text.replace(IMAGE, (_, name: string) => (picture ? `![](${picture(name)})` : '')).trim()
+  const source = n.url ? `[${(n.title || n.url).replace(/[[\]]/g, '')}](<${n.url}>)` : ''
+  return [n.quote ? `> ${n.quote}` : '', text, source].filter(Boolean).join('\n\n') + '\n'
+}
+
+/** The note's first line as a file name Windows accepts, without extension. */
+export function noteFileName(n: Note): string {
+  const name = noteTitle(n).replace(/[<>:"/\\|?*\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '').slice(0, 60).trim()
+  return !name ? 'Notiz' : /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(name) ? `Notiz ${name}` : name
+}
+
 /** Takes the result of a sync pass without losing what was typed while it ran. */
 export function reconcile(before: Note[], current: Note[], synced: Note[]): Note[] {
   const was = new Map(before.map((n) => [n.id, n]))

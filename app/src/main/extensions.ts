@@ -9,7 +9,6 @@ import { parseExtensionId } from '../core/extid.ts'
 import { fitRect } from '../core/geometry.ts'
 import { matches, parseAccel } from '../core/keys.ts'
 import { SCROLLBAR_CSS } from '../core/scrollbar.ts'
-import { UBO_ID } from './adblock.ts'
 import type { ElectronChromeExtensions } from 'electron-chrome-extensions'
 import type { ExtDetails, ExtInfo } from '../shared/types.ts'
 
@@ -60,9 +59,6 @@ export class Extensions {
     ipcMain.on('popup:drag', (e, phase: unknown) => this.drag(e.sender, phase))
     if (existsSync(this.dir) && readdirSync(this.dir).length) this.start()
   }
-
-  /** The bundled uBlock needs these APIs even when nothing else is installed. */
-  enableApis(): void { this.start() }
 
   private start(): void {
     if (this.api) return
@@ -217,7 +213,7 @@ export class Extensions {
   list(): ExtInfo[] {
     const on = this.ses.extensions.getAllExtensions().map((e) => {
       const m = e.manifest as Manifest
-      return { id: e.id, name: e.name, version: e.version, action: !!(m.action ?? m.browser_action), enabled: true, builtin: e.id === UBO_ID }
+      return { id: e.id, name: e.name, version: e.version, action: !!(m.action ?? m.browser_action), enabled: true, builtin: false }
     })
     return [...on, ...this.off().filter((o) => !on.some((x) => x.id === o.id))].sort((a, b) => a.name.localeCompare(b.name))
   }
@@ -241,7 +237,7 @@ export class Extensions {
   }
 
   async setEnabled(id: string, on: boolean): Promise<boolean> {
-    if (!ID.test(id) || id === UBO_ID) return false
+    if (!ID.test(id)) return false
     const here = join(this.dir, id), away = join(this.offDir, id)
     try {
       if (!on) {
@@ -289,7 +285,7 @@ export class Extensions {
   }
 
   async remove(id: string): Promise<void> {
-    if (!ID.test(id) || id === UBO_ID) return // uBlock ships with the app: the shield switches it off
+    if (!ID.test(id)) return
     rmSync(join(this.offDir, id), { recursive: true, force: true })
     if (this.api) await store().uninstallExtension(id, { session: this.ses, extensionsPath: this.dir })
   }

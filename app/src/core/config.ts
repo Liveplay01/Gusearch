@@ -18,11 +18,11 @@ import { validRepo } from './update.ts'
 export { ACTIONS, type ActionName }
 
 export type Config = {
-  appearance: { language: 'de' | 'en'; theme: 'light' | 'dark' | 'system' | 'schedule'; dark_from: string; dark_until: string; style: 'solid' | 'aero' | 'mica' | 'acrylic' | 'glass'; accent: string; accent_from_page: boolean; sidebar_tint: 'off' | 'soft' | 'bold'; icon: 'accent' | 'white' | 'black'; tab_radius: string | number; layout: 'left' | 'right' | 'compact' | 'top'; density: 'compact' | 'normal' | 'roomy'; ui_scale: number; sidebar_width: number; panel_width: number; shortcut_hints: boolean; theme_css: string; fast_mode: boolean; liquid: boolean; hide_controls: boolean }
+  appearance: { language: 'de' | 'en'; theme: 'light' | 'dark' | 'system' | 'schedule'; dark_from: string; dark_until: string; style: 'solid' | 'aero' | 'mica' | 'acrylic' | 'glass'; accent: string; accent_from_page: boolean; sidebar_tint: 'off' | 'soft' | 'bold'; icon: 'accent' | 'white' | 'black'; tab_radius: string | number; layout: 'left' | 'right' | 'compact' | 'top'; density: 'compact' | 'normal' | 'roomy'; ui_scale: number; sidebar_width: number; panel_width: number; shortcut_hints: boolean; pdf_dark: boolean; theme_css: string; fast_mode: boolean; liquid: boolean; hide_controls: boolean }
   start: { background: 'none' | 'dawn' | 'ocean' | 'forest' | 'dusk' | 'graphite' | 'image'; links: 'bookmarks' | 'custom' | 'off'; clock: boolean; shelf: boolean; recent: boolean }
   api: { enabled: boolean; port: number; allow_control: boolean; remote_debugging: boolean; debug_port: number }
   search: { engine: string; mail: string; translate: string; auto_translate: boolean; builtin_keywords: boolean }
-  tabs: { sleep_after_minutes: number; max_awake: number; restore_session: boolean; close_after_hours: number; auto_pip: boolean; mouse_gestures: boolean; home: string; tidy_after_hours: number; pin_links: 'tab' | 'peek'; share_site_process: boolean }
+  tabs: { sleep_after_minutes: number; max_awake: number; restore_session: boolean; close_after_hours: number; auto_pip: boolean; mouse_gestures: boolean; new_tab: 'page' | 'float'; home: string; tidy_after_hours: number; pin_links: 'tab' | 'peek'; share_site_process: boolean }
   privacy: { https_upgrade: boolean; blocker: boolean; tracker_blocker: boolean; clean_links: boolean; block_popups: boolean; proxy: string; update_lists: boolean; vpn: boolean; vpn_country: string; send_gpc: boolean; fingerprint_shield: boolean; block_third_party_cookies: boolean; clear_on_exit: boolean; screen_time: boolean; preconnect: boolean }
   web: { spellcheck: string }
   downloads: { dir: string; ask: boolean; sort: boolean }
@@ -82,6 +82,7 @@ const SCHEMA: Record<string, Record<string, Rule>> = {
     fast_mode: { t: 'bool', def: false },
     liquid: { t: 'bool', def: true },
     hide_controls: { t: 'bool', def: false },
+    pdf_dark: { t: 'bool', def: true },
   },
   search: {
     engine: { t: 'engine', def: 'https://duckduckgo.com/?q=%s' },
@@ -98,6 +99,7 @@ const SCHEMA: Record<string, Record<string, Rule>> = {
     close_after_hours: { t: 'int', min: 0, max: 8760, def: 0 },
     auto_pip: { t: 'bool', def: false },
     mouse_gestures: { t: 'bool', def: true },
+    new_tab: { t: 'enum', values: ['page', 'float'], def: 'page' },
     tidy_after_hours: { t: 'int', min: 0, max: 720, def: 72 },
     pin_links: { t: 'enum', values: ['tab', 'peek'], def: 'tab' },
     home: { t: 'url', def: '' },
@@ -297,6 +299,7 @@ export function loadConfig(text: string): Loaded {
         continue
       }
       const rule = rules![key]
+      if (sec === 'privacy' && key === 'brave_engine') continue // the switch of the Brave experiment: it is the blocker now
       if (!rule) { issues.push({ level: 'warning', message: `Unbekannter Schlüssel ${sec}.${key}${didYouMean(key, Object.keys(rules!))}`, line }); continue }
       const problem = check(rule, value)
       if (problem) issues.push({ level: 'error', message: `${sec}.${key}: ${problem}`, line })

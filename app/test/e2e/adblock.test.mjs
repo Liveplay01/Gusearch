@@ -1,11 +1,9 @@
-// uBlock Origin filters normal tabs and applies Gusearch's header rules; the two switches of the shield empty it. Needs `npm run ubo`.
+// The blocker filters normal tabs, the header rules apply, and both switches of the shield let the ad through.
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { launch, until, wait } from './harness.mjs'
 
-const skip = !existsSync(new URL('../../dist/ubo/manifest.json', import.meta.url))
 const page = `<title>Ads</title><script>
 document.title = 'Ads ' + location.search
 for (const [n, u] of [['ad', '/prebid.js'], ['ok', '/control.js']]) { const s = document.createElement('script'); s.src = u; s.onload = () => (document.title += ' ' + n + '=in'); s.onerror = () => (document.title += ' ' + n + '=out'); document.head.append(s) }
@@ -13,7 +11,6 @@ for (const [n, u] of [['ad', '/prebid.js'], ['ok', '/control.js']]) { const s = 
 let h, server, origin
 const gpc = []
 before(async () => {
-  if (skip) return
   server = createServer((req, res) => {
     const path = req.url.split('?')[0]
     if (path === '/ads') { gpc.push(req.headers['sec-gpc']); return res.writeHead(200, { 'content-type': 'text/html' }).end(page) }
@@ -30,8 +27,7 @@ const title = async (q) => {
   return until(async () => (await h.tabs()).map((t) => t.title).find((t) => t.startsWith(`Ads ?${q} `) && /ad=\w+/.test(t) && /ok=\w+/.test(t)), 'page verdict ' + q)
 }
 
-test('ads are blocked, GPC is sent, and both switches off let the ad through', { skip, timeout: 90000 }, async () => {
-  await wait(6000)
+test('ads are blocked, GPC is sent, and both switches off let the ad through', { timeout: 90000 }, async () => {
   const on = await title('on')
   assert.match(on, /ad=out/)
   assert.match(on, /ok=in/)

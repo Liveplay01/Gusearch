@@ -7,7 +7,7 @@ import { launch, until } from './harness.mjs'
 
 let h
 const page = '<title>Ads</title><img src="https://googleads.g.doubleclick.net/pagead/ads?x=1"><script src="https://www.googletagmanager.com/gtm.js?id=GTM-X"></script>'
-before(async () => { h = await launch({ env: { GUS_NO_UBO: '1' }, port: 9339, pages: { '/ads': page } }) })
+before(async () => { h = await launch({ port: 9339, pages: { '/ads': page } }) })
 after(() => h?.close())
 
 test('ad and tracker requests are blocked and counted; the engine is loaded before the first tab navigates', async () => {

@@ -4,6 +4,14 @@ Alle Installer liegen auf der [Release-Seite](https://github.com/Liveplay01/Guse
 
 ## Nächste Version
 
+- Der Werbeblocker ist jetzt die Engine von Brave. uBlock Origin ist nicht mehr dabei; die Schalter und Ausnahmen je Website bleiben.
+- Beim Installieren eines Updates zeigt ein Fenster mit Fortschrittsbalken, dass etwas passiert, bis die neue Version startet.
+- Ausgeblendete Seitenleiste kommt heraus, solange die Maus am Fensterrand ist.
+- Suchkürzel auch mit `@`: `@youtube Katzen`, `@wikipedia Alpen`, `@tabs Rechnung`.
+- Seitensuche: Knopf „Aa“ beachtet Groß- und Kleinschreibung.
+- Befehle „Responsive Ansicht“ für Handy- und Tablet-Breite.
+- Einstellung „Neuer Tab“: wahlweise schwebt die Befehlsleiste über der offenen Seite.
+- PDFs werden im dunklen Design abgedunkelt (abschaltbar).
 - Absturz behoben: Mit installierten Erweiterungen wuchs der Speicher des Werbeblockers bei jedem Start, bis der Browser hing und abstürzte.
 - Claude for Chrome: Die Anmeldung hängt nach „Autorisieren“ nicht mehr im Lade-Kreis, und das Schließen der Seitenleiste bringt den Browser nicht mehr zum Absturz. Die Seitenleiste verbindet sich wieder, statt „Claude in Chrome ist nicht erreichbar“ zu zeigen. Tabs mit Claude haben einen Ring und einen Punkt, der pulsiert, während Claude dort arbeitet. Claude kann Seiten wieder lesen, anklicken, ausfüllen und in neuen Tabs arbeiten, auch während du in einem anderen Tab bist.
 - Erweiterungen: In den Einstellungen ein- und ausschalten, Details mit Berechtigungen und Kurzbefehlen, Optionen, Updates suchen oder automatisch. Aus der Leiste nehmen blendet sie nur aus.

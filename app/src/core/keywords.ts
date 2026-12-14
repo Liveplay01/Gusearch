@@ -32,6 +32,16 @@ export function templateFromOpenSearch(tpl: string): string | null {
   return t.startsWith('https://') && t.includes('%s') && t.length <= 500 ? t : null
 }
 
+const AT_NAMES: Record<string, string> = { youtube: 'yt', wikipedia: 'wp', github: 'gh', maps: 'osm', openstreetmap: 'osm' }
+/** "@youtube cats" or "@yt cats": a keyword search written with the site's name. Null for anything else ("@laut", "@tabs x"). */
+export function expandAt(input: string, keywords: Keyword[]): string | null {
+  const m = /^@([a-z0-9]+)\s+([\s\S]+)$/i.exec(input.trim())
+  if (!m) return null
+  const name = m[1]!.toLowerCase()
+  const k = keywords.find((x) => x.key === name) ?? keywords.find((x) => x.key === AT_NAMES[name])
+  return k ? k.url.replace('%s', encodeURIComponent(m[2]!.trim())) : null
+}
+
 // The first word picks the site, the rest is the query. A keyword alone (no query) is not a keyword search.
 export function expandKeyword(input: string, keywords: Keyword[]): string | null {
   const m = /^(\S+)\s+([\s\S]+)$/.exec(input.trim())

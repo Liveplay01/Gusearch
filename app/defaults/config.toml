@@ -49,11 +49,12 @@ auto_pip = false           # spielendes Video beim Tabwechsel automatisch schweb
 home = ""                # Startseite für Alt+Home und neue Sitzungen, z. B. "https://example.org". Leer = Adressleiste
 pin_links = "tab"          # tab | peek: Links auf andere Websites aus einem angepinnten Tab öffnen als neuer Tab (tab) oder als flüchtige Vorschau, die du mit „Als Tab“ behältst (peek)
 tidy_after_hours = 72      # Befehl „Aufräumen“: Tabs, die so viele Stunden nicht angesehen wurden, kommen auf die Leseliste und werden geschlossen (0 = nur doppelte und leere Tabs). Rückgängig im Hinweis
+new_tab = "page"           # page: eigene Neuer-Tab-Seite | float: Befehlsleiste schwebt über der offenen Seite
 mouse_gestures = true      # Rechtsklick-Mausgesten (← Zurück, → Vor, ↓ Neuer Tab, ↓→ Schließen, ↑ Nach oben)
 
 [privacy]
 https_upgrade = true       # http:// aus der Adressleiste wird https://
-blocker = true             # Werbung blockieren (uBlock Origin)
+blocker = true             # Werbung blockieren (Engine von Brave)
 tracker_blocker = true     # Tracker blockieren
 update_lists = true   # Filterlisten alle zwei Tage neu laden (easylist.to und GitHub)
 clean_links = true         # utm_*, fbclid, gclid und ähnliche Tracking-Anhängsel aus Adressen und Links entfernen

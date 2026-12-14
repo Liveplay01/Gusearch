@@ -2,7 +2,7 @@
 import * as electron from 'electron'
 import { isOwnPage, noteIdOf, noteUrl, SETTINGS_URL } from '../core/address.ts'
 import { app, powerMonitor, screen as displays, clipboard, ClipboardItem, BaseWindow, Menu, dialog, nativeImage, WebContentsView, globalShortcut, ipcMain, nativeTheme, session, shell, protocol } from 'electron'
-import { appendFileSync, watch, readFileSync, readdirSync, existsSync, writeFileSync, mkdirSync, rmSync, renameSync, statSync } from 'node:fs'
+import { appendFileSync, watch, readFileSync, readdirSync, existsSync, writeFileSync, mkdirSync, copyFileSync, rmSync, renameSync, statSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { networkInterfaces } from 'node:os'
@@ -11,7 +11,7 @@ import { parseStartLinks, type StartLink } from '../core/start.ts'
 import { ApiServer } from './api.ts'
 import { PhoneServer } from './phone.ts'
 import { pickLanHost } from '../core/phone.ts'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { hasKey, loadConfig, migrateDefaults, patchToml, type Config, type Issue } from '../core/config.ts'
 import { ACTIONS, type ActionName } from '../core/actions.ts'
@@ -25,10 +25,10 @@ import { SCROLLBAR_CSS } from '../core/scrollbar.ts'
 import { paintToast, restackToast, type ToastPaint } from './toastview.ts'
 import { fullscreenCorners, paintCorners, restackCorners } from './corners.ts'
 import { translate } from '../ui/i18n.ts'
-import { DUSK_CSS, duskOn, toggleDusk } from '../core/dusk.ts'
+import { DUSK_CSS, PDF_VIEWER, duskOn, pdfDarkScript, toggleDusk } from '../core/dusk.ts'
 import { bookmarksToHtml, historyToJson } from '../core/exporter.ts'
 import { qrSvg } from '../core/qr.ts'
-import { addQuote, cleanNote, emptyNotes, imageLine, imagesOf, newNoteId, normalizePageKey, noteTitle, pageNotes, parseNotes, plainLines, putNote, setFolder, reconcile, removeNote, type NotesStore } from '../core/notes.ts'
+import { addQuote, cleanNote, emptyNotes, imageLine, imagesOf, newNoteId, normalizePageKey, noteFileName, noteMarkdown, noteTitle, pageNotes, parseNotes, plainLines, putNote, setFolder, reconcile, removeNote, type NotesStore } from '../core/notes.ts'
 import { createSnapshot, parseSnapshots, type Snapshot } from '../core/snapshots.ts'
 import { suggest } from '../core/suggest.ts'
 import { ALIASES } from '../core/actions.ts'
@@ -51,9 +51,9 @@ import { installMenus, menuPicked } from './menus.ts'
 import { cancelDownload, setupDownloads, togglePause, uniquePath, type Download } from './downloads.ts'
 import { Extensions } from './extensions.ts'
 import { storeExtension } from '../core/extid.ts'
-import { fitRect } from '../core/geometry.ts'
+import { fitRect, revealNext } from '../core/geometry.ts'
 import { Blocker } from './blocker.ts'
-import { syncUblock } from './adblock.ts'
+import { BraveBlocker, braveLiveName } from './brave.ts'
 import { CLAUDE_ID, claudePreloads, setupClaude } from './claude.ts'
 import { SyncService } from './sync.ts'
 import { Favicons } from './favicons.ts'
@@ -170,7 +170,9 @@ let readLater: ReadItem[] = []
 let snoozed: Snoozed[] = []
 let usage: Usage = {}
 let usageDirty = false
+let usageTimer: ReturnType<typeof setInterval> | undefined
 let lastExternal = '' // test runs only: the last link that asked to open another app
+let findCase = false // the find bar's "Aa" button, for next and previous as well
 const pendingPerms = new Map<number, { cb: (ok: boolean) => void; wcId: number; origin: string; perm: string; priv: boolean; shell?: Shell }>()
 let permSeq = 0
 let ws: Workspace = emptyWorkspace()
@@ -235,8 +237,10 @@ function applyConfigText(text: string): void {
     config = r.config
     config.keywords = withBuiltinKeywords(config.keywords, config.search.builtin_keywords)
     accels = (Object.keys(ACTIONS) as ActionName[]).flatMap((a) => { const p = parseAccel(config.keys[a]); return p ? [[a, p] as [ActionName, Accel]] : [] })
+    syncUsageTimer()
     applyTheme()
-    void syncAdblock()
+    if (app.isReady()) paintPdfs()
+    syncAdblock()
     applyShield()
     applyVpn()
     applyProxy()
@@ -274,14 +278,13 @@ function applyIcon(): void {
   if (!img.isEmpty()) win.setIcon(img)
 }
 
-// GUS_NO_UBO: tests of the built-in blocker, which private tabs and isolated spaces still use.
-const uboDir = process.env.GUS_NO_UBO ? '' : join(__dirname, 'ubo').replace('app.asar', 'app.asar.unpacked') // an extension must be real files
+// The blocker is Brave's engine (`npm run brave`); a checkout without it falls back to the Ghostery one in blocker.ts.
+const braveDir = join(__dirname, 'brave').replace('app.asar', 'app.asar.unpacked') // a native module must be a real file
+let braveActive = false
 const blocking = (): boolean => config.privacy.blocker || config.privacy.tracker_blocker
-/** Hands the two shield switches and the per-site exceptions to both blockers. */
-function syncAdblock(): Promise<void> {
-  if (!blocker) return Promise.resolve() // config read at start, before the window: createWindow calls this again
-  blocker.setEnabled(blocking())
-  return existsSync(uboDir) ? syncUblock(session.fromPartition('persist:main'), uboDir, { ads: config.privacy.blocker, trackers: config.privacy.tracker_blocker, off: blockerOffHosts, gpc: config.privacy.send_gpc, cookies: config.privacy.block_third_party_cookies, ua: engineUa }) : Promise.resolve()
+/** Hands the two shield switches to the blocker. Per-site exceptions are asked for with every request. */
+function syncAdblock(): void {
+  blocker?.setEnabled(blocking()) // no blocker yet: the config is read at start, createWindow calls this again
 }
 
 // One proxy for all sessions (pages, extensions and the browser's own requests); empty = the system's setting.
@@ -457,6 +460,29 @@ function paintCaption(): void {
   // No native caption overlay on Windows and Linux: the shell draws its own window buttons from the theme tokens. macOS keeps its traffic lights.
 }
 // Hover is not delivered over the shell's drag areas on Windows, so "the pointer is at the top edge" is read from the system cursor.
+// A hidden sidebar comes out while the pointer is at its edge. The page lies on top of our UI, so only main can see the pointer.
+const hiddenSides = new WeakMap<Electron.WebContents, { side: 'left' | 'right' | 'top' | null; open: boolean }>()
+let revealTimer: ReturnType<typeof setInterval> | undefined
+function watchHiddenSide(wc: Electron.WebContents, side: unknown): void {
+  const st = hiddenSides.get(wc) ?? { side: null, open: false }
+  st.side = side === 'left' || side === 'right' || side === 'top' ? side : null
+  if (!st.side) st.open = false
+  hiddenSides.set(wc, st)
+  const wanted = shells.some((s) => !s.win.isDestroyed() && hiddenSides.get(s.ui.webContents)?.side)
+  if (!wanted) { clearInterval(revealTimer); revealTimer = undefined; return }
+  revealTimer ??= setInterval(() => {
+    for (const s of shells) {
+      if (s.win.isDestroyed()) continue
+      const state = hiddenSides.get(s.ui.webContents)
+      if (!state?.side) continue
+      const size = state.side === 'top' ? 96 : (config.appearance.sidebar_width * config.appearance.ui_scale) / 100
+      const now = s.win.isFocused() && revealNext(state.open, state.side, displays.getCursorScreenPoint(), s.win.getContentBounds(), size)
+      if (now !== state.open) { state.open = now; s.ui.webContents.send('reveal', now) }
+    }
+  }, 120)
+  revealTimer.unref()
+}
+
 // Enter below 40 px from the top, leave beyond 64 px: no flicker at the border. Only runs while the setting is on.
 let nearTimer: ReturnType<typeof setTimeout> | undefined
 let near = false
@@ -564,7 +590,7 @@ function buildSiteInfo(): SiteInfoState | null {
     host: host || url,
     secure: url.startsWith('https:'),
     local: host === 'localhost' || host === '127.0.0.1' || url.startsWith('file:'),
-    blocked: !wc ? 0 : wc.session === session.fromPartition('persist:main') && existsSync(uboDir) ? -1 : blocker.blocked(wc.id), // -1: uBlock filters here and counts on its own button
+    blocked: wc ? blocker.blocked(wc.id) : 0,
     blockedHosts: wc ? blocker.top(wc.id) : [],
     hiddenElements: host ? hidden[host]?.length ?? 0 : 0,
     zoom: Math.round((wc?.getZoomFactor() ?? 1) * 100),
@@ -816,9 +842,11 @@ function openLib(): void {
 const uiHeld = new WeakSet<WebContentsView>()
 
 // ───── screens ─────
+let floatFor = 0 // the shell whose command bar floats over a page: what is entered there opens a new tab
 function setScreen(s: Screen, prefill?: string): void {
   if (s === 'browse') s = ownScreen() // what shows follows the tab in front
   screen = s
+  if (s !== 'command') floatFor = 0
   if (s === 'settings') tabs.openSettings()
   if (s === 'layout') openLib()
   else if (libWin && !libWin.isDestroyed() && libWin.isVisible()) libWin.hide()
@@ -860,9 +888,15 @@ function run(a: ActionName): void {
   const cur = tabs.current()
   switch (a) {
     case 'new_window': openSecondWindow(); break
-    case 'new_tab': tabs.deselect(); setScreen('command', ''); break // "Neuer Tab" lights up; the tab itself is made when an address is entered
+    case 'new_tab': { // "Neuer Tab" lights up; the tab itself is made when an address is entered
+      const over = config.tabs.new_tab === 'float' && !!cur && cur.url !== 'about:blank' && !isOwnPage(cur.url)
+      if (!over) tabs.deselect()
+      setScreen('command', '')
+      if (over) floatFor = ui.webContents.id
+      break
+    }
     case 'close_tab': if (tabs.active !== null) tabs.close(tabs.active); break
-    case 'focus_bar': setScreen('command', cur && cur.url !== 'about:blank' && !isOwnPage(cur.url) ? cur.url : ''); break
+    case 'focus_bar': floatFor = 0; setScreen('command', cur && cur.url !== 'about:blank' && !isOwnPage(cur.url) ? cur.url : ''); break
     case 'next_tab': tabs.cycle(1); break
     case 'prev_tab': tabs.cycle(-1); break
     case 'reload': tabs.reload(); break
@@ -901,7 +935,7 @@ function run(a: ActionName): void {
     case 'find_next':
     case 'find_prev': {
       const w = tabs.currentWc()
-      if (w && find.open && find.total) w.findInPage('', { forward: a === 'find_next', findNext: true })
+      if (w && find.open && find.total) w.findInPage('', { forward: a === 'find_next', findNext: true, matchCase: findCase })
       else run('find')
       break
     }
@@ -1007,10 +1041,10 @@ function savedToast(file: string): void {
   revealable.set(id, file)
   toast({ id, text: basename(file), done: true, ok: true, saved: true })
 }
-async function exportTo(title: string, name: string, ext: string, produce: () => string): Promise<void> {
+async function exportTo(title: string, name: string, ext: string, produce: (file: string) => string): Promise<void> {
   const r = await dialog.showSaveDialog(win as never, { title, defaultPath: join(app.getPath('downloads'), name), filters: [{ name: ext.toUpperCase(), extensions: [ext] }] })
   if (r.canceled || !r.filePath) return
-  try { writeFileSync(r.filePath, produce()); toast({ id: 'exp' + Date.now(), text: `Gespeichert: ${basename(r.filePath)}`, done: true, ok: false }) }
+  try { writeFileSync(r.filePath, produce(r.filePath)); toast({ id: 'exp' + Date.now(), text: `Gespeichert: ${basename(r.filePath)}`, done: true, ok: false }) }
   catch (e) { toast({ id: 'exp' + Date.now(), text: `Export fehlgeschlagen: ${e instanceof Error ? e.message : 'Datei nicht schreibbar'}`, done: true, ok: false }) }
 }
 
@@ -1174,6 +1208,16 @@ function tickUsage(): void {
   if (!host || !/^https?:/i.test(t!.url) || noHistoryHosts.some((h) => hostMatches(host, h))) return
   usage = addTime(usage, host, 10, new Date())
   usageDirty = true
+}
+function syncUsageTimer(): void {
+  const shouldTrack = config.privacy.screen_time && !!win && !win.isDestroyed() && win.isFocused() && !win.isMinimized()
+  if (shouldTrack && !usageTimer) {
+    usageTimer = setInterval(tickUsage, 10_000)
+    usageTimer.unref()
+  } else if (!shouldTrack && usageTimer) {
+    clearInterval(usageTimer)
+    usageTimer = undefined
+  }
 }
 const saveUsage = (): void => { if (usageDirty) { usageDirty = false; data.write('usage.json', JSON.stringify(usage)) } }
 function showScreenTime(): void {
@@ -1693,6 +1737,15 @@ async function runCommand(id: string): Promise<void> {
       else wc.reload() // inserted CSS cannot be taken back without the key; a reload starts clean
       return
     }
+    case 'view_phone':
+    case 'view_tablet': {
+      if (!wc) return
+      const size = { width: id === 'view_phone' ? 390 : 820, height: id === 'view_phone' ? 844 : 1180 }
+      const scale = Math.min(1, (win.getContentBounds().height - 80) / size.height)
+      wc.enableDeviceEmulation({ screenPosition: 'desktop', screenSize: size, viewPosition: { x: 0, y: 0 }, viewSize: size, deviceScaleFactor: 0, scale })
+      return
+    }
+    case 'view_reset': wc?.disableDeviceEmulation(); return
     case 'screenshot': {
       if (!wc) return
       const img = await wc.capturePage()
@@ -2167,7 +2220,7 @@ function registerIpc(): void {
     const text = str(input)
     const note = noteIdOf(text) // a note found by the search opens as a note tab
     if (note !== null) { if (cleanNote({ id: note, text: '' })) openNoteTab(note); return }
-    if (newTab === true) tabs.create(text, true)
+    if (newTab === true || floatFor === ui.webContents.id) tabs.create(text, true)
     else tabs.navigate(text)
     setScreen('browse')
   })
@@ -2194,8 +2247,9 @@ function registerIpc(): void {
     return { thumb: thumbs.get(t.id) ?? null, mb: kb ? Math.round(kb / 1024) : null, sleeping: t.sleeping }
   })
   on('suggest', (q) => warmUp(str(q, 512), suggest(str(q, 512), { tabs: tabs.list().filter((t) => !isOwnPage(t.url)), history: data.history, bookmarks: data.bookmarks, engine: config.search.engine, httpsUpgrade: config.privacy.https_upgrade, recent: config.start.recent, keywords: config.keywords, tabText: tabs.contentMap(), readLater, snoozed, collected: collectedRows(), downloads, memory: String(q).trim().startsWith('%') ? memoryMap() : undefined, now: Date.now() })))
-  on('find:start', (text) => { find = { open: true, active: 0, total: 0 }; tabs.find(str(text, 512)) })
-  on('find:next', (fwd) => { const t = tabs.currentWc(); if (t && find.total) t.findInPage('', { forward: fwd !== false, findNext: true }) })
+  on('find:start', (text, matchCase) => { find = { open: true, active: 0, total: 0 }; findCase = matchCase === true; tabs.stopFind(); tabs.find(str(text, 512), true, false, findCase) }) // a new search: Chromium keeps the case rule of a running one
+  on('find:next', (fwd) => { const t = tabs.currentWc(); if (t && find.total) t.findInPage('', { forward: fwd !== false, findNext: true, matchCase: findCase }) })
+  on('sidebar:hidden', (side) => watchHiddenSide(ui.webContents, side))
   on('find:stop', () => { find = { open: false, active: 0, total: 0 }; tabs.stopFind(); tabs.focusPage(); send('find', find) })
   on('config:set', (s, k, v) => setConfigValue(str(s, 40), str(k, 40), v))
   on('config:open', () => shell.openPath(configPath()))
@@ -2543,6 +2597,23 @@ function registerIpc(): void {
     if (n.quote) void tabs.currentWc()?.executeJavaScript(unmarkScript(n.id), true).catch(() => {})
     tabs.titleOwnPage(noteUrl(n.id), 'Neue Notiz')
   })
+  on('notes:copy', (id) => {
+    const n = notes.notes.find((x) => x.id === str(id, 80))
+    if (n) copied(noteMarkdown(n), imagesOf(n.text).length ? 'Notiz kopiert, Bilder nur beim Export' : 'Notiz kopiert')
+  })
+  // Pictures go into a folder beside the file, so the .md shows them anywhere.
+  on('notes:export', async (id) => {
+    const n = notes.notes.find((x) => x.id === str(id, 80))
+    if (!n) return
+    await exportTo('Notiz exportieren', `${noteFileName(n)}.md`, 'md', (file) => {
+      const folder = `${basename(file).replace(/\.md$/i, '')}-bilder`
+      return noteMarkdown(n, (name) => {
+        mkdirSync(join(dirname(file), folder), { recursive: true })
+        try { copyFileSync(data.path(`shots/${name}`), join(dirname(file), folder, name)) } catch {} // a synced note's picture stayed on the other device
+        return `${encodeURIComponent(folder).replace(/\(/g, '%28').replace(/\)/g, '%29')}/${name}`
+      })
+    })
+  })
   on('notes:image', (url) => { const s = str(url ?? '', 30_000_000); return /^data:image\/[a-z+]+;base64,/i.test(s) ? storeImage(nativeImage.createFromDataURL(s)) : '' })
   on('notes:typing', (on) => { noteTyping = on === true })
   on('notes:scroll', (id) => {
@@ -2586,7 +2657,8 @@ function registerIpc(): void {
     blockerOffHosts = covering.length ? blockerOffHosts.filter((x) => !covering.includes(x)) : toggleExempt(blockerOffHosts, host)
     data.write('blockeroff.json', JSON.stringify(blockerOffHosts))
     blocker.reset(wc.id)
-    void syncAdblock().then(() => wc.reload())
+    syncAdblock()
+    wc.reload()
     return buildSiteInfo()
   }
   // Right click on the VPN or blocker button: what it is doing now, and the switches for it.
@@ -2926,6 +2998,8 @@ function createWindow(): void {
   let state: SavedWindow & { windows?: SavedWindow[] } = {}
   try { state = JSON.parse(data.read('session.json') ?? '{}') } catch { /* unreadable session: start fresh */ }
 
+  braveActive = existsSync(join(braveDir, 'engine.bin'))
+  if (!braveActive) console.warn('blocker: Brave engine not built (`npm run brave`), using the Ghostery engine')
   const ses = session.fromPartition('persist:main')
   privSes = session.fromPartition('gusearch-private') // no "persist:" prefix: kept in memory only
   const configureSession = (s: Electron.Session, priv: boolean): Electron.Session => {
@@ -2937,8 +3011,7 @@ function createWindow(): void {
     s.setPermissionRequestHandler((wc, p, cb, details) => (wc ? askPermission(wc, p, (details as { requestingUrl?: string }).requestingUrl ?? '', priv, cb) : cb(false)))
     s.setPermissionCheckHandler((_wc, p, origin) => decide(p, originOf(origin), perms) === 'allow')
     setupDownloads(s, (t) => { send('toast', t) }, (id, p) => revealable.set(id, p), recordDownload, { dir: () => config.downloads.dir, ask: () => config.downloads.ask, sort: () => config.downloads.sort, parent: () => win, retry: (id, run) => toastActions.set(id, run) })
-    // uBlock applies these rules itself on its session: an app listener would switch its blocking off.
-    if (priv || s !== ses || !existsSync(uboDir)) setupHeaders(s, { engineUa, gpc: () => config.privacy.send_gpc, blockThirdPartyCookies: () => config.privacy.block_third_party_cookies })
+    setupHeaders(s, { engineUa, gpc: () => config.privacy.send_gpc, blockThirdPartyCookies: () => config.privacy.block_third_party_cookies })
     setupScreenShare(s)
     s.setSpellCheckerEnabled(spellLangs().length > 0)
     if (wantedProxy()) void s.setProxy(proxyConfig(wantedProxy())).catch(() => {})
@@ -2949,13 +3022,13 @@ function createWindow(): void {
   configureSession(ses, false)
   configureSession(privSes, true)
 
-  // With uBlock shipped, the built-in blocker only covers private tabs and isolated spaces (see adblock.ts).
-  blocker = new Blocker(existsSync(uboDir) ? [privSes] : [ses, privSes], () => { countBlocked(); pushBlockedSoon() }, (top) => isExempt(top, blockerOffHosts))
+  blocker = new (braveActive ? BraveBlocker : Blocker)([ses, privSes], () => { countBlocked(); pushBlockedSoon() }, (top) => isExempt(top, blockerOffHosts))
   blocker.setEnabled(blocking())
   // Load before any tab navigates, so not even the first request skips the filter. The shipped engine deserialises in tens of ms;
   // without it (no `npm run lists` yet) the lists are parsed from text, which takes seconds on the first start.
   try {
-    if (!blocker.load(join(__dirname, 'lists'), data.path('blocker.bin'), data.path('lists-live.bin'))) console.warn('blocker: no lists found, run `npm run lists`')
+    if (blocker instanceof BraveBlocker) blocker.loadBrave(braveDir, join(__dirname, 'lists', 'resources.json'), data.path(braveLiveName(braveDir)))
+    else if (!blocker.load(join(__dirname, 'lists'), data.path('blocker.bin'), data.path('lists-live.bin'))) console.warn('blocker: no lists found, run `npm run lists`')
   } catch (e) { console.error('blocker:', e) }
   T('blocker')
   claudePreloads(ses) // before and after the extension library
@@ -2966,7 +3039,6 @@ function createWindow(): void {
     selectTab: (wc) => { const s = shellOf(wc); if (s) within(s, () => tabs.activateByWc(wc)) },
     removeTab: (wc) => { const s = shellOf(wc); if (s) within(s, () => tabs.closeByWc(wc)) },
   })
-  ext.enableApis()
   claudePreloads(ses)
   claude = setupClaude(ses, {
     log: (line) => { try { appendFileSync(data.path('claude.log'), `${new Date().toISOString()} ${line}\n`) } catch { /* diagnosis only */ } },
@@ -2974,7 +3046,6 @@ function createWindow(): void {
     windowOf: (wc) => ext.windowOf(wc),
     setPanel: (wc, panel) => { const s = shellOf(wc); if (s) within(s, () => tabs.setSide(panel)) },
   })
-  if (existsSync(uboDir)) { void syncAdblock().then(() => { loadBlocks(); sendConfig() }) }
   void ext.load()?.then(() => { loadBlocks(); sendConfig() }).catch((e) => console.error('extensions:', e)) // each extension with a button becomes an item of its own
   setTimeout(() => { if (autoUpdateExtensions()) void ext.update().then((n) => { if (n) { loadBlocks(); sendConfig() } }).catch((e) => console.error('extensions update:', e)) }, 30_000)
   T('blocker+ext')
@@ -2987,6 +3058,12 @@ function createWindow(): void {
     return ses
   }
   const main = openWindow(state, true)
+  main.win.on('focus', syncUsageTimer)
+  main.win.on('blur', syncUsageTimer)
+  main.win.on('minimize', syncUsageTimer)
+  main.win.on('restore', syncUsageTimer)
+  main.win.on('closed', syncUsageTimer)
+  syncUsageTimer()
   api = makeApi()
   applyApi()
   openFromArgv(process.argv.slice(app.isPackaged ? 1 : 2))
@@ -3002,9 +3079,8 @@ function createWindow(): void {
   const skew = test ? Number(process.env.GUS_TEST_SKEW_MIN ?? 0) * 60_000 : 0
   setInterval(() => everyShell(() => { tabs.sleepIdle(Date.now() + skew); tabs.closeIdle(Date.now() + skew) }), test ? 500 : 60_000).unref()
   setInterval(() => { wakeSnoozed(); saveUsage() }, test ? 500 : 30_000).unref()
-  setInterval(tickUsage, 10_000).unref()
   wakeSnoozed() // what came due while the browser was closed
-  nativeTheme.on('updated', () => { everyShell(paintCaption); sendConfig() })
+  nativeTheme.on('updated', () => { everyShell(paintCaption); sendConfig(); paintPdfs() })
   if (config.tabs.restore_session && state.windows?.length) {
     for (const extra of state.windows) openWindow(extra, false)
     main.win.focus()
@@ -3016,7 +3092,7 @@ function scheduleListUpdates(): void {
   if (process.env.GUS_TEST_PORT) return
   const refresh = () => {
     if (!blocking() || !config.privacy.update_lists) return
-    void refreshLists(join(__dirname, 'lists'), data.path('lists-live.bin')).then((bin) => { if (bin) blocker.swap(bin) }).catch((e) => console.warn('lists:', e instanceof Error ? e.message : e))
+    void refreshLists(join(__dirname, 'lists'), data.path(braveActive ? braveLiveName(braveDir) : 'lists-live.bin'), braveActive ? braveDir : undefined).then((bin) => { if (bin) blocker.swap(bin) }).catch((e) => console.warn('lists:', e instanceof Error ? e.message : e))
   }
   setTimeout(refresh, 20_000).unref()
   setInterval(refresh, 6 * 3_600_000).unref()
@@ -3133,6 +3209,16 @@ function loadWidevine(): void {
 // Toolbar icons of extensions come as crx:// images. The scheme must be known before the app is ready; the library
 // that serves it is loaded later, so it cannot register it itself.
 protocol.registerSchemesAsPrivileged([{ scheme: 'crx', privileges: { standard: true, secure: true, bypassCSP: true, supportFetchAPI: true } }])
+
+// PDFs follow the dark theme (appearance.pdf_dark). The viewer is a frame of its own inside the tab.
+const pdfDark = (): boolean => !!config && config.appearance.pdf_dark && nativeTheme.shouldUseDarkColors
+const paintPdfFrame = (f: Electron.WebFrameMain): void => { if (f.url.startsWith(PDF_VIEWER)) void f.executeJavaScript(pdfDarkScript(pdfDark())).catch(() => {}) }
+function paintPdfs(): void {
+  for (const wc of electron.webContents.getAllWebContents()) if (!wc.isDestroyed()) wc.mainFrame.framesInSubtree.forEach(paintPdfFrame)
+}
+app.on('web-contents-created', (_e, wc) => {
+  wc.on('did-frame-finish-load', (_ev, _main, pid, rid) => { const f = electron.webFrameMain.fromId(pid, rid); if (f) paintPdfFrame(f) })
+})
 
 app.whenReady().then(async () => {
   applyStaged(app.getPath('userData')) // before any session opens its storage
