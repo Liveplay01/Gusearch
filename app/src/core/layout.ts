@@ -33,7 +33,7 @@ export const PARTS: readonly PartDef[] = [
   { id: 'ui-bookmark', icon: 'star', name: 'Lesezeichen-Stern', description: 'Aktuelle Seite als Lesezeichen speichern', el: 'btn-star', slot: 'topbar', order: 1600, slots: BARS, inline: true },
   { id: 'ui-menu', icon: 'more', name: 'Menü', description: 'Das Drei-Punkte-Menü: neuer Tab, Verlauf, Zoom, Drucken, Einstellungen', el: 'btn-menu', slot: 'topbar', order: 1700, slots: BARS, inline: true },
   { id: 'ui-spaces', icon: 'spaces', name: 'Spaces', description: 'Umschalter zwischen den Spaces', el: 'spaces', slot: 'sidebar', order: 0, slots: SIDE, inline: false },
-  { id: 'ui-profile', icon: 'user', name: 'Profil', description: 'Aktuelles Profil und Wechsel zwischen Arbeit und Privat', el: 'profile-switch', slot: 'sidebar', order: -10, slots: SIDE, inline: false },
+  { id: 'ui-profile', icon: 'user', name: 'Space-Wechsler', description: 'Aktueller Space und Wechsel ohne Neustart', el: 'profile-switch', slot: 'sidebar', order: -10, slots: SIDE, inline: false },
   { id: 'ui-pins', icon: 'pin', name: 'Angepinnte Seiten', description: 'Das Raster der Pins', el: 'pins', slot: 'sidebar', order: 10, slots: SIDE, inline: false },
   { id: 'ui-tabs', icon: 'tabs', name: 'Tabs', description: 'Liste der offenen Tabs mit „Neuer Tab“', el: 'tabs', slot: 'sidebar', order: 20, slots: SIDE, inline: false },
   { id: 'ui-new-note', icon: 'note', name: 'Neue Notiz', description: 'Ein leeres Blatt in einem Note-Tab öffnen', el: 'btn-new-note', slot: 'sidebar', order: 5050, slots: BARS, inline: true },

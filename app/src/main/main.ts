@@ -730,14 +730,9 @@ function relaunchArgs(id: string): string[] {
   return args
 }
 
-async function switchProfile(id: string): Promise<void> {
+function switchProfile(id: string): void {
   const target = profiles.list.find((p) => p.id === id)
   if (!validProfileId(id) || !target || id === profiles.active) return
-  const r = await dialog.showMessageBox(win as never, {
-    type: 'question', buttons: ['Abbrechen', 'Profil wechseln'], defaultId: 0, cancelId: 0,
-    message: `Zu „${target.name}“ wechseln?`, detail: 'Gusearch startet dafür neu. Offene Tabs bleiben im aktuellen Profil gespeichert.',
-  })
-  if (r.response !== 1) return
   profiles = { ...profiles, active: id }
   writeProfiles(profiles)
   restart(id)
@@ -756,10 +751,36 @@ function profileMenu(): void {
   Menu.buildFromTemplate([
     ...profiles.list.map((p) => ({
       label: p.name, type: 'radio' as const, checked: p.id === profiles.active,
-      click: () => { void switchProfile(p.id) },
+      click: () => switchProfile(p.id),
     })),
     { type: 'separator' },
     { label: 'Profile verwalten …', click: () => { setScreen('settings'); send('settings-page', 'profil') } },
+  ]).popup()
+}
+
+// ───── workspaces: the sidebar chip switches Spaces at once, without restart or confirmation ─────
+function showSpace(id: string): void {
+  tabs.setSpace(id)
+  if (screen !== 'browse') setScreen('browse')
+}
+
+function spaceMenu(): void {
+  const t = (s: string) => translate(config.appearance.language, s)
+  const current = tabs.currentSpace(ws.spaces[0]!.id)
+  Menu.buildFromTemplate([
+    ...ws.spaces.map((s) => ({ label: s.name, type: 'radio' as const, checked: s.id === current, click: () => showSpace(s.id) })),
+    { type: 'separator' },
+    { label: t('Neuer Space'), click: () => {
+      let n = ws.spaces.length + 1
+      while (ws.spaces.some((s) => s.name === `Space ${n}`)) n++
+      const r = addSpace(ws, `Space ${n}`)
+      if (r) { ws = r.w; saveWorkspace(); showSpace(r.id) }
+    } },
+    { label: t('Spaces verwalten …'), click: () => { setScreen('settings'); send('settings-page', 'tabs') } },
+    // profiles are separate browsers (own cookies and history), so only they still need a restart
+    ...(profiles.list.length > 1 ? [{ label: t('Profile'), submenu: profiles.list.map((p) => ({
+      label: p.name, type: 'radio' as const, checked: p.id === profiles.active, click: () => switchProfile(p.id),
+    })) }] : []),
   ]).popup()
 }
 
@@ -2089,7 +2110,8 @@ function registerIpc(): void {
   on('menu:pick', (id) => menuPicked(id === null ? null : num(id)))
   on('tab:new', () => { tabs.deselect(); setScreen('command', '') })
   on('tab:new-private', () => { tabs.create('about:blank', true, '', { priv: true }); setScreen('command', '') })
-  on('space:set', (id) => { if (ws.spaces.some((s) => s.id === id)) { tabs.setSpace(id as string); if (screen !== 'browse') setScreen('browse') } })
+  on('space:set', (id) => { if (ws.spaces.some((s) => s.id === id)) showSpace(id as string) })
+  on('space:menu', () => spaceMenu())
   on('space:add', (name) => { const r = addSpace(ws, str(name, 100)); if (r) { ws = r.w; saveWorkspace(); tabs.setSpace(r.id) } })
   on('space:rename', (id, name) => { ws = renameSpace(ws, str(id, 20), str(name, 100)); saveWorkspace() })
   on('space:remove', (id) => { const r = removeSpace(ws, str(id, 20)); if (r) { ws = r.w; everyShell(() => tabs.moveSpace(id as string, r.moveTo)); saveWorkspace() } })
