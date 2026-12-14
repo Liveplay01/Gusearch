@@ -39,8 +39,8 @@ export function sleepMinutesFor(configured: number, pressure: boolean): number {
 export function maxAwakeFor(configured: number, pressure: boolean): number {
   return pressure && configured > 0 ? Math.min(configured, PRESSURE_MAX_AWAKE) : configured
 }
-// A tab that has been in the background this long gets its caches dropped once (not again until it was in front again).
+// Under memory pressure, a background tab gets its caches dropped once per stay in the background.
 export const TRIM_AFTER_MS = 60_000
-export function needsTrim(t: { active: boolean; awake: boolean; lastActive: number; trimmedFor?: number }, now: number): boolean {
-  return t.awake && !t.active && t.trimmedFor !== t.lastActive && now - t.lastActive >= TRIM_AFTER_MS
+export function needsTrim(t: { active: boolean; awake: boolean; lastActive: number; trimmedFor?: number }, now: number, underMemoryPressure: boolean): boolean {
+  return underMemoryPressure && t.awake && !t.active && t.trimmedFor !== t.lastActive && now - t.lastActive >= TRIM_AFTER_MS
 }

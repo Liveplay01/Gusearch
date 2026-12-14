@@ -20,8 +20,9 @@ test('nightly updates are opt-in and accept a boolean setting', () => {
   assert.deepEqual(r.issues, [])
 })
 test('valid values apply', () => {
-  const r = loadConfig('[appearance]\naccent = "blue"\n[tabs]\nsleep_after_minutes = 5\n[keys]\nnew_tab = "Ctrl+Alt+N"')
+  const r = loadConfig('[appearance]\naccent = "blue"\n[tabs]\nauto_sleep = false\nsleep_after_minutes = 5\n[keys]\nnew_tab = "Ctrl+Alt+N"')
   assert.equal(r.config.appearance.accent, 'blue')
+  assert.equal(r.config.tabs.auto_sleep, false)
   assert.equal(r.config.tabs.sleep_after_minutes, 5)
   assert.equal(r.config.keys.new_tab, 'Ctrl+Alt+N')
   assert.deepEqual(r.issues, [])

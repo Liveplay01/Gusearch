@@ -22,7 +22,7 @@ export type Config = {
   start: { background: 'none' | 'dawn' | 'ocean' | 'forest' | 'dusk' | 'graphite' | 'image'; links: 'bookmarks' | 'custom' | 'off'; clock: boolean; shelf: boolean; recent: boolean }
   api: { enabled: boolean; port: number; allow_control: boolean; remote_debugging: boolean; debug_port: number }
   search: { engine: string; mail: string; translate: string; auto_translate: boolean; builtin_keywords: boolean }
-  tabs: { sleep_after_minutes: number; max_awake: number; restore_session: boolean; close_after_hours: number; auto_pip: boolean; mouse_gestures: boolean; new_tab: 'page' | 'float'; home: string; tidy_after_hours: number; pin_links: 'tab' | 'peek'; share_site_process: boolean }
+  tabs: { auto_sleep: boolean; sleep_after_minutes: number; max_awake: number; restore_session: boolean; close_after_hours: number; auto_pip: boolean; mouse_gestures: boolean; new_tab: 'page' | 'float'; home: string; tidy_after_hours: number; pin_links: 'tab' | 'peek'; share_site_process: boolean }
   privacy: { https_upgrade: boolean; blocker: boolean; tracker_blocker: boolean; clean_links: boolean; block_popups: boolean; proxy: string; update_lists: boolean; vpn: boolean; vpn_country: string; send_gpc: boolean; fingerprint_shield: boolean; block_third_party_cookies: boolean; clear_on_exit: boolean; screen_time: boolean; preconnect: boolean }
   web: { spellcheck: string }
   downloads: { dir: string; ask: boolean; sort: boolean }
@@ -92,10 +92,11 @@ const SCHEMA: Record<string, Record<string, Rule>> = {
     builtin_keywords: { t: 'bool', def: true },
   },
   tabs: {
+    auto_sleep: { t: 'bool', def: true },
     sleep_after_minutes: { t: 'int', min: 0, max: 1440, def: 10 },
     max_awake: { t: 'int', min: 0, max: 64, def: 8 },
     share_site_process: { t: 'bool', def: true },
-    restore_session: { t: 'bool', def: true },
+    restore_session: { t: 'bool', def: false },
     close_after_hours: { t: 'int', min: 0, max: 8760, def: 0 },
     auto_pip: { t: 'bool', def: false },
     mouse_gestures: { t: 'bool', def: true },
@@ -309,10 +310,14 @@ export function loadConfig(text: string): Loaded {
   return { config, issues, syntaxError: false }
 }
 
-// config.toml is written once on the first start, so it still carries the old defaults. Only a line exactly as we wrote it is
-// changed (the caller does this once): a setting somebody edited stays as it is.
-const OLD_DEFAULTS = [/^(fingerprint_shield = )false( # verfälscht)/m, /^(block_third_party_cookies = )false( +# Cookies nur an die Seite)/m]
-export const migrateDefaults = (text: string): string => OLD_DEFAULTS.reduce((t, re) => t.replace(re, '$1true$2'), text)
+// config.toml is written once on the first start, so it still carries the old defaults. Migrate only the exact old defaults;
+// notably, the prior restore_session=true default becomes opt-in.
+const OLD_DEFAULTS = [
+  /^(fingerprint_shield = )false( # verfälscht)/m,
+  /^(block_third_party_cookies = )false( +# Cookies nur an die Seite)/m,
+]
+export const migrateDefaults = (text: string): string =>
+  OLD_DEFAULTS.reduce((t, re) => t.replace(re, '$1true$2'), text).replace(/^(restore_session = )true(\s*)$/m, '$1false$2')
 
 export function literal(v: string | number | boolean): string {
   return typeof v === 'string' ? JSON.stringify(v) : String(v)
