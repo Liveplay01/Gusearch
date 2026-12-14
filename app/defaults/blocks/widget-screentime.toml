@@ -1,0 +1,6 @@
+name = "Bildschirmzeit"
+description = "Wie lange du heute wo warst"
+slot = "start"
+type = "widget"
+icon = "info"
+category = "Widgets"

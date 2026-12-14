@@ -22,8 +22,8 @@ export type Config = {
   start: { background: 'none' | 'dawn' | 'ocean' | 'forest' | 'dusk' | 'graphite' | 'image'; links: 'bookmarks' | 'custom' | 'off'; clock: boolean; shelf: boolean; recent: boolean }
   api: { enabled: boolean; port: number; allow_control: boolean; remote_debugging: boolean; debug_port: number }
   search: { engine: string; mail: string; translate: string; auto_translate: boolean; builtin_keywords: boolean }
-  tabs: { auto_sleep: boolean; sleep_after_minutes: number; max_awake: number; restore_session: boolean; close_after_hours: number; auto_pip: boolean; mouse_gestures: boolean; new_tab: 'page' | 'float'; home: string; tidy_after_hours: number; pin_links: 'tab' | 'peek'; share_site_process: boolean }
-  privacy: { https_upgrade: boolean; blocker: boolean; tracker_blocker: boolean; clean_links: boolean; block_popups: boolean; proxy: string; update_lists: boolean; vpn: boolean; vpn_country: string; send_gpc: boolean; fingerprint_shield: boolean; block_third_party_cookies: boolean; clear_on_exit: boolean; screen_time: boolean; preconnect: boolean }
+  tabs: { auto_sleep: boolean; sleep_after_minutes: number; max_awake: number; restore_session: boolean; sleep_pinned: boolean; close_after_hours: number; auto_pip: boolean; mouse_gestures: boolean; new_tab: 'page' | 'float'; home: string; tidy_after_hours: number; pin_links: 'tab' | 'peek'; share_site_process: boolean }
+  privacy: { https_upgrade: boolean; blocker: boolean; tracker_blocker: boolean; clean_links: boolean; block_popups: boolean; proxy: string; update_lists: boolean; vpn: boolean; vpn_country: string; send_gpc: boolean; fingerprint_shield: boolean; block_third_party_cookies: boolean; clear_on_exit: boolean; screen_time: boolean; preconnect: boolean; passwords: boolean }
   web: { spellcheck: string }
   downloads: { dir: string; ask: boolean; sort: boolean }
   update: { check: boolean; nightly: boolean; repo: string }
@@ -96,7 +96,8 @@ const SCHEMA: Record<string, Record<string, Rule>> = {
     sleep_after_minutes: { t: 'int', min: 0, max: 1440, def: 10 },
     max_awake: { t: 'int', min: 0, max: 64, def: 8 },
     share_site_process: { t: 'bool', def: true },
-    restore_session: { t: 'bool', def: false },
+    restore_session: { t: 'bool', def: true },
+    sleep_pinned: { t: 'bool', def: false },
     close_after_hours: { t: 'int', min: 0, max: 8760, def: 0 },
     auto_pip: { t: 'bool', def: false },
     mouse_gestures: { t: 'bool', def: true },
@@ -121,6 +122,7 @@ const SCHEMA: Record<string, Record<string, Rule>> = {
     clear_on_exit: { t: 'bool', def: false },
     screen_time: { t: 'bool', def: true },
     preconnect: { t: 'bool', def: true },
+    passwords: { t: 'bool', def: true },
   },
   start: {
     background: { t: 'enum', values: ['none', 'dawn', 'ocean', 'forest', 'dusk', 'graphite', 'image'], def: 'none' },
@@ -310,14 +312,15 @@ export function loadConfig(text: string): Loaded {
   return { config, issues, syntaxError: false }
 }
 
-// config.toml is written once on the first start, so it still carries the old defaults. Migrate only the exact old defaults;
-// notably, the prior restore_session=true default becomes opt-in.
+// config.toml is written once on the first start, so it still carries the old defaults. Migrate only the exact old defaults.
 const OLD_DEFAULTS = [
   /^(fingerprint_shield = )false( # verfälscht)/m,
   /^(block_third_party_cookies = )false( +# Cookies nur an die Seite)/m,
 ]
 export const migrateDefaults = (text: string): string =>
-  OLD_DEFAULTS.reduce((t, re) => t.replace(re, '$1true$2'), text).replace(/^(restore_session = )true(\s*)$/m, '$1false$2')
+  OLD_DEFAULTS.reduce((t, re) => t.replace(re, '$1true$2'), text)
+// Restoring the tabs became the default again. Applied once (main keeps a marker), so switching it off afterwards sticks.
+export const restoreTabsByDefault = (text: string): string => text.replace(/^(restore_session = )false\b/m, '$1true')
 
 export function literal(v: string | number | boolean): string {
   return typeof v === 'string' ? JSON.stringify(v) : String(v)

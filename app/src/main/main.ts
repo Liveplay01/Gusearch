@@ -1,6 +1,6 @@
 // Gusearch main process: window, UI view, config, shortcuts, IPC. Phase 1.
 import * as electron from 'electron'
-import { isOwnPage, noteIdOf, noteUrl, SETTINGS_URL } from '../core/address.ts'
+import { displayUrl, isOwnPage, noteIdOf, noteUrl, SETTINGS_URL } from '../core/address.ts'
 import { app, powerMonitor, screen as displays, clipboard, ClipboardItem, BaseWindow, Menu, dialog, nativeImage, WebContentsView, globalShortcut, ipcMain, nativeTheme, session, shell, protocol } from 'electron'
 import { appendFileSync, watch, readFileSync, readdirSync, existsSync, writeFileSync, mkdirSync, copyFileSync, rmSync, renameSync, statSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
@@ -13,7 +13,7 @@ import { PhoneServer } from './phone.ts'
 import { pickLanHost } from '../core/phone.ts'
 import { basename, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { hasKey, loadConfig, migrateDefaults, patchToml, type Config, type Issue } from '../core/config.ts'
+import { hasKey, loadConfig, migrateDefaults, restoreTabsByDefault, patchToml, type Config, type Issue } from '../core/config.ts'
 import { ACTIONS, type ActionName } from '../core/actions.ts'
 import { PRESETS, nearestPreset } from '../core/color.ts'
 import { msToNextMinute, scheduleDark } from '../core/schedule.ts'
@@ -43,11 +43,12 @@ import { addSnooze, dueAt, dueLabel, parseSnoozed, SNOOZE_LABELS, takeDue, type 
 import { addTime, dayKey, formatSpan, parseUsage, todayLine, topHosts, totalOf, type Usage } from '../core/usage.ts'
 import { windowTitle } from '../core/wintitle.ts'
 import { addRead, parseReadLater, removeRead, type ReadItem } from '../core/readlater.ts'
+import { forecastUrl, geoUrl, parseForecast, parseGeo, type Weather, type WidgetData, type WidgetRow } from '../core/widgets.ts'
 import { ALL_COMMANDS } from '../core/commands.ts'
 import { askCredentials, setupHeaders, setupScreenShare } from './webguard.ts'
 import { Data } from './data.ts'
 import { TabManager, type TabHost } from './tabs.ts'
-import { installMenus, menuPicked } from './menus.ts'
+import { askBox, askPicked, installMenus, menuPicked } from './menus.ts'
 import { cancelDownload, setupDownloads, togglePause, uniquePath, type Download } from './downloads.ts'
 import { Extensions } from './extensions.ts'
 import { storeExtension } from '../core/extid.ts'
@@ -71,7 +72,8 @@ import { parseBlock, parsePlacement, placeBlock, SLOTS, TEMPLATE, validId, type 
 import { PARTS, allowedIn, partById } from '../core/layout.ts'
 import { addHidden, cssFor, resetHidden, validSelector, type HiddenRules } from '../core/hide.ts'
 import { ASKABLE, decide, forget, forgetOrigin, originOf, remember, type Remembered } from '../core/permissions.ts'
-import { parseBookmarks, mergeBookmarks } from '../core/importer.ts'
+import { parseBookmarks, mergeBookmarks, type Found } from '../core/importer.ts'
+import { cleanFolder, folderPaths, folderPins, freeFolderName, importPins, moveFolder, placePin, removeFolder, renameFolder, type PinPlace } from '../core/pins.ts'
 import { parseArcSidebar, applyArc, summarizeArcImport } from '../core/arcimport.ts'
 import { findArcSidebar } from './arcfile.ts'
 import { bump, parseStats, roll, type Stats } from '../core/stats.ts'
@@ -81,7 +83,7 @@ import { parseCookies, toSetDetails, type Cookie } from '../core/cookiefile.ts'
 import { openBridge, type Bridge } from './cookiebridge.ts'
 import { applyStaged, readStorage, stageStorage, type StorageFiles } from './logins.ts'
 import { hostMatches, rulesFor } from '../core/sites.ts'
-import { addSplitPin, addPin, addSpace, emptyWorkspace, MAX_ESSENTIALS, neighbourSpace, parseWorkspace, removePin, removeSpace, renameSpace, setEssential, setPinUrl, setSpaceColor, setSpaceSearchEngine, setSpaceSleepAfter, toggleSpaceIsolation, type Workspace } from '../core/spaces.ts'
+import { addSplitPin, addPin, newPin, addSpace, emptyWorkspace, MAX_ESSENTIALS, neighbourSpace, parseWorkspace, removePin, removeSpace, renameSpace, setEssential, setPinUrl, setSpaceColor, setSpaceSearchEngine, setSpaceSleepAfter, toggleSpaceIsolation, type Workspace } from '../core/spaces.ts'
 import { newerRelease, releaseApi } from '../core/update.ts'
 import { defaultState, isGusearchDefault, parseUserChoice, PROGID, resetTrap } from '../core/defaultbrowser.ts'
 import { drmService } from '../core/drm.ts'
@@ -91,7 +93,7 @@ import { exemptHost, isExempt, MAX_EXEMPT, toggleExempt } from '../core/exempt.t
 import { underPressure } from '../core/tabs.ts'
 import { preconnectTarget } from '../core/preconnect.ts'
 import { activeProfile, addProfile, DEFAULT_PROFILE_ID, emptyProfiles, parseProfiles, profileFromArgs, removeProfile, renameProfile, setProfileColor, validProfileId, type Profiles } from '../core/profiles.ts'
-import type { Suggestion, ApiInfo, BlockInfo, ConfigState, DefaultBrowserState, FindState, InvokeChannel, NotesPayload, PermissionPrompt, ProfileState, Screen, SiteInfoState, StartData, Toast, NoteRow } from '../shared/types.ts'
+import type { Suggestion, ApiInfo, BlockInfo, ConfigState, DefaultBrowserState, FindState, InvokeChannel, NotesPayload, PermissionPrompt, ProfileState, Screen, SiteInfoState, StartData, Toast, NoteRow, DragItem, DropTarget } from '../shared/types.ts'
 
 // Only what the shell itself needs; the tokens live in ui/tokens.css. Duplicated here for the native caption buttons.
 const CHROME = { light: { bg: '#F6F6F7', fg: '#1D1D1F' }, dark: { bg: '#0F0D0B', fg: '#EDE8E0' } }
@@ -185,7 +187,7 @@ let find: FindState = { open: false, active: 0, total: 0 }
 // ───── windows ─────
 // Everything below talks about "the window": win, ui, tabs, screen, find. With a second window these point at the one that
 // is meant: the focused one, or the one an event, a key or a message came from.
-type Shell = { win: BaseWindow; ui: WebContentsView; tabs: TabManager; screen: Screen; find: FindState; cssKey?: string; title: string }
+type Shell = { win: BaseWindow; ui: WebContentsView; tabs: TabManager; screen: Screen; find: FindState; cssKey?: string; title: string; priv?: boolean }
 const shells: Shell[] = []
 let here: Shell | undefined // the window `win`, `ui`, `tabs` belong to right now
 let focused: Shell | undefined
@@ -319,7 +321,7 @@ function applyWebRtc(): void {
 // The seed is new each run, so the noise a site sees changes between runs and cannot be used to recognise a returning visitor.
 const shieldSeed = randomBytes(4).readUInt32BE()
 const shieldIds = new Map<Electron.Session, string>()
-setupPasswords({ data: () => data, win: () => win, isPrivate: (s) => s === privSes, say: (text) => toast({ id: 'pw' + Date.now(), text, done: true, ok: false }) })
+setupPasswords({ enabled: () => config.privacy.passwords, data: () => data, win: () => win, isPrivate: (s) => s === privSes, say: (text) => toast({ id: 'pw' + Date.now(), text, done: true, ok: false }) })
 ipcMain.on('signin:ua', (e) => { e.returnValue = signInUa(e.senderFrame?.url ?? '', engineUa) })
 ipcMain.on('notify:undecided', (e) => { e.returnValue = decide('notifications', originOf(e.senderFrame?.url ?? ''), perms) === 'ask' })
 // Not on Google's sign-in: a disguised machine there ends in a CAPTCHA.
@@ -698,11 +700,19 @@ const pushWindowTabs = () => {
   const st = tabs.state()
   const title = windowTitle(st.tabs.find((t) => t.id === st.active))
   if (title !== lastWindowTitle && win && !win.isDestroyed()) { lastWindowTitle = title; win.setTitle(title) }
-  send('tabs', { ...st, spaces: ws.spaces, pins: ws.pins, space: tabs.currentSpace(ws.spaces[0]!.id) })
+  const priv = !!here?.priv // a private window has no pins
+  send('tabs', { ...st, priv, spaces: ws.spaces, pins: priv ? [] : ws.pins, space: tabs.currentSpace(ws.spaces[0]!.id) })
   if (st.tabs.some((t) => t.sleeping)) hintOnce('sleep', 'Ein Tab schläft jetzt und braucht keinen Speicher. Ein Klick weckt ihn.')
   saveSessionSoon()
 }
 const saveWorkspace = () => { data.write('workspace.json', JSON.stringify(ws, null, 1)); pushTabs(); sync?.kick(); updateJumpList() }
+/** Imported bookmarks as pinned tabs of the space in front, folders kept. */
+function pinImported(list: Found[]): number {
+  const r = importPins(ws, tabs.currentSpace(ws.spaces[0]!.id), list)
+  ws = r.w
+  saveWorkspace()
+  return r.added
+}
 let blockedTimer: NodeJS.Timeout | undefined
 // Blocked requests arrive in bursts; one UI update per half second is enough.
 const pushBlockedSoon = () => { blockedTimer ??= setTimeout(() => { blockedTimer = undefined; pushTabs() }, 500) }
@@ -726,10 +736,8 @@ const reveal = (p: string) => { if (existsSync(p)) shell.showItemInFolder(p); el
 const tell = (text: string) => toast({ id: 'say' + Date.now(), text, done: true, ok: false })
 const copied = (text: string, done = 'Adresse kopiert') => { clipboard.writeText(text); tell(done) }
 // The palette runs with one Enter: what cannot be taken back asks first.
-const sure = (message: string, detail: string, yes: string): boolean => {
-  const t = (s: string) => translate(config.appearance.language, s)
-  return dialog.showMessageBoxSync(win as never, { type: 'question', buttons: [t(yes), t('Abbrechen')], defaultId: 1, cancelId: 1, title: t(message), message: t(message), detail: t(detail) }) === 0
-}
+const sure = async (message: string, detail: string, yes: string): Promise<boolean> =>
+  (await askBox({ buttons: [yes, 'Abbrechen'], defaultId: 1, cancelId: 1, message, detail })).response === 0
 
 // Auto-update: quiet checks, background download, silent install on exit. The menu entry stays as a manual check.
 const updater = new Updater({
@@ -912,7 +920,7 @@ function run(a: ActionName): void {
     case 'focus_mode': send('focus'); break
     case 'link_hints': { const wc = tabs.currentWc(); if (wc && /^https?:/i.test(wc.getURL())) { wc.focus(); void wc.executeJavaScript(linkHintsScript(hintLabels(120)), true).then((r) => { if (r === 'none') tell('Keine Links auf dieser Seite') }).catch(() => null) } break }
     case 'reopen_tab': tabs.reopen(); break
-    case 'private_tab': tabs.create('about:blank', true, '', { priv: true }); setScreen('command', ''); break
+    case 'private_tab': openPrivate(); break
     case 'print': {
       const wc = tabs.currentWc()
       if (!wc || screen !== 'browse' || tabs.current()?.error) tell('Hier gibt es nichts zu drucken. Drucken geht auf Webseiten')
@@ -979,7 +987,8 @@ function togglePin(tabId: number): void {
   if (!t || t.priv || isOwnPage(t.url)) return
   if (t.pinId) { const pid = t.pinId; ws = removePin(ws, pid); unpinEverywhere(pid) }
   else {
-    const r = addPin(ws, t.spaceId, t.url, t.title)
+    let r = addPin(ws, t.spaceId, t.url, t.title)
+    if (r && tabs.tabForPin(r.pin.id) !== undefined) r = newPin(r.w, t.spaceId, t.url, t.title) // that pin has its tab already: a second one would hide this one
     if (!r) return
     ws = r.w
     tabs.setPin(tabId, r.pin.id)
@@ -992,17 +1001,133 @@ function unpinEverywhere(pinId: string): void {
 }
 
 function toggleEssential(pinId: string, on: boolean): void {
-  const tid = tabs.tabForPin(pinId)
-  const spaceId = tabs.currentSpace(ws.spaces[0]!.id)
-  const next = setEssential(ws, pinId, on, spaceId)
-  if (!next) { toast({ id: 'ess' + Date.now(), text: `Essentials sind voll (höchstens ${MAX_ESSENTIALS})`, done: true, ok: false }); return }
-  const home = ws.pins.find((p) => p.id === pinId)!.spaceId
+  if (movePinTo(pinId, { essential: on, spaceId: tabs.currentSpace(ws.spaces[0]!.id) })) saveWorkspace()
+}
+
+// ───── moving between essentials, pinned tabs, folders, groups and tabs ─────
+const spaceInFront = (): string => tabs.currentSpace(ws.spaces[0]!.id)
+const essentialsFull = (): void => toast({ id: 'ess' + Date.now(), text: `Essentials sind voll (höchstens ${MAX_ESSENTIALS})`, done: true, ok: false })
+
+/** A pin changes its place; its open tab follows. */
+function movePinTo(pinId: string, to: PinPlace): boolean {
+  const pin = ws.pins.find((p) => p.id === pinId)
+  if (!pin) return false
+  const next = placePin(ws, pinId, to)
+  if (!next) { if (to.essential) essentialsFull(); return false }
   ws = next
-  if (tid !== undefined) {
-    if (!on) tabs.follow(tid, spaceId) // the pin lands in this space, its tab too
-    if (ws.spaces.find((s) => s.id === (on ? home : spaceId))?.isolated) tabs.recreateView(tid)
+  const tid = tabs.tabForPin(pinId)
+  if (tid !== undefined && (!!pin.essential !== !!to.essential || pin.spaceId !== to.spaceId)) {
+    if (!to.essential) tabs.follow(tid, to.spaceId) // the pin lands in this space, its tab too
+    if (ws.spaces.find((s) => s.id === (to.essential ? to.spaceId : pin.spaceId))?.isolated) tabs.recreateView(tid)
+  }
+  return true
+}
+
+/** An open tab becomes a pin at the given place. */
+function pinTab(tabId: number, to: PinPlace): boolean {
+  const t = tabs.list().find((x) => x.id === tabId)
+  if (!t || t.priv || !/^https?:/i.test(t.url)) { toast({ id: 'pin' + Date.now(), text: 'Dieser Tab lässt sich nicht anpinnen', done: true, ok: false }); return false }
+  const made = newPin(ws, t.spaceId, t.url, t.customTitle || t.title)
+  const next = made && placePin(made.w, made.pin.id, to)
+  if (!made || !next) { if (to.essential) essentialsFull(); return false }
+  ws = next
+  tabs.setPin(tabId, made.pin.id)
+  if (to.essential && ws.spaces.find((s) => s.id === t.spaceId)?.isolated) tabs.recreateView(tabId)
+  return true
+}
+
+/** A pin becomes a normal tab of the space in front: its open tab, or a sleeping one. */
+function unpinToTab(pinId: string): number | undefined {
+  const pin = ws.pins.find((p) => p.id === pinId)
+  if (!pin) return undefined
+  const spaceId = spaceInFront()
+  let tid = tabs.tabForPin(pinId)
+  if (tid === undefined) tid = tabs.createSleeping(pin.url, pin.title, pin.essential ? spaceId : pin.spaceId)
+  else if (pin.essential) tabs.follow(tid, spaceId)
+  unpinEverywhere(pinId)
+  ws = removePin(ws, pinId)
+  if (pin.essential && ws.spaces.find((s) => s.id === spaceId)?.isolated) tabs.recreateView(tid)
+  return tid
+}
+
+// Tabs land in front of `before`, or in a group.
+function placeTabs(ids: number[], to: { before?: number; group?: string }): void {
+  for (const id of ids) {
+    tabs.move(id, to.before ?? null)
+    if (to.group) tabs.groupTab(id, to.group)
+  }
+}
+
+function moveItem(item: DragItem, to: DropTarget): void {
+  if (here?.priv) { // no pins in a private window: tabs and groups only
+    if (to.zone !== 'tabs') return
+  }
+  const spaceId = spaceInFront()
+  if (item.kind === 'tab') {
+    if (to.zone === 'tabs') placeTabs([item.id], to)
+    else pinTab(item.id, to.zone === 'essential' ? { essential: true, spaceId, before: to.before } : { spaceId, folder: to.folder, before: to.before })
+  } else if (item.kind === 'pin') {
+    if (to.zone === 'tabs') { const tid = unpinToTab(item.id); if (tid !== undefined) placeTabs([tid], to) }
+    else movePinTo(item.id, to.zone === 'essential' ? { essential: true, spaceId, before: to.before } : { spaceId, folder: to.folder, before: to.before })
+  } else if (item.kind === 'group') {
+    const g = tabs.groupList().find((x) => x.id === item.id)
+    if (!g) return
+    if (to.zone === 'tabs') { if (!to.group) tabs.moveGroupBefore(g.id, to.before ?? null); return }
+    if (to.zone !== 'pinned') return // a folder cannot be an essential
+    const folder = [...to.folder, freeFolderName(ws, g.spaceId, to.folder, g.name || 'Ordner')]
+    for (const id of tabs.membersOf(g.id)) pinTab(id, { spaceId: g.spaceId, folder, before: to.before })
+  } else {
+    if (to.zone === 'pinned') ws = moveFolder(ws, spaceId, item.path, to.folder, to.before)
+    else if (to.zone === 'tabs') {
+      const ids = folderPins(ws, spaceId, item.path).flatMap((p) => unpinToTab(p.id) ?? [])
+      if (!ids.length) return
+      placeTabs(ids, to)
+      if (!to.group) { // the folder stays together: as the group it landed in, or as one of its own
+        const gid = tabs.groupOf(ids[0]!)?.id ?? tabs.groupTab(ids[0]!, null)
+        if (!gid) return
+        const fresh = tabs.membersOf(gid).length === 1
+        for (const id of ids) tabs.groupTab(id, gid)
+        if (fresh) tabs.renameGroup(gid, item.path[item.path.length - 1]!)
+      }
+    } else return
   }
   saveWorkspace()
+}
+
+// What the sidebar sends is checked before it is believed.
+function dragItemOf(v: unknown): DragItem {
+  const o = v as { kind?: unknown; id?: unknown; path?: unknown }
+  if (o?.kind === 'tab') return { kind: 'tab', id: num(o.id) }
+  if (o?.kind === 'pin' || o?.kind === 'group') return { kind: o.kind, id: str(o.id, 20) }
+  if (o?.kind === 'folder') return { kind: 'folder', path: cleanFolder(o.path) }
+  throw new Error('bad argument')
+}
+function dropTargetOf(v: unknown): DropTarget {
+  const o = v as { zone?: unknown; before?: unknown; folder?: unknown; group?: unknown }
+  const before = o?.before === undefined ? undefined : o.before
+  if (o?.zone === 'essential') return { zone: 'essential', ...(before === undefined ? {} : { before: str(before, 20) }) }
+  if (o?.zone === 'pinned') return { zone: 'pinned', folder: cleanFolder(o.folder), ...(before === undefined ? {} : { before: str(before, 20) }) }
+  if (o?.zone === 'tabs') return { zone: 'tabs', ...(before === undefined ? {} : { before: num(before) }), ...(o.group === undefined ? {} : { group: str(o.group, 20) }) }
+  throw new Error('bad argument')
+}
+
+/** "In Ordner": a new one, none, or an existing one of this space. */
+function folderSubmenu(spaceId: string, current: string[] | undefined, go: (folder: string[]) => void): Electron.MenuItemConstructorOptions[] {
+  const here_ = JSON.stringify(current ?? [])
+  return [
+    { label: 'Neuer Ordner', click: () => { const path = [freeFolderName(ws, spaceId, [])]; go(path); send('folder-rename', { path }) } },
+    ...(current?.length ? [{ label: 'Aus Ordner entfernen', click: () => go([]) }] : []),
+    ...folderPaths(ws, spaceId).filter((p) => JSON.stringify(p) !== here_).map((p) => ({ label: p.join(' / '), click: () => go(p) })),
+  ]
+}
+
+/** "In Tab-Gruppe" for a pin: it becomes a tab of that group. */
+function pinToGroupSubmenu(pinId: string): Electron.MenuItemConstructorOptions[] {
+  const spaceId = spaceInFront()
+  return [
+    { label: 'Neue Gruppe', click: () => { const tid = unpinToTab(pinId); if (tid === undefined) return; const g = tabs.groupTab(tid, null); saveWorkspace(); if (g) send('group-rename', { id: g, name: '' }) } },
+    ...tabs.groupList().filter((g) => g.spaceId === spaceId).map((g) => ({ label: g.name || 'Gruppe', click: () => moveItem({ kind: 'pin', id: pinId }, { zone: 'tabs', group: g.id }) })),
+  ]
 }
 
 const aliasAccels: [ActionName, Accel][] = ALIASES.flatMap(([k, a]) => { const p = parseAccel(k); return p ? [[a, p] as [ActionName, Accel]] : [] })
@@ -1120,7 +1245,7 @@ function loginSessions(): { space?: string; ses: Electron.Session }[] {
   return [{ ses: session.fromPartition('persist:main') }, ...ws.spaces.filter((s) => s.isolated).map((s) => ({ space: s.name, ses: session.fromPartition(`persist:space-${s.id}`) }))]
 }
 async function exportLogins(): Promise<void> {
-  const r = await dialog.showMessageBox(win as never, { type: 'warning', buttons: ['Abbrechen', 'Alles', 'Nur Cookies'], defaultId: 0, cancelId: 0, message: 'Anmeldungen unverschlüsselt speichern?', detail: 'Wer die Datei hat, ist auf deinen Websites als du angemeldet. Gib sie nicht weiter und lösche sie nach dem Import.\n\n„Alles“: Cookies und Website-Speicher, für ein anderes Gusearch.\n„Nur Cookies“: Format der Cookie-Editoren.' })
+  const r = await askBox({ type: 'warning', buttons: ['Abbrechen', 'Alles', 'Nur Cookies'], defaultId: 0, cancelId: 0, message: 'Anmeldungen unverschlüsselt speichern?', detail: 'Wer die Datei hat, ist auf deinen Websites als du angemeldet. Gib sie nicht weiter und lösche sie nach dem Import.\n\n„Alles“: Cookies und Website-Speicher, für ein anderes Gusearch.\n„Nur Cookies“: Format der Cookie-Editoren.' })
   if (r.response === 0) return
   const all = r.response === 1
   const cookies: object[] = []
@@ -1152,7 +1277,7 @@ async function importLogins(file: string): Promise<void> {
     return
   }
   if (!storage.length) return importCookies(() => parseCookies(text))
-  const ask = await dialog.showMessageBox(win as never, { type: 'warning', buttons: ['Abbrechen', 'Importieren und neu starten'], defaultId: 0, cancelId: 0, message: 'Anmeldungen übernehmen?', detail: 'Der Website-Speicher dieses Profils wird durch den aus der Datei ersetzt. Gusearch startet danach neu. Nimm nur Dateien, die du selbst exportiert hast.' })
+  const ask = await askBox({ type: 'warning', buttons: ['Abbrechen', 'Importieren und neu starten'], defaultId: 0, cancelId: 0, message: 'Anmeldungen übernehmen?', detail: 'Der Website-Speicher dieses Profils wird durch den aus der Datei ersetzt. Gusearch startet danach neu. Nimm nur Dateien, die du selbst exportiert hast.' })
   if (ask.response !== 1) return
   try {
     const r = await setCookies(parseCookies(text), () => session.fromPartition('persist:main'))
@@ -1162,7 +1287,7 @@ async function importLogins(file: string): Promise<void> {
       return [{ partition: sp ? `space-${sp.id}` : 'main', files: files as StorageFiles }]
     })
     stageStorage(app.getPath('userData'), parts)
-    if (r.homeless.size) await dialog.showMessageBox(win as never, { type: 'info', message: 'Nicht alles übernommen', detail: homelessText(r.homeless).trim() })
+    if (r.homeless.size) await askBox({ type: 'info', message: 'Nicht alles übernommen', detail: homelessText(r.homeless).trim() })
     restart(profiles.active)
   } catch (e) {
     toast({ id: 'ck' + Date.now(), text: `Import fehlgeschlagen: ${e instanceof Error ? e.message : 'Datei nicht lesbar'}`, done: true, ok: false })
@@ -1196,7 +1321,7 @@ function wakeSnoozed(): void {
   if (!due.length) return
   snoozed = rest
   saveSnoozed()
-  for (const s of due) tabs.create(s.url, false, s.title, s.spaceId ? { spaceId: s.spaceId } : undefined)
+  inNormalWindow(() => { for (const s of due) tabs.create(s.url, false, s.title, s.spaceId ? { spaceId: s.spaceId } : undefined) })
   toast({ id: 'snzback' + Date.now(), text: due.length === 1 ? `Zurück: ${due[0]!.title || due[0]!.url}` : `${due.length} zurückgestellte Tabs sind wieder da`, done: true, ok: false })
 }
 // Screen time: every 10 s the active page of a focused window earns 10 s, unless the computer has been idle for two minutes. Never private tabs, never a host without history.
@@ -1272,7 +1397,7 @@ function askExternal(url: string): void {
   if (askingExternal) return
   askingExternal = true
   const shown = url.length > 300 ? url.slice(0, 300) + '…' : url
-  void dialog.showMessageBox(win as never, { type: 'question', buttons: ['Öffnen', 'Abbrechen'], defaultId: 1, cancelId: 1, noLink: true, title: 'Andere App öffnen?', message: `Diese Seite möchte „${schemeName(url)}“ öffnen.`, detail: shown })
+  void askBox({ type: 'question', buttons: ['Öffnen', 'Abbrechen'], defaultId: 1, cancelId: 1, noLink: true, title: 'Andere App öffnen?', message: `Diese Seite möchte „${schemeName(url)}“ öffnen.`, detail: shown })
     .then((r) => { if (r.response === 0 && classifyScheme(url) === 'ask') void shell.openExternal(url) })
     .finally(() => { askingExternal = false })
 }
@@ -1323,12 +1448,12 @@ async function importExtensions(): Promise<void> {
   const have = new Set(ext.list().map((e) => e.id))
   const found = browserImport.detect().map((src) => ({ src, list: browserImport.extensionsOf(src).filter((e) => !have.has(e.id)) })).filter((x) => x.list.length)
   if (!found.length) return say('Keine weiteren passenden Erweiterungen in anderen Browsern gefunden')
-  const pick = found.length === 1 ? 0 : (await dialog.showMessageBox(win as never, {
+  const pick = found.length === 1 ? 0 : (await askBox({
     type: 'question', message: 'Erweiterungen aus welchem Browser?', buttons: ['Abbrechen', ...found.map((x) => `${x.src.name} (${x.list.length})`)], cancelId: 0, noLink: true,
   })).response - 1
   const from = found[pick]
   if (!from) return
-  const ok = await dialog.showMessageBox(win as never, {
+  const ok = await askBox({
     type: 'question', buttons: ['Abbrechen', 'Installieren'], defaultId: 0, cancelId: 0, noLink: true,
     message: `${from.list.length} Erweiterungen aus ${from.src.name} installieren?`,
     detail: `${from.list.map((e) => e.name).join('\n')}\n\nSie werden neu aus dem Chrome Web Store geladen. Ihre Einstellungen und Anmeldungen kommen nicht mit.`,
@@ -1456,9 +1581,8 @@ async function runCommand(id: string): Promise<void> {
         const m = mergeBookmarks(data.bookmarks.all(), parseBookmarks(text, Date.now()))
         data.bookmarks.load(m.list)
         data.saveBookmarks()
-        sync?.kick()
-        pushTabs()
-        send('toast', { id: 'imp' + Date.now(), text: `${m.added} Lesezeichen importiert`, done: true, ok: false })
+        const pinned = pinImported(parseBookmarks(text, Date.now()))
+        send('toast', { id: 'imp' + Date.now(), text: `${m.added} Lesezeichen importiert, ${pinned} angepinnt`, done: true, ok: false })
       } catch (e) {
         send('toast', { id: 'imp' + Date.now(), text: `Import fehlgeschlagen: ${e instanceof Error ? e.message : 'Datei nicht lesbar'}`, done: true, ok: false })
       }
@@ -1493,7 +1617,7 @@ async function runCommand(id: string): Promise<void> {
         const arc = parseArcSidebar(text)
         if (!arc.length) throw new Error('Keine Spaces oder Tabs in der Datei gefunden')
         const preview = summarizeArcImport(arc)
-        const choice = await dialog.showMessageBox(win as never, {
+        const choice = await askBox({
           type: 'info',
           title: 'Arc-Import prüfen',
           message: `${preview.spaces} Spaces, ${preview.pins} Pins und ${preview.openTabs} offene Tabs gefunden.`,
@@ -1603,7 +1727,7 @@ async function runCommand(id: string): Promise<void> {
       try { text = readFileSync(f, 'utf8').slice(0, 2_000_000) } catch { toast({ id: 'lk' + Date.now(), text: 'Datei nicht lesbar', done: true, ok: false }); return }
       const u = unpackLook(text)
       if (!u.ok) { toast({ id: 'lk' + Date.now(), text: u.error, done: true, ok: false }); return }
-      const ask = await dialog.showMessageBox(win as never, { type: 'question', buttons: ['Übernehmen', 'Abbrechen'], defaultId: 1, cancelId: 1, title: 'Look importieren', message: `Look „${u.pack.name}“ übernehmen?`, detail: `Enthält: ${u.summary}. Deine jetzigen Einstellungen für Aussehen werden überschrieben. Die Datei kann nur Aussehen enthalten, keine Skripte.` })
+      const ask = await askBox({ type: 'question', buttons: ['Übernehmen', 'Abbrechen'], defaultId: 1, cancelId: 1, title: 'Look importieren', message: `Look „${u.pack.name}“ übernehmen?`, detail: `Enthält: ${u.summary}. Deine jetzigen Einstellungen für Aussehen werden überschrieben. Die Datei kann nur Aussehen enthalten, keine Skripte.` })
       if (ask.response !== 0) return
       let next = configText
       const pack = u.pack
@@ -1708,12 +1832,12 @@ async function runCommand(id: string): Promise<void> {
     case 'open_config': void shell.openPath(configPath()); return
     case 'open_profile': void shell.openPath(data.dir); return
     case 'clear_history': {
-      if (!sure('Verlauf löschen?', 'Alle Einträge dieses Profils. Das lässt sich nicht rückgängig machen.', 'Löschen')) return
+      if (!await sure('Verlauf löschen?', 'Alle Einträge dieses Profils. Das lässt sich nicht rückgängig machen.', 'Löschen')) return
       data.history.clear(); data.saveHistory(); usage = {}; usageDirty = true; saveUsage(); tell('Verlauf gelöscht')
       return
     }
     case 'clear_data': { // cookies and cache only: a wider wipe would also take the extensions' own storage
-      if (!sure('Cookies und Cache löschen?', 'Du wirst auf allen Websites abgemeldet.', 'Löschen')) return
+      if (!await sure('Cookies und Cache löschen?', 'Du wirst auf allen Websites abgemeldet.', 'Löschen')) return
       const s = session.fromPartition('persist:main')
       await s.clearStorageData({ storages: ['cookies'] })
       await s.clearCache()
@@ -1825,7 +1949,7 @@ function mainMenu(): Menu {
   const cmd = (label: string, id: string, enabled = web): Electron.MenuItemConstructorOptions => ({ label, enabled, click: () => void runCommand(id) })
   return Menu.buildFromTemplate([
     item('Neuer Tab', 'new_tab'),
-    item('Privater Tab', 'private_tab'),
+    item('Privates Fenster', 'private_tab'),
     item('Geschlossenen Tab wiederherstellen', 'reopen_tab'),
     { type: 'separator' },
     { label: 'Ablage', submenu: [
@@ -1886,7 +2010,7 @@ function shellMenu(): Menu {
     options.map(([label, value]) => ({ label, type: 'radio', checked: value === now, click: () => setConfigValue(section, key, value) }))
   return Menu.buildFromTemplate([
     { label: 'Neuer Tab', ...accelOf('new_tab'), click: () => run('new_tab') },
-    { label: 'Neuer privater Tab', ...accelOf('private_tab'), click: () => run('private_tab') },
+    { label: 'Neues privates Fenster', ...accelOf('private_tab'), click: () => run('private_tab') },
     { label: 'Neue Notiz', ...accelOf('new_note'), click: () => run('new_note') },
     { label: 'Neue Tab-Gruppe', enabled: !!cur && !cur.priv && !cur.pinId && !cur.groupId, click: () => void runCommand('group_tab') },
     { type: 'separator' },
@@ -1942,13 +2066,13 @@ async function pickStartImage(): Promise<StartData> {
 let phone: PhoneServer | undefined
 const makePhone = (): PhoneServer => new PhoneServer({
   data: () => ({
-    tabs: tabs.list().filter((t) => !t.priv).map((t) => ({ url: t.url, title: t.customTitle || t.title })),
+    tabs: shells.filter((s) => !s.priv).flatMap((s) => s.tabs.list()).filter((t) => !t.priv).map((t) => ({ url: t.url, title: t.customTitle || t.title })),
     pins: ws.pins.map((p) => ({ url: p.url, title: p.title })),
     later: readLater.map((r) => ({ url: r.u, title: r.t })),
     bookmarks: data.bookmarks.all().map((b) => ({ url: b.u, title: b.t })),
   }),
   receive: (url) => { // not loaded until the user clicks it
-    tabs.create(url, false)
+    inNormalWindow(() => tabs.create(url, false))
     toast({ id: 'phone' + Date.now(), text: `Vom Handy empfangen: ${hostOf(url)}`, done: true, ok: false })
   },
 })
@@ -1988,17 +2112,17 @@ function makeApi(): ApiServer {
     port: () => config.api.port,
     token: apiToken,
     control: () => config.api.allow_control,
-    tabs: () => tabs.list().filter((t) => !t.priv).map((t) => ({ id: t.id, url: t.url, title: t.customTitle || t.title, active: t.id === tabs.active, sleeping: t.sleeping, space: ws.spaces.find((s) => s.id === t.spaceId)?.name ?? '' })),
-    open: (url, active) => { const id = tabs.create(url, active); if (!active) tabs.ensureView(id); if (active && screen !== 'browse') setScreen('browse'); return id },
-    activate: (id) => { if (!normal(id)) return false; tabs.activate(id); if (screen !== 'browse') setScreen('browse'); return true },
-    close: (id) => { if (!normal(id)) return false; tabs.close(id); return true },
-    navigate: (url, id) => { const target = id ?? tabs.active; if (target !== null && target !== undefined && !normal(target)) return false; tabs.navigate(url, target ?? null); return true },
-    wc: (id) => { const target = id ?? tabs.active; return target === null || target === undefined || !normal(target) ? undefined : tabs.wcOf(target) },
+    tabs: () => readNormal(() => tabs.list().filter((t) => !t.priv).map((t) => ({ id: t.id, url: t.url, title: t.customTitle || t.title, active: t.id === tabs.active, sleeping: t.sleeping, space: ws.spaces.find((s) => s.id === t.spaceId)?.name ?? '' }))),
+    open: (url, active) => inNormalWindow(() => { const id = tabs.create(url, active); if (!active) tabs.ensureView(id); if (active && screen !== 'browse') setScreen('browse'); return id }),
+    activate: (id) => readNormal(() => { if (!normal(id)) return false; tabs.activate(id); if (screen !== 'browse') setScreen('browse'); return true }),
+    close: (id) => readNormal(() => { if (!normal(id)) return false; tabs.close(id); return true }),
+    navigate: (url, id) => readNormal(() => { const target = id ?? tabs.active; if (target !== null && target !== undefined && !normal(target)) return false; tabs.navigate(url, target ?? null); return true }),
+    wc: (id) => readNormal(() => { const target = id ?? tabs.active; return target === null || target === undefined || !normal(target) ? undefined : tabs.wcOf(target) }),
     bookmarks: () => data.bookmarks.all().map((b) => ({ url: b.u, title: b.t })),
     addBookmark: (url, title) => { if (!data.bookmarks.has(url)) { data.bookmarks.toggle(url, title || url, Date.now()); data.saveBookmarks(); pushTabs(); sync?.kick() } return true },
     commands: () => apiCommands(ALL_COMMANDS),
     runCommand: (id) => { if (!canRunViaApi(id, ALL_COMMANDS)) return false; if (id in ACTIONS) run(id as ActionName); else void runCommand(id); return true },
-    groupTabs: (ids, name) => {
+    groupTabs: (ids, name) => readNormal(() => {
       const ok = ids.filter((i) => normal(i))
       if (!ok.length) return 0
       const gid = tabs.groupTab(ok[0]!, null)
@@ -2007,7 +2131,7 @@ function makeApi(): ApiServer {
       for (const i of ok.slice(1)) if (tabs.groupTab(i, gid)) n++
       if (name) tabs.renameGroup(gid, name)
       return n
-    },
+    }),
     history: (q, limit) => { const n = q.toLowerCase(); return data.history.recent(500).filter((v) => !n || `${v.t} ${v.u}`.toLowerCase().includes(n)).slice(0, limit).map((v) => ({ url: v.u, title: v.t, ts: v.ts })) },
   })
 }
@@ -2136,7 +2260,7 @@ function openDefaultBrowserSettings(): void {
 const windowSession = () => ({ ...tabs.snapshot(), bounds: win.getNormalBounds(), maximized: win.isMaximized() })
 // The first window's tabs at the top level, as before; further windows in `windows`.
 function saveSession(): string {
-  const [first, ...rest] = shells.filter((s) => !s.win.isDestroyed()).map((s) => within(s, windowSession))
+  const [first, ...rest] = shells.filter((s) => !s.priv && !s.win.isDestroyed()).map((s) => within(s, windowSession))
   return first ? JSON.stringify({ ...first, windows: rest }) : data.read('session.json') ?? '{}'
 }
 function saveSessionSoon(): void {
@@ -2161,8 +2285,9 @@ function registerIpc(): void {
     lower: () => { uiHeld.delete(ui); tabs.syncVisibility(); if (screen === 'browse') tabs.focusPage() },
   } : null)
   on('menu:pick', (id) => menuPicked(id === null ? null : num(id)))
+  on('ask:pick', (id, response) => askPicked(num(id), num(response)))
   on('tab:new', () => { tabs.deselect(); setScreen('command', '') })
-  on('tab:new-private', () => { tabs.create('about:blank', true, '', { priv: true }); setScreen('command', '') })
+  on('tab:new-private', () => openPrivate())
   on('space:set', (id) => { if (ws.spaces.some((s) => s.id === id)) showSpace(id as string) })
   on('space:menu', () => spaceMenu())
   on('space:add', (name) => { const r = addSpace(ws, str(name, 100)); if (r) { ws = r.w; saveWorkspace(); tabs.setSpace(r.id) } })
@@ -2303,6 +2428,7 @@ function registerIpc(): void {
       [
         ...(t.priv || isOwnPage(t.url) ? [] : [{ label: t.pinId ? 'Pin lösen' : 'Anpinnen', click: () => togglePin(t.id) }]),
         ...(t.priv || t.pinId || !/^https?:/i.test(t.url) ? [] : [{ label: 'Zu Essentials hinzufügen', click: () => { togglePin(t.id); const pinId = tabs.list().find((x) => x.id === t.id)?.pinId; if (pinId) toggleEssential(pinId, true) } }]),
+        ...(t.priv || t.pinId || !web ? [] : [{ label: 'In Pin-Ordner anpinnen', submenu: folderSubmenu(t.spaceId, undefined, (folder) => moveItem({ kind: 'tab', id: t.id }, { zone: 'pinned', folder })) }]),
         { label: 'Tab umbenennen', click: () => send('rename', { id: t.id, title: t.customTitle || t.title || '' }) },
         { label: 'In geteilter Ansicht öffnen', enabled: tabs.active !== null && tabs.active !== t.id && tabs.list().some((x) => x.id === tabs.active && x.spaceId === t.spaceId && x.priv === t.priv), click: () => tabs.splitWith(t.id) },
         ...(t.priv || t.pinId ? [] : [{ label: 'Tab-Gruppe', submenu: groupSubmenu(t) }]),
@@ -2332,7 +2458,7 @@ function registerIpc(): void {
   on('menu:tab-list', () => {
     Menu.buildFromTemplate([
       { label: 'Neuer Tab', ...accelOf('new_tab'), click: () => run('new_tab') },
-      { label: 'Neuer privater Tab', ...accelOf('private_tab'), click: () => run('private_tab') },
+      { label: 'Neues privates Fenster', ...accelOf('private_tab'), click: () => run('private_tab') },
       { label: 'Geschlossenen Tab wiederherstellen', ...accelOf('reopen_tab'), enabled: tabs.recentlyClosed(1).length > 0, click: () => run('reopen_tab') },
       { type: 'separator' },
       { label: 'Neue Tab-Gruppe', enabled: !!tabs.current() && !tabs.current()!.priv && !tabs.current()!.pinId && !tabs.current()!.groupId, click: () => void runCommand('group_tab') },
@@ -2346,6 +2472,7 @@ function registerIpc(): void {
     Menu.buildFromTemplate([
       { label: 'Neuer Tab in Gruppe', click: () => { const last = members[members.length - 1]; tabs.create('about:blank', true, '', { afterTabId: last, spaceId: g.spaceId }); if (g.collapsed) tabs.toggleGroup(g.id) } },
       { label: 'Gruppe umbenennen', click: () => send('group-rename', { id: g.id, name: g.name }) },
+      { label: 'Als Ordner anpinnen', click: () => moveItem({ kind: 'group', id: g.id }, { zone: 'pinned', folder: [] }) },
       { label: 'Farbe', submenu: Object.keys(PRESETS).map((c) => ({ label: COLOR_NAMES[c] ?? c, type: 'radio' as const, checked: g.color === c, click: () => tabs.setGroupColor(g.id, c) })) },
       { label: 'Gruppe nach oben', click: () => tabs.moveGroup(g.id, -1) },
       { label: 'Gruppe nach unten', click: () => tabs.moveGroup(g.id, 1) },
@@ -2387,17 +2514,56 @@ function registerIpc(): void {
     if (!pin) return
     const tid = tabs.tabForPin(pin.id)
     const t = tid !== undefined ? tabs.list().find((x) => x.id === tid) : undefined
+    const sep: Electron.MenuItemConstructorOptions = { type: 'separator' }
+    const place = (to: PinPlace) => { if (movePinTo(pin.id, to)) saveWorkspace() }
     const items: Electron.MenuItemConstructorOptions[] = [
       { label: 'Öffnen', click: () => openPin(pin.id) },
+      ...(t && (t.audible || t.muted) ? [{ label: t.muted ? 'Ton einschalten' : 'Stumm schalten', click: () => tabs.toggleMute(t.id) }] : []),
       ...(t && t.url !== pin.url ? [{ label: 'Zurück zur Pin-Seite', click: () => { tabs.navigate(pin.url, t.id); tabs.activate(t.id) } }, { label: 'Pin auf die aktuelle Seite setzen', click: () => { ws = setPinUrl(ws, pin.id, t.url, t.title); saveWorkspace() } }] : []),
+      sep,
+      pin.essential
+        ? { label: 'Zu angepinnten Tabs verschieben', click: () => place({ spaceId: spaceInFront() }) }
+        : { label: 'Zu Essentials hinzufügen', click: () => toggleEssential(pin.id, true) },
+      { label: 'Zu normalen Tabs verschieben', click: () => moveItem({ kind: 'pin', id: pin.id }, { zone: 'tabs' }) },
+      { label: 'In Tab-Gruppe', submenu: pinToGroupSubmenu(pin.id) },
+      ...(pin.essential ? [] : [{ label: 'In Ordner', submenu: folderSubmenu(pin.spaceId, pin.folder, (folder) => place({ spaceId: pin.spaceId, folder })) }]),
+      ...(pin.essential || ws.spaces.length < 2 ? [] : [{ label: 'In Space verschieben', submenu: ws.spaces.filter((s) => s.id !== pin.spaceId).map((s) => ({ label: s.name, click: () => place({ spaceId: s.id, folder: pin.folder }) })) }]),
+      ...(pin.essential ? [] : [{ label: 'Umbenennen', click: () => send('pin-rename', { id: pin.id }) }]),
+      sep,
+      ...(t ? [{ label: 'Nie schlafen legen', type: 'checkbox' as const, checked: !!t.keepAwake, click: () => tabs.setKeepAwake(t.id, !t.keepAwake) }] : []),
       ...(t && !t.sleeping && tabs.active !== t.id ? [{ label: 'Schlafen legen', click: () => tabs.sleep(t.id) }] : []),
       { label: 'Adresse kopieren', click: () => copied(pin.url) },
-      { label: pin.essential ? 'Aus Essentials entfernen' : 'Zu Essentials hinzufügen', click: () => toggleEssential(pin.id, !pin.essential) },
-      { type: 'separator' },
-      { label: 'Pin entfernen', click: () => { const x = tabs.tabForPin(pin.id); if (x !== undefined) tabs.setPin(x, undefined); ws = removePin(ws, pin.id); saveWorkspace() } },
+      sep,
+      ...(t ? [{ label: 'Tab schließen (Pin bleibt)', click: () => tabs.close(t.id) }] : []),
+      { label: 'Pin entfernen', click: () => { unpinEverywhere(pin.id); ws = removePin(ws, pin.id); saveWorkspace() } },
     ]
     Menu.buildFromTemplate(items).popup()
   })
+  on('menu:folder', (raw) => {
+    const spaceId = spaceInFront(), path = cleanFolder(raw)
+    const pins = folderPins(ws, spaceId, path)
+    if (!pins.length) return
+    Menu.buildFromTemplate([
+      { label: 'Ordner umbenennen', click: () => send('folder-rename', { path }) },
+      { label: 'In Tab-Gruppe umwandeln', click: () => moveItem({ kind: 'folder', path }, { zone: 'tabs' }) },
+      { label: 'Alle schlafen legen', enabled: pins.some((p) => { const t = tabs.tabForPin(p.id); return t !== undefined && t !== tabs.active && !!tabs.wcOf(t) }), click: () => { for (const p of pins) { const t = tabs.tabForPin(p.id); if (t !== undefined) tabs.sleep(t) } } },
+      { type: 'separator' },
+      { label: 'Ordner löschen …', click: () => void sure(`Ordner „${path[path.length - 1]}“ löschen?`, `${pins.length} angepinnte Tabs werden entfernt. Lesezeichen bleiben erhalten.`, 'Löschen').then((yes) => {
+        if (!yes) return
+        for (const p of pins) unpinEverywhere(p.id)
+        ws = removeFolder(ws, spaceId, path)
+        saveWorkspace()
+      }) },
+    ]).popup()
+  })
+  on('item:move', (item, to) => moveItem(dragItemOf(item), dropTargetOf(to)))
+  on('pin:rename', (id, name) => {
+    const title = str(name, 200).trim().slice(0, 120), pid = str(id, 20)
+    if (!title) return
+    ws = { ...ws, pins: ws.pins.map((p) => (p.id === pid ? { ...p, title } : p)) }
+    saveWorkspace()
+  })
+  on('folder:rename', (path, name) => { ws = renameFolder(ws, spaceInFront(), cleanFolder(path), str(name, 200)); saveWorkspace() })
   on('tab:group', (id, gid) => { if (gid === null) tabs.ungroupTab(num(id)); else tabs.groupTab(num(id), gid === 'new' ? null : str(gid, 20)) })
   on('group:toggle', (gid) => tabs.toggleGroup(str(gid, 20)))
   on('group:rename', (gid, name) => tabs.renameGroup(str(gid, 20), str(name, 80)))
@@ -2525,7 +2691,7 @@ function registerIpc(): void {
   on('menu:start', () => {
     Menu.buildFromTemplate([
       { label: 'Neuer Tab', ...accelOf('new_tab'), click: () => run('new_tab') },
-      { label: 'Neuer privater Tab', ...accelOf('private_tab'), click: () => run('private_tab') },
+      { label: 'Neues privates Fenster', ...accelOf('private_tab'), click: () => run('private_tab') },
       { type: 'separator' },
       { label: 'Startseite anpassen …', click: () => { setScreen('settings'); send('settings-page', 'start') } },
       { label: 'Schnellzugriffe verwalten …', click: () => { setScreen('settings'); send('settings-page', 'start') } },
@@ -2539,12 +2705,50 @@ function registerIpc(): void {
     Menu.buildFromTemplate([
       { label: 'Öffnen', click: () => tabs.navigate(u) },
       { label: 'In neuem Tab öffnen', click: () => tabs.create(u, true) },
-      { label: 'In privatem Tab öffnen', click: () => tabs.create(u, true, '', { priv: true }) },
+      { label: 'In privatem Fenster öffnen', click: () => tabs.create(u, true, '', { priv: true }) },
       { label: 'Als Vorschau öffnen', click: () => void openPeek(u, name) },
       { type: 'separator' },
       { label: 'Zur Leseliste', click: () => addToReadLater(u, name) },
       { label: 'Adresse kopieren', click: () => copied(u) },
     ]).popup()
+  })
+  on('widgets:data', (): WidgetData => {
+    const empty: WidgetData = { private: !!here?.priv, readlater: [], snoozed: [], downloads: [], marks: [], focus: { until: 0, minutes: config.focus.minutes }, screentime: { on: config.privacy.screen_time, total: '', top: [] } }
+    if (empty.private) return empty // nothing personal reaches a private window
+    const now = new Date(), day = dayKey(now), seconds = totalOf(usage[day])
+    const row = (title: string, url: string, note = hostOf(url).replace(/^www\./, '')): WidgetRow => ({ title: title || displayUrl(url), note, url })
+    return {
+      ...empty,
+      readlater: readLater.slice(0, 5).map((x) => row(x.t, x.u)),
+      snoozed: [...snoozed].sort((a, b) => a.due - b.due).slice(0, 5).map((x) => row(x.title, x.url, dueLabel(x.due, now))),
+      downloads: downloads.slice(0, 5).map((d) => ({ title: d.name, note: existsSync(d.path) ? '' : 'nicht mehr da', path: d.path })),
+      marks: notes.notes.filter((n) => n.quote && n.url).sort((a, b) => b.ts - a.ts).slice(0, 3).map((n) => ({ title: n.quote!, note: n.title || displayUrl(n.url!), noteId: n.id })),
+      focus: { until: focusUntil, minutes: config.focus.minutes },
+      screentime: { on: config.privacy.screen_time, total: seconds < 60 ? '' : formatSpan(seconds), top: seconds < 60 ? [] : topHosts(usage, day, 3).map((x) => ({ title: x.host, note: formatSpan(x.seconds) })) },
+    }
+  })
+  on('widgets:read-done', (url) => { if (here?.priv) return; readLater = removeRead(readLater, str(url, 4096)); saveReadLater() })
+  // Weather is asked for only by the widget, with a place the user typed. Kept for half an hour; offline the last answer stays.
+  const weather = new Map<string, Weather>()
+  on('weather:get', async (place) => {
+    const name = str(place, 80).trim()
+    if (!name || here?.priv) return null
+    const key = name.toLowerCase(), had = weather.get(key)
+    if (had && Date.now() - had.at < 30 * 60_000) return had
+    try {
+      const get = async (url: string): Promise<unknown> => {
+        const res = await electron.net.fetch(url, { signal: AbortSignal.timeout(10_000), credentials: 'omit' })
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        return res.json()
+      }
+      const spot = parseGeo(await get(geoUrl(name)))
+      if (!spot) return { error: 'Ort nicht gefunden' }
+      const next = parseForecast(await get(forecastUrl(spot.lat, spot.lon)), spot.name, Date.now())
+      if (!next) throw new Error('unexpected answer')
+      if (weather.size > 20) weather.clear()
+      weather.set(key, next)
+      return next
+    } catch { return had ?? { error: 'Wetter gerade nicht erreichbar' } }
   })
   on('start:get', () => startData())
   on('start:shelf', () => config.start.shelf ? { later: laterItems(readLater, Date.now()), closed: closedItems(tabs.recentlyClosed(12), new Set(tabs.list().map((t) => t.url))) } : { later: [], closed: [] })
@@ -2563,12 +2767,11 @@ function registerIpc(): void {
       const fresh = r.history.filter((v) => !data.history.get(v.u))
       data.history.load(fresh)
       data.saveHistory()
-      sync?.kick()
-      pushTabs()
+      const pinned = pinImported(r.bookmarks)
       // Firefox and Zen hand out their cookies too; a locked cookie file must not undo the rest.
       let cookies = 0
       if (src.kind === 'firefox') try { cookies = (await setCookies(browserImport.readCookies(src), cookieSession)).ok } catch { /* no cookie file */ }
-      return { ok: true, bookmarks: m.added, history: fresh.length, cookies }
+      return { ok: true, bookmarks: m.added, pins: pinned, history: fresh.length, cookies }
     } catch (e) { return { ok: false, error: e instanceof Error ? e.message : 'Import fehlgeschlagen' } }
   })
   on('welcome:state', () => ({ show: !data.has('welcome.done') && data.history.all().length === 0 && data.bookmarks.all().length === 0 && (!process.env.GUS_TEST_PORT || !!process.env.GUS_WELCOME) })) // tests start with fresh profiles: the card stays away unless a test asks for it
@@ -2807,7 +3010,7 @@ function registerIpc(): void {
     const pid = str(id, 40)
     const p = profiles.list.find((x) => x.id === pid)
     if (!p || pid === DEFAULT_PROFILE_ID || pid === profiles.active) return profileState()
-    const r = await dialog.showMessageBox(win as never, {
+    const r = await askBox({
       type: 'warning', buttons: ['Abbrechen', 'Profil löschen'], defaultId: 0, cancelId: 0,
       message: `Profil „${p.name}“ löschen?`,
       detail: 'Cookies, Erweiterungen und Einstellungen dieses Profils kommen in den Papierkorb. Das lässt sich rückgängig machen.',
@@ -2861,7 +3064,7 @@ type SavedWindow = { bounds?: Electron.Rectangle; maximized?: boolean; tabs?: Sa
 let sessionFor: TabHost['sessionFor']
 
 // One browser window with its own shell and tabs. Everything else (data, blocker, extensions, sync) is shared.
-function openWindow(state: SavedWindow, first: boolean): Shell {
+function openWindow(state: SavedWindow, first: boolean, priv = false): Shell {
   const dark = nativeTheme.shouldUseDarkColors
   const seen = state.bounds && fitRect(state.bounds, electron.screen.getDisplayMatching(state.bounds).workArea, 0)
   const w = new BaseWindow({
@@ -2881,12 +3084,15 @@ function openWindow(state: SavedWindow, first: boolean): Shell {
   })
   u.setBackgroundColor('#00000000')
   w.contentView.addChildView(u)
-  const s = { win: w, ui: u, screen: 'browse', find: { open: false, active: 0, total: 0 }, title: '' } as unknown as Shell
+  const s = { win: w, ui: u, screen: 'browse', find: { open: false, active: 0, total: 0 }, title: '', priv } as unknown as Shell
 
   s.tabs = new TabManager(boundTo(s, {
     win: w, ui: u,
     sessionFor,
     spaceId: () => ws.spaces[0]!.id,
+    priv,
+    openPrivate: (url) => openPrivate(url),
+    sleepPinned: () => config.tabs.sleep_pinned,
     onClosed: () => { undoBatch = 0 },
     onPrivateEmpty: () => {
       if (shells.some((x) => x.tabs.list().some((t) => t.priv))) return // another window still has private tabs
@@ -2972,6 +3178,7 @@ function openWindow(state: SavedWindow, first: boolean): Shell {
     u.webContents.close()
     if (last) return
     shells.splice(shells.indexOf(s), 1)
+    if (priv && !shells.some((x) => x.priv)) { void privSes.clearStorageData(); void privSes.clearCache() } // the last private window is gone
     if (focused === s) focused = shells[0]
     if (here === s) { here = undefined; use(focused!) }
     saveSessionSoon() // a window closed on its own does not come back
@@ -3024,10 +3231,25 @@ function openWindow(state: SavedWindow, first: boolean): Shell {
 }
 
 // Ctrl+N: an empty window a little down and to the right of this one.
-function openSecondWindow(): void {
-  const b = win.getNormalBounds()
-  openWindow({ bounds: { x: b.x + 32, y: b.y + 32, width: b.width, height: b.height } }, false)
+const nextBounds = (): Electron.Rectangle => { const b = win.getNormalBounds(); return { x: b.x + 32, y: b.y + 32, width: b.width, height: b.height } }
+function openSecondWindow(): void { openWindow({ bounds: nextBounds() }, false) }
+
+// Private tabs live in a window of their own, as in every browser. It is never saved.
+function openPrivate(url = 'about:blank'): void {
+  const open = shells.find((x) => x.priv)
+  const s = open ?? openWindow({ bounds: nextBounds() }, false, true)
+  within(s, () => {
+    if (url !== 'about:blank') { tabs.create(url, true); setScreen('browse') }
+    else if (open) { tabs.deselect(); setScreen('command', '') } // a new window already stands on its start page
+  })
+  if (open) s.win.focus()
 }
+
+// What arrives from outside (snoozed, phone, extensions, a second start) belongs in a normal window.
+const normalShell = (): Shell => shells.find((s) => s === focused && !s.priv) ?? shells.find((s) => !s.priv) ?? openWindow({ bounds: nextBounds() }, false)
+const inNormalWindow = <T>(fn: () => T): T => within(normalShell(), fn)
+// For readers from outside (local API): never the private window's tabs, and no window is opened just to look.
+const readNormal = <T>(fn: () => T): T => { const s = shells.find((x) => x === focused && !x.priv) ?? shells.find((x) => !x.priv); return s ? within(s, fn) : fn() }
 
 function createWindow(): void {
   let state: SavedWindow & { windows?: SavedWindow[] } = {}
@@ -3069,7 +3291,7 @@ function createWindow(): void {
   claudePreloads(ses) // before and after the extension library
   ext = new Extensions(ses, data.dir, {
     window: () => focused!.win,
-    createTab: (url, active) => within(focused!, () => tabs.ensureView(tabs.create(url, active, '', { raw: url.startsWith('chrome-extension://') }))),
+    createTab: (url, active) => inNormalWindow(() => tabs.ensureView(tabs.create(url, active, '', { raw: url.startsWith('chrome-extension://') }))),
     zoom: () => config.appearance.ui_scale / 100,
     selectTab: (wc) => { const s = shellOf(wc); if (s) within(s, () => tabs.activateByWc(wc)) },
     removeTab: (wc) => { const s = shellOf(wc); if (s) within(s, () => tabs.closeByWc(wc)) },
@@ -3179,8 +3401,9 @@ app.on('second-instance', (_e, argv) => {
   const rest = argv.slice(1), o = launchOptions(rest)
   // Started again with nothing to open (middle click on the taskbar icon, the shortcut): another window, as in every browser.
   if (!urlsFromArgv(rest, existsSync).length && !o.newTab && !o.priv && !o.space) return openSecondWindow()
-  if (win.isMinimized()) win.restore()
-  win.focus()
+  const target = o.priv ? win : normalShell().win
+  if (target.isMinimized()) target.restore()
+  target.focus()
   openFromArgv(rest)
 })
 
@@ -3189,9 +3412,16 @@ function openFromArgv(argv: string[]): void {
   const o = launchOptions(argv)
   const urls = urlsFromArgv(argv, existsSync)
   const space = o.space ? ws.spaces.find((s) => s.name.toLowerCase() === o.space.toLowerCase()) : undefined
-  const make = (u: string): void => { tabs.create(u, true, '', { ...(o.priv ? { priv: true } : {}), ...(space && !o.priv ? { spaceId: space.id } : {}) }) }
-  for (const u of urls) make(u)
-  if (!urls.length && (o.newTab || o.priv || space)) { make('about:blank'); setScreen('command', '') }
+  if (o.priv) {
+    if (!urls.length) return openPrivate()
+    for (const u of urls) openPrivate(u)
+    return
+  }
+  inNormalWindow(() => {
+    const make = (u: string): void => { tabs.create(u, true, '', space ? { spaceId: space.id } : {}) }
+    for (const u of urls) make(u)
+    if (!urls.length && (o.newTab || space)) { make('about:blank'); setScreen('command', '') }
+  })
 }
 
 // Windows: right-click on the taskbar icon offers the same entries. Only in the installed app (a dev run would point at electron.exe).
@@ -3297,10 +3527,10 @@ app.whenReady().then(async () => {
     if (text !== null && migrateDefaults(text) !== text) data.write('config.toml', migrateDefaults(text))
     data.write('defaults.2', '')
   }
-  if (!data.has('defaults.3')) { // once: start with a new tab instead of restoring the previous session
+  if (!data.has('defaults.4')) { // once: the last session's tabs come back again
     const text = data.read('config.toml')
-    if (text !== null && migrateDefaults(text) !== text) data.write('config.toml', migrateDefaults(text))
-    data.write('defaults.3', '')
+    if (text !== null && restoreTabsByDefault(text) !== text) data.write('config.toml', restoreTabsByDefault(text))
+    data.write('defaults.4', '')
   }
   applyConfigText(data.read('config.toml') ?? '')
   // Reload when the file changes on disk. Our own writes arrive with identical text and are skipped.

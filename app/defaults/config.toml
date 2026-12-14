@@ -44,7 +44,8 @@ auto_sleep = true           # automatische Schlaf-Funktion mit Zeitlimit und Tab
 sleep_after_minutes = 10   # 0 = Tabs nie schlafen legen
 share_site_process = true   # Tabs derselben Website teilen einen Prozess: spart rund 14 MB je weiterem Tab. Ein Absturz trifft dann alle Tabs dieser Website. Gilt nach Neustart
 max_awake = 8              # höchstens so viele Tabs gleichzeitig wach, der am längsten ungenutzte schläft zuerst (0 = unbegrenzt)
-restore_session = false
+restore_session = true
+sleep_pinned = false        # true = auch angepinnte Tabs und Essentials legen sich von selbst schlafen
 close_after_hours = 0      # 0 = nie. Sonst schließen Tabs, die so viele Stunden nicht angesehen wurden (nicht: gepinnt, wach gehalten, mit Ton). Strg+Umschalt+T holt sie zurück
 auto_pip = false           # spielendes Video beim Tabwechsel automatisch schwebend halten
 home = ""                # Startseite für Alt+Home und neue Sitzungen, z. B. "https://example.org". Leer = Adressleiste
@@ -65,6 +66,7 @@ fingerprint_shield = true # verfälscht Canvas-, Audio- und GPU-Merkmale und mel
 block_third_party_cookies = true   # Cookies nur an die Seite in der Adressleiste, nicht an eingebettete Fremdseiten. Kann Logins in Einbettungen (Zahlung, Kommentare) brechen
 clear_on_exit = false      # Cookies beim Beenden löschen (meldet dich überall ab)
 preconnect = true          # öffnet die Verbindung schon beim Tippen in der Adressleiste und beim Zeigen auf einen Link: die Seite beginnt 80 bis 400 ms früher. Die Website sieht dafür einen Verbindungsaufbau, bevor du Enter drückst oder klickst (nie in privaten Tabs, nie mit VPN)
+passwords = true           # Passwort-Manager: fragt nach dem Speichern und füllt Anmeldungen auf Klick aus. false: keine Abfragen, kein Ausfüllen
 screen_time = true         # zählt lokal, wie lange du auf welcher Website bist (30 Tage, nur auf diesem Rechner, nie synchronisiert, private Tabs nie). Zeigt sich als eine Zeile auf der Startseite und im Befehl „Bildschirmzeit“. false = es wird nichts gezählt
 proxy = ""                 # leer = System-Proxy, sonst z. B. "socks5://127.0.0.1:9050" (http, https, socks4, socks5)
 vpn = false                # eingebautes Gratis-VPN (Tor): nur dieser Browser läuft durch den Tunnel, nicht der ganze Rechner. Langsamer als normal. Ersetzt proxy, solange es an ist

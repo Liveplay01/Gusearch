@@ -49,6 +49,7 @@ export const isPart = (id: string): boolean => byId.has(id)
 export const allowedIn = (id: string, zone: string): boolean => {
   if (!(ZONES as readonly string[]).includes(zone)) return false
   if (id.startsWith('ext-')) return zone !== 'start' // an extension's button belongs in a bar
+  if (id.startsWith('widget-')) return zone === 'start' // a widget needs the room of the start page
   const p = byId.get(id)
   return p ? p.slots.includes(zone as Zone) : true
 }

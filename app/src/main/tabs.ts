@@ -79,6 +79,9 @@ export type TabHost = {
   onSidePanel?: (width: number | null) => void
   say?: (text: string) => void // a short confirmation in the toast: copying says so
   autoSleep?: () => boolean
+  sleepPinned?: () => boolean // pinned tabs and essentials sleep on their own only when asked for
+  priv?: boolean // a private window: every tab of it is private
+  openPrivate?: (url: string) => void // a normal window hands private tabs to the private one
   sleepAfterMinutes: (spaceId: string) => number
   keepAwakeFor?: (url: string) => boolean // persistent website exception, in addition to the one-tab switch
   maxAwake?: () => number // cap on tabs with a live renderer; 0 or missing = no cap
@@ -144,7 +147,7 @@ export class TabManager {
     return { ...(claude ? { claude } : {}), id: t.id, url: t.url, title: t.title, ...(t.customTitle ? { customTitle: t.customTitle } : {}), sleeping: !t.view && hasPage(t.url), audible: t.audible, muted: t.muted, loading: t.loading, spaceId: t.spaceId, pinId: t.pinId, ...(t.groupId ? { groupId: t.groupId } : {}), priv: t.priv, keepAwake: t.keepAwake, ...(t.themeColor ? { themeColor: t.themeColor } : {}), error: t.error }
   }
 
-  state(): Omit<TabsState, 'spaces' | 'pins' | 'space'> {
+  state(): Omit<TabsState, 'spaces' | 'pins' | 'space' | 'priv'> {
     const t = this.current()
     const wc = t?.view?.webContents
     return {
@@ -552,7 +555,7 @@ export class TabManager {
       link: () => [
         { label: 'Link in neuem Tab öffnen', click: () => this.create(this.clean(p.linkURL), false, '', { afterTabId: parentId }) },
         { label: 'Link als Vorschau öffnen', click: () => this.peek(p.linkURL) },
-        ...(priv ? [] : [{ label: 'Link in privatem Tab öffnen', click: () => this.create(this.clean(p.linkURL), false, '', { priv: true }) }]),
+        ...(priv ? [] : [{ label: 'Link in privatem Fenster öffnen', click: () => this.create(this.clean(p.linkURL), false, '', { priv: true }) }]),
         { label: 'Link zur Leseliste', click: () => this.h.readLater?.(this.clean(p.linkURL), p.linkText) },
         { label: 'Link-Adresse kopieren', click: copy(this.clean(p.linkURL), 'Link kopiert') },
         ...(p.linkText.trim() ? [{ label: 'Als Markdown-Link kopieren', click: copy(`[${p.linkText.trim().replace(/[[\]]/g, '')}](${this.clean(p.linkURL)})`, 'Markdown-Link kopiert') }] : []),
@@ -635,6 +638,8 @@ export class TabManager {
   }
 
   create(input: string = BLANK, focus = true, title = '', o: { priv?: boolean; spaceId?: string; pinId?: string; afterTabId?: number; customTitle?: string; raw?: boolean } = {}): number { // raw: an extension's own address, not something to search for
+    if (o.priv && !this.h.priv && this.h.openPrivate) { this.h.openPrivate(input); return -1 }
+    if (this.h.priv) o = { ...o, priv: true }
     const t: Tab = { id: nextTabId++, url: BLANK, title, ...(o.customTitle ? { customTitle: o.customTitle } : {}), view: null, lastActive: Date.now(), loading: false, audible: false, spaceId: o.spaceId ?? this.currentSpace(this.h.spaceId()), pinId: o.pinId, priv: !!o.priv }
     this.tabs.set(t.id, t)
     const afterIdx = o.afterTabId !== undefined ? this.order.indexOf(o.afterTabId) : -1
@@ -846,7 +851,7 @@ export class TabManager {
     if (max <= 0) return
     const awake = [...this.tabs.values()].filter((x) => x.view).map((x) => ({
       id: x.id, lastActive: x.lastActive,
-      keep: this.driven(x) || x.id === this.active || !!this.pair?.includes(x.id) || x.audible || x.loading || !!x.keepAwake || !!this.h.keepAwakeFor?.(x.url),
+      keep: this.driven(x) || x.id === this.active || !!this.pair?.includes(x.id) || x.audible || x.loading || !!x.keepAwake || !!this.h.keepAwakeFor?.(x.url) || this.pinKeep(x),
     }))
     for (const id of overflowToSleep(awake, max)) this.sleep(id)
   }
@@ -904,6 +909,8 @@ export class TabManager {
     t.view = null
   }
 
+  private pinKeep(t: Tab): boolean { return !!t.pinId && !this.h.sleepPinned?.() }
+
   sleep(id: number): boolean {
     const t = this.tabs.get(id)
     if (!t?.view || id === this.active) return false
@@ -922,7 +929,7 @@ export class TabManager {
     for (const t of this.tabs.values()) {
       const minutes = sleepMinutesFor(this.h.sleepAfterMinutes(t.spaceId), pressure)
       // awake = has a renderer (only those can be put to sleep); keepAwake = the person or a site exception wants it awake.
-      const keep = !!t.keepAwake || !!this.h.keepAwakeFor?.(t.url) || this.driven(t)
+      const keep = !!t.keepAwake || !!this.h.keepAwakeFor?.(t.url) || this.driven(t) || this.pinKeep(t)
       if (shouldSleep({ active: t.id === this.active || !!this.pair?.includes(t.id), audible: t.audible, loading: t.loading, lastActive: t.lastActive, awake: !!t.view, keepAwake: keep }, now, minutes)) {
         if (this.sleep(t.id)) n++
       } else if (t.view && needsTrim({ active: t.id === this.active || !!this.pair?.includes(t.id), awake: true, lastActive: t.lastActive, trimmedFor: t.trimmedFor }, now, pressure)) {
@@ -986,6 +993,20 @@ export class TabManager {
     this.order = rest
     if (g && this.tabs.get(beforeId!)!.spaceId === t.spaceId) t.groupId = g; else delete t.groupId
     this.pruneGroups()
+    this.h.onChange()
+  }
+
+  // A whole group dropped in front of a tab: it never lands inside another group's run.
+  moveGroupBefore(groupId: string, beforeId: number | null): void {
+    const members = this.membersOf(groupId)
+    if (!members.length || (beforeId !== null && members.includes(beforeId))) return
+    const rest = this.order.filter((x) => !members.includes(x))
+    let at = beforeId === null ? rest.length : rest.indexOf(beforeId)
+    if (at < 0) return
+    const inside = beforeId === null ? undefined : this.tabs.get(beforeId)!.groupId
+    while (inside && at > 0 && this.tabs.get(rest[at - 1]!)!.groupId === inside) at--
+    rest.splice(at, 0, ...members)
+    this.order = rest
     this.h.onChange()
   }
 
