@@ -72,7 +72,6 @@ export function mountTour(keyOf: (a: ActionName) => string): { sections: HTMLEle
     sec.dataset.step = String(i + 1)
     if (i) sec.hidden = true
     const h = Object.assign(document.createElement('h2'), { textContent: translateCurrent(s.title) })
-    if (!i) h.id = 'w-title'
     const lede = Object.assign(document.createElement('p'), { className: 'w-lede', textContent: translateCurrent(s.lede) })
 
     const press = Object.assign(document.createElement('button'), { type: 'button', className: 'ghost t-try', textContent: translateCurrent(s.try) })

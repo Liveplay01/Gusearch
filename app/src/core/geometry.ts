@@ -1,6 +1,13 @@
 // Where windows may open and where a dragged edge settles. Pure.
 export type Box = { x: number; y: number; width: number; height: number }
 
+/** Rounds both edges to pixels so fractional positions cannot leave a one-pixel gap. */
+export function roundRect(box: Box): Box {
+  const x = Math.round(box.x)
+  const y = Math.round(box.y)
+  return { x, y, width: Math.max(0, Math.round(box.x + box.width) - x), height: Math.max(0, Math.round(box.y + box.height) - y) }
+}
+
 /** The box inside `area`: shrunk if larger than it, then moved in from whichever side it sticks out. */
 export function fitRect(box: Box, area: Box, pad = 8): Box {
   const width = Math.min(box.width, area.width - pad * 2)

@@ -24,6 +24,7 @@ test('closing the active tab selects the neighbour that slides in, or the last',
   assert.equal(nextActiveAfterClose([1, 2, 3, 4], 2, 2), 3)
   assert.equal(nextActiveAfterClose([1, 2, 3, 4], 4, 4), 3)
   assert.equal(nextActiveAfterClose([1, 2, 3], 1, 3), 3)
+  assert.equal(nextActiveAfterClose([1, 2, 3], 2, 1), 1)
   assert.equal(nextActiveAfterClose([1], 1, 1), null)
 })
 

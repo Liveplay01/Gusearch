@@ -23,7 +23,7 @@ export type Config = {
   api: { enabled: boolean; port: number; allow_control: boolean; remote_debugging: boolean; debug_port: number }
   search: { engine: string; mail: string; translate: string; auto_translate: boolean; builtin_keywords: boolean }
   tabs: { auto_sleep: boolean; sleep_after_minutes: number; restore_session: boolean; sleep_pinned: boolean; close_after_hours: number; auto_pip: boolean; mouse_gestures: boolean; new_tab: 'page' | 'float'; home: string; tidy_after_hours: number; pin_links: 'tab' | 'peek'; share_site_process: boolean }
-  privacy: { https_upgrade: boolean; blocker: boolean; tracker_blocker: boolean; clean_links: boolean; block_popups: boolean; proxy: string; update_lists: boolean; vpn: boolean; vpn_country: string; send_gpc: boolean; fingerprint_shield: boolean; block_third_party_cookies: boolean; clear_on_exit: boolean; screen_time: boolean; preconnect: boolean; passwords: boolean }
+  privacy: { https_upgrade: boolean; blocker: boolean; tracker_blocker: boolean; clean_links: boolean; block_popups: boolean; proxy: string; update_lists: boolean; vpn: boolean; vpn_country: string; send_gpc: boolean; fingerprint_shield: boolean; block_third_party_cookies: boolean; clear_on_exit: boolean; screen_time: boolean; preconnect: boolean; passwords: boolean; drm: boolean }
   web: { spellcheck: string }
   downloads: { dir: string; ask: boolean; sort: boolean }
   update: { check: boolean; nightly: boolean; repo: string }
@@ -122,6 +122,7 @@ const SCHEMA: Record<string, Record<string, Rule>> = {
     screen_time: { t: 'bool', def: true },
     preconnect: { t: 'bool', def: true },
     passwords: { t: 'bool', def: true },
+    drm: { t: 'bool', def: true },
   },
   start: {
     background: { t: 'enum', values: ['none', 'dawn', 'ocean', 'forest', 'dusk', 'graphite', 'image'], def: 'none' },

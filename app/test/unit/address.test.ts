@@ -74,8 +74,33 @@ test('inline completion: own history beats the built-in list', () => {
   const src = mk(['https://appleseed.example/a', 'https://appleseed.example/b'])
   assert.equal(completeInline('appl', src), 'appleseed.example')
 })
-test('inline completion: nothing for words, one letter, numbers or finished hosts', () => {
-  assert.equal(completeInline('a', mk()), null)
+test('inline completion: frequent history completes a full page from one letter', () => {
+  const history = new History()
+  for (let i = 0; i < 6; i++) history.add('https://netflix.com/browse', '', NOW)
+  history.add('https://netflix.com/', '', NOW)
+  const bookmarks = new Bookmarks()
+  assert.equal(completeInline('n', { history, bookmarks, now: NOW }), 'netflix.com/browse')
+  assert.equal(completeInline('netflix.com/bro', { history, bookmarks, now: NOW }), 'netflix.com/browse')
+  const row = suggest('n', { tabs: [], history, bookmarks, engine: DEFAULT_ENGINE, httpsUpgrade: true, now: NOW })[0]
+  assert.equal(row?.fill, 'netflix.com/browse')
+  assert.equal(row?.url, 'https://netflix.com/browse')
+  history.remove('https://netflix.com/browse')
+  assert.equal(completeInline('n', { history, bookmarks, now: NOW }), null)
+})
+test('inline completion: one-letter completion requires a personal match', () => {
+  assert.equal(completeInline('n', mk()), null)
+  const history = new History()
+  history.add('https://netflix.com/browse', '', NOW)
+  assert.equal(completeInline('n', { history, bookmarks: new Bookmarks(), now: NOW }), null)
+})
+test('inline completion: explicit address-bar visits rank above incidental visits', () => {
+  const history = new History()
+  for (let i = 0; i < 3; i++) history.add('https://netflix.com/browse', '', NOW, true)
+  for (let i = 0; i < 5; i++) history.add('https://netflix.com/title', '', NOW)
+  assert.equal(completeInline('n', { history, bookmarks: new Bookmarks(), now: NOW }), 'netflix.com/browse')
+  assert.equal(history.get('https://netflix.com/browse')?.typedCount, 3)
+})
+test('inline completion: nothing for words, numbers or finished hosts', () => {
   assert.equal(completeInline('apple pie', mk()), null)
   assert.equal(completeInline('192.168', mk()), null)
   assert.equal(completeInline('apple.com', mk()), null)

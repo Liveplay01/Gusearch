@@ -88,6 +88,19 @@ Ziel: kleine Angriffsfläche, nachvollziehbar, nichts heimlich.
 - **Lieferkette:** wenige Abhängigkeiten, Lockfiles, Versionen pinnen (besonders das unstable Tauri-Feature), Secret-Scanning im Repo.
 - **Datenschutz-Tabelle** (wie bei Search): Was liegt wo, wer kann es lesen.
 
+### Was tatsächlich nach außen geht (gemessen am 2026-12-15)
+
+Chromium führt eine Liste aller Netzwerkversuche. Ein Mitschnitt eines normalen Starts (NetLog, 30 s Leerlauf, eine Seite, ein Textfeld) ergab genau vier Ziele:
+
+| Ziel | Wer | Warum | Jetzt |
+|---|---|---|---|
+| `update.googleapis.com`, `edgedl.me.gvt1.com` | Google | Der Component Updater lädt das DRM-Modul (Widevine, 22 MB) und fragt mit einer signierten Anfrage nach neueren Versionen | `privacy.drm = false`: **gar nichts** (Prozessschalter `--disable-component-update`, gemessen: kein Paket an Google). Eingeschaltet: der Download, danach nur die Signatur-Abfrage in Abständen — **nicht bei jedem Start** (gemessen: im zweiten Lauf desselben Profils keine Anfrage) |
+| `api.github.com` | GitHub | Update-Prüfung des Browsers, 20 s nach dem Start und dann täglich | bleibt (eigener Update-Kanal, abschaltbar über `update.check`) |
+| `wpad` (`http://wpad/wpad.dat`) | eigenes Netz | Proxy-Automatik von Windows ("Einstellungen automatisch erkennen"), Klartext-HTTP an den Router | bleibt, weil es eine Systemeinstellung ist: kein Proxy gesetzt, `privacy.proxy` leer |
+| Suchmaschine (`duckduckgo.com` in der Standardeinstellung) | gewählte Engine | Nur Verbindungsaufbau aus der Adressleiste (`privacy.preconnect`), keine Suchanfrage | bleibt |
+
+Keine Telemetrie, kein Crash-Reporter, keine Variations-/Safe-Browsing-/Übersetzungs-Abfragen, keine Analytics-Bibliothek im Code. Das ist der Stand, den der Mitschnitt zeigt — nicht der, den man vermuten könnte.
+
 ## Sync – nur Client-Seite
 
 **Nicht von mir gebaut/entworfen: Server, Docker, Datenbank, Transport.** Das ist Backend (siehe Abgrenzung im README).

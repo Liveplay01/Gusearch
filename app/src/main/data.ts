@@ -7,6 +7,10 @@ export class Data {
   readonly history = new History()
   readonly bookmarks = new Bookmarks()
   private timers = new Map<string, NodeJS.Timeout>()
+  // Visits arrive in bursts (a page changes its title a few times while loading), and each one used to be its own
+  // synchronous disk write in the main process. They wait here for a moment and are written as one block instead.
+  private visits: string[] = []
+  private visitTimer: NodeJS.Timeout | undefined
 
   readonly dir: string
 
@@ -54,10 +58,25 @@ export class Data {
   }
 
   appendVisit(v: Visit): void {
-    appendFileSync(this.path('history.jsonl'), JSON.stringify(v) + '\n')
+    this.visits.push(JSON.stringify(v) + '\n')
+    if (this.visitTimer) return
+    this.visitTimer = setTimeout(() => { this.visitTimer = undefined; this.flushVisits() }, 1000)
+    this.visitTimer.unref()
+  }
+
+  /** Writes what is still waiting. Called before the app quits, so a normal exit loses nothing. */
+  flushVisits(): void {
+    if (this.visitTimer) { clearTimeout(this.visitTimer); this.visitTimer = undefined }
+    if (!this.visits.length) return
+    const text = this.visits.join('')
+    this.visits = []
+    try { appendFileSync(this.path('history.jsonl'), text) } catch { /* a full disk must not stop the browsing */ }
   }
 
   saveHistory(): void {
+    // The whole file is rewritten from memory, and that memory already holds the waiting visits: drop them instead of writing twice.
+    if (this.visitTimer) { clearTimeout(this.visitTimer); this.visitTimer = undefined }
+    this.visits = []
     this.write('history.jsonl', this.history.all().map((v) => JSON.stringify(v)).join('\n') + (this.history.all().length ? '\n' : ''))
   }
 

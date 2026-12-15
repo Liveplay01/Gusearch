@@ -89,7 +89,7 @@
 
   !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipFinishOnUpdate
   !define MUI_FINISHPAGE_TITLE "Gusearch ist installiert"
-  !define MUI_FINISHPAGE_TEXT "Alles ist bereit. Updates lädt Gusearch von selbst im Hintergrund und installiert sie beim nächsten Beenden."
+  !define MUI_FINISHPAGE_TEXT "Alles ist bereit. Updates lädt Gusearch von selbst im Hintergrund und verwendet sie beim nächsten Start."
   !define MUI_FINISHPAGE_RUN
   !define MUI_FINISHPAGE_RUN_FUNCTION "StartApp"
   !define MUI_FINISHPAGE_RUN_TEXT "Gusearch jetzt starten"
@@ -118,6 +118,11 @@
       SetShellVarContext all
     ${endif}
     gus_keep_data:
+  ${endIf}
+  ; Versioned update payloads live in the per-user local app data folder, not beside the stable launcher.
+  ${ifNot} ${isUpdated}
+    RMDir /r "$LOCALAPPDATA\Gusearch\versions"
+    Delete "$LOCALAPPDATA\Gusearch\active-version.txt"
   ${endIf}
   DeleteRegValue HKCU "Software\RegisteredApplications" "Gusearch"
   DeleteRegKey HKCU "Software\Clients\StartMenuInternet\Gusearch"

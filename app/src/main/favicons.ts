@@ -12,6 +12,13 @@ export class Favicons {
   private dir: string
   private onNew: (host: string) => void
 
+  // Icons stay in memory for speed. A long browsing day can pass hundreds of hosts, so the oldest ones fall out again.
+  private static readonly KEEP = 400
+  private remember(host: string, data: string): void {
+    this.mem.set(host, data)
+    while (this.mem.size > Favicons.KEEP) this.mem.delete(this.mem.keys().next().value as string)
+  }
+
   constructor(profileDir: string, onNew: (host: string) => void) {
     this.dir = join(profileDir, 'favicons')
     this.onNew = onNew
@@ -25,7 +32,7 @@ export class Favicons {
     if (m) return m
     if (!existsSync(this.file(host))) return null
     const d = readFileSync(this.file(host), 'utf8')
-    if (d.startsWith('data:image/')) this.mem.set(host, d)
+    if (d.startsWith('data:image/')) this.remember(host, d)
     return d.startsWith('data:image/') ? d : null
   }
 
@@ -43,7 +50,7 @@ export class Favicons {
       if (!buf.length || buf.length > MAX) return
       const data = `data:${type.split(';')[0]};base64,${buf.toString('base64')}`
       writeFileSync(this.file(host), data)
-      this.mem.set(host, data)
+      this.remember(host, data)
       this.onNew(host)
     } catch { /* an icon is decoration: failures stay silent */ } finally { this.pending.delete(host) }
   }

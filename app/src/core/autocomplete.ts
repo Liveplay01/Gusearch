@@ -1,4 +1,4 @@
-// Inline completion for the address bar: type "appl", the field shows "apple.com" with "e.com" selected. Pure.
+// Inline completion for the address bar: type "netflix.com/bro", the field can complete a frequent page. Pure.
 import type { Bookmarks, History } from './history.ts'
 
 // Sites that complete even on a fresh profile with no history. Most visited sites of the user always win over these.
@@ -15,37 +15,42 @@ const TOP_SITES = [
 
 const bare = (host: string): string => host.toLowerCase().replace(/^www\./, '')
 
-function hostOf(url: string): string {
-  try { return new URL(url).hostname } catch { return '' }
-}
-
 /**
  * The text the field should show for what was typed, or null. Only the end grows: the typed part is kept as typed.
- * Hosts come from the user's own history and bookmarks first (visits, then recency), then from a short list of well-known sites.
+ * Full URLs from history are ranked by visits and recency; bookmarks and common hosts are fallbacks.
  */
 export function completeInline(typed: string, src: { history: History; bookmarks: Bookmarks; now: number }): string | null {
   if (!typed || typed !== typed.trimStart() || /\s/.test(typed)) return null
-  const m = /^(https?:\/\/)?(www\.)?([^/?#:]*)$/i.exec(typed)
-  if (!m || !m[3] || m[3].length < 2) return null // "ap" is the earliest guess; one letter is noise
-  const head = (m[1] ?? '') + (m[2] ?? '')
-  const want = m[3].toLowerCase()
-  if (/^[\d.]+$/.test(want) || want.endsWith('.') && want.length < 4) return null // numbers are addresses, not a prefix of a name
+  const m = /^((?:https?:\/\/)?(?:www\.)?)([^\s]*)$/i.exec(typed)
+  if (!m || !m[2]) return null
+  const head = m[1] ?? ''
+  const want = m[2].toLowerCase()
+  const typedHost = want.split(/[/?#]/, 1)[0] ?? ''
+  if (!typedHost || /^[\d.]+$/.test(typedHost) || typedHost.endsWith('.') && typedHost.length < 4) return null
 
-  const score = new Map<string, number>()
-  const bump = (host: string, s: number): void => {
-    const h = bare(host)
-    if (!h.includes('.') || !h.startsWith(want) || h === want) return
-    score.set(h, (score.get(h) ?? 0) + s)
+  const scores = new Map<string, number>()
+  const bump = (address: string, score: number, allowSingleLetter: boolean): void => {
+    const candidate = bare(address)
+    if (!candidate.includes('.') || !candidate.startsWith(want) || candidate === want) return
+    if (typedHost.length === 1 && !allowSingleLetter) return
+    scores.set(candidate, (scores.get(candidate) ?? 0) + score)
   }
-  for (const v of src.history.all()) {
-    const h = hostOf(v.u)
-    if (h) bump(h, Math.log2(v.n + 1) + 2 / (1 + (src.now - v.ts) / 86_400_000))
+  for (const { visit, address } of src.history.autocompleteMatches(want)) {
+    const typed = Math.log2((visit.typedCount ?? 0) + 1) * 1.5
+    bump(address, typed + Math.log2(visit.n + 1) + 2 / (1 + (src.now - visit.ts) / 86_400_000), visit.n > 1 || (visit.typedCount ?? 0) > 0)
   }
-  for (const b of src.bookmarks.all()) { const h = hostOf(b.u); if (h) bump(h, 4) }
-  TOP_SITES.forEach((h, i) => bump(h, 0.5 - i * 0.001))
+  for (const b of src.bookmarks.all()) {
+    try {
+      const url = new URL(b.u)
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') continue
+      const path = `${url.pathname === '/' ? '' : url.pathname}${url.search}${url.hash}`
+      bump(`${url.hostname}${path}`.toLowerCase().replace(/^www\./, ''), 4, true)
+    } catch { /* malformed bookmarks are not completion candidates */ }
+  }
+  TOP_SITES.forEach((h, i) => bump(h, 0.5 - i * 0.001, false))
 
   let best = ''
   let top = -Infinity
-  for (const [h, s] of score) if (s > top || (s === top && h.length < best.length)) { best = h; top = s }
+  for (const [address, score] of scores) if (score > top || (score === top && address.length < best.length)) { best = address; top = score }
   return best ? typed + best.slice(want.length) : null
 }

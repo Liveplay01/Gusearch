@@ -544,6 +544,8 @@
                 <button class="switch" role="switch" aria-checked="false" aria-label="Global Privacy Control" data-set="privacy.send_gpc" data-bool></button></div>
               <div class="row"><div class="lbl"><b>Fingerabdruck-Schutz</b><small>Verfälscht Canvas-, Audio- und GPU-Merkmale pro Website. Kann Spiele, Grafik-Editoren und Seiten mit Bot-Schutz stören. Wirkt nach dem Neuladen einer Seite</small></div>
                 <button class="switch" role="switch" aria-checked="false" aria-label="Fingerabdruck-Schutz" data-set="privacy.fingerprint_shield" data-bool></button></div>
+              <div class="row"><div class="lbl"><b>Widevine (DRM)</b><small>Netflix, Disney+ und Spotify brauchen ein Modul von Google. Es wird einmal geladen; danach fragt der Browser nur selten nach einer neueren Version. Aus: keine Verbindung zu Google, diese Seiten bleiben schwarz (gilt ab dem nächsten Start)</small></div>
+                <button class="switch" role="switch" aria-checked="true" aria-label="Widevine (DRM)" data-set="privacy.drm" data-bool></button></div>
               <div class="row"><div class="lbl"><b>Cookies beim Beenden löschen</b><small>Meldet dich bei allen Websites ab</small></div>
                 <button class="switch" role="switch" aria-checked="false" aria-label="Cookies beim Beenden löschen" data-set="privacy.clear_on_exit" data-bool></button></div>
               <div class="row"><label class="lbl" for="vpn-country"><b>VPN-Ausgang</b><small>Land, in dem du auftauchst. „Automatisch“ ist schneller</small></label>
@@ -694,6 +696,8 @@
 
   <div class="modal-backdrop" id="welcome" hidden>
     <div class="popover-card welcome-card" role="dialog" aria-modal="true" aria-labelledby="w-title">
+      <!-- Always present, also before the tour is built: a dialog whose label element does not exist yet has no name. -->
+      <h2 class="sr-only" id="w-title">Willkommen</h2>
       <div class="w-dots" id="w-dots" aria-hidden="true"></div>
       <section class="w-step" data-step="6" hidden>
         <h2>Nimm mit, was du hast</h2>

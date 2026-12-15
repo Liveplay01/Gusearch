@@ -1,8 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { fitRect, snap, SIDEBAR_SNAPS } from '../../src/core/geometry.ts'
+import { fitRect, snap, SIDEBAR_SNAPS, roundRect } from '../../src/core/geometry.ts'
 
 const screen = { x: 0, y: 0, width: 1920, height: 1040 }
+
+test('rounds rectangle edges together so fractional dimensions do not leave a pixel gap', () => {
+  assert.deepEqual(roundRect({ x: 10.4, y: 10.4, width: 50.4, height: 50.4 }), { x: 10, y: 10, width: 51, height: 51 })
+})
 
 test('a box outside the work area is moved back in', () => {
   assert.deepEqual(fitRect({ x: 1800, y: 900, width: 400, height: 300 }, screen), { x: 1512, y: 732, width: 400, height: 300 })
