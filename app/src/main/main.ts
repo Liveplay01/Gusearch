@@ -54,7 +54,7 @@ import { askBox, askPicked, installMenus, menuPicked } from './menus.ts'
 import { cancelDownload, setupDownloads, togglePause, uniquePath, type Download } from './downloads.ts'
 import { Extensions } from './extensions.ts'
 import { storeExtension } from '../core/extid.ts'
-import { fitRect, revealNext } from '../core/geometry.ts'
+import { fitRect, revealNext, roundRect } from '../core/geometry.ts'
 import { Blocker } from './blocker.ts'
 import { BraveBlocker, braveLiveName } from './brave.ts'
 import { CLAUDE_ID, claudePreloads, setupClaude } from './claude.ts'
@@ -64,7 +64,7 @@ import { isSynced, readParts, writeParts, type FileHost } from './syncfiles.ts'
 import { applySettings, hasSettings, readSettings, type SyncGroup } from '../core/syncsettings.ts'
 import { Favicons } from './favicons.ts'
 import { packLook, unpackLook } from '../core/lookpack.ts'
-import { Updater } from './updater.ts'
+import { Updater } from './versioned-updater.ts'
 import { buildRequest, parseReply } from '../core/summarize.ts'
 import { isBlocked, parseHosts, remainingText } from '../core/focus.ts'
 import { hintLabels } from '../core/hints.ts'
@@ -109,6 +109,7 @@ const MIN_SIDE = 56
 const T = (name: string): void => { if (process.env.GUS_TRACE) (require('node:fs') as typeof import('node:fs')).appendFileSync(process.env.GUS_TRACE, `${name} ${Math.round(performance.now())}\n`) }
 T('main-eval')
 app.commandLine.appendSwitch('lang', 'de') // error pages, spell check and form controls in German
+app.setAppUserModelId('dev.gustaff.gusearch')
 // One folder per profile. The standard profile stays in the old location, so existing data keeps working.
 const BASE_DIR = process.env.GUS_USER_DATA || join(app.getPath('appData'), 'Gusearch')
 const PROFILES_FILE = join(BASE_DIR, 'profiles.json')
@@ -138,6 +139,11 @@ try {
   if (!early.syntaxError) {
     shareProcesses = early.config.tabs.share_site_process
     if (!process.env.GUS_TEST_PORT && early.config.api.remote_debugging) app.commandLine.appendSwitch('remote-debugging-port', String(early.config.api.debug_port)) // off by default
+    // The component updater (Widevine) starts on its own and its first check runs a few seconds later; switching it off
+    // from JavaScript comes too late (measured: it fetched the 22 MB module even with `components.enabled = false`).
+    // The switch is the only reliable way, but it also stops the CDM from being registered (measured: no key system),
+    // so it is used exactly when DRM is switched off — i.e. when no streaming should work anyway.
+    if (!early.config.privacy.drm) app.commandLine.appendSwitch('disable-component-update')
   }
 } catch { /* first start: no file yet */ }
 // Tabs of one website share one renderer process: about 14 MB less for each further tab of a site (measured, docs/16). The site stays isolated from other sites.
@@ -254,6 +260,7 @@ function applyConfigText(text: string): void {
     applyProxy()
     applyLauncher()
     applySpellcheck()
+    if (app.isReady()) loadWidevine() // only now is `config` known; a switch flipped in the settings also takes effect without a restart
     applyApi()
     everyShell(() => {
       applyIcon()
@@ -497,7 +504,8 @@ function watchHiddenSide(wc: Electron.WebContents, side: unknown): void {
       const state = hiddenSides.get(s.ui.webContents)
       if (!state?.side) continue
       const size = state.side === 'top' ? 96 : (config.appearance.sidebar_width * config.appearance.ui_scale) / 100
-      const now = s.win.isFocused() && revealNext(state.open, state.side, displays.getCursorScreenPoint(), s.win.getContentBounds(), size)
+      // Only a focused window can show its edge, and the cursor of the whole desktop is a system call: ask only then.
+      const now = s.win.isFocused() ? revealNext(state.open, state.side, displays.getCursorScreenPoint(), s.win.getContentBounds(), size) : false
       if (now !== state.open) { state.open = now; s.ui.webContents.send('reveal', now) }
     }
   }, 120)
@@ -754,7 +762,8 @@ function hintDrm(url: string): void {
   const name = drmService(url)
   if (!name || drmHinted.has(name)) return
   drmHinted.add(name)
-  toast({ id: 'drm' + drmHinted.size, text: `${name} braucht Widevine (DRM), das diese Gusearch-Version nicht enthält`, done: true, ok: false })
+  const off = !config.privacy.drm
+  toast({ id: 'drm' + drmHinted.size, text: off ? `${name} braucht Widevine (DRM). Eingeschaltet wird es unter Einstellungen, Datenschutz` : `${name} braucht Widevine (DRM), das diese Gusearch-Version nicht enthält`, done: true, ok: false })
 }
 const toast = (t: Toast) => send('toast', t)
 const reveal = (p: string) => { if (existsSync(p)) shell.showItemInFolder(p); else tell('Die Datei liegt nicht mehr an diesem Ort') }
@@ -764,13 +773,13 @@ const copied = (text: string, done = 'Adresse kopiert') => { clipboard.writeText
 const sure = async (message: string, detail: string, yes: string): Promise<boolean> =>
   (await askBox({ buttons: [yes, 'Abbrechen'], defaultId: 1, cancelId: 1, message, detail })).response === 0
 
-// Auto-update: quiet checks, background download, silent install on exit. The menu entry stays as a manual check.
+// Auto-update: download changed files into a separate version folder, then activate on exit. The menu entry stays as a manual check.
 const updater = new Updater({
   enabled: () => config?.update.check !== false,
   allowPrerelease: () => config?.update.nightly === true,
   onState: (s) => send('update', s),
   onReady: (version) => {
-    toast({ id: 'upd' + version, text: `Version ${version} wird beim Beenden automatisch installiert`, done: true, ok: false })
+    toast({ id: 'upd' + version, text: `Version ${version} wird beim nächsten Start verwendet`, done: true, ok: false })
   },
   onManual: (text) => toast({ id: 'upd' + Date.now(), text, done: true, ok: false }),
 })
@@ -840,6 +849,7 @@ async function handOver(id: string): Promise<void> {
 
 function saveForExit(): void {
   relaunching = true
+  try { if (data) data.flushVisits() } catch { /* the history is a convenience, not a must */ }
   try { if (data && tabs && win && !win.isDestroyed()) data.flush('session.json', saveSession) } catch { /* the session is a convenience, not a must */ }
   try { saveStats() } catch { /* stats may not exist yet */ }
   try { globalShortcut.unregisterAll() } catch { /* none registered */ }
@@ -1474,8 +1484,11 @@ function takeThumb(id: number, wc: Electron.WebContents): void {
   if (!wc || wc.isDestroyed()) return // a page that closed itself leaves its view without one
   void wc.capturePage(undefined, { stayHidden: true }).then((img) => {
     if (img.isEmpty()) return
-    thumbs.set(id, `data:image/jpeg;base64,${img.resize({ width: 280, quality: 'good' }).toJPEG(60).toString('base64')}`)
-    if (thumbs.size > 60) thumbs.delete(thumbs.keys().next().value as number)
+    // Shrinking and encoding costs a few ms in the main process: after the switch, not inside it.
+    setImmediate(() => {
+      thumbs.set(id, `data:image/jpeg;base64,${img.resize({ width: 280, quality: 'good' }).toJPEG(60).toString('base64')}`)
+      if (thumbs.size > 60) thumbs.delete(thumbs.keys().next().value as number)
+    })
   }).catch(() => {})
 }
 
@@ -2145,10 +2158,23 @@ function countBlocked(): void {
 function startLinks(): StartLink[] {
   try { return parseStartLinks((JSON.parse(data.read('start.json') ?? '{}') as { links?: unknown }).links) } catch { return [] }
 }
+// The wallpaper travels to the UI as a data URL. Reading and encoding it on every call is megabytes of work in the main
+// process; the file only changes when the user picks a picture, so the encoded copy stays until then.
+let bgCache: { key: string; data: string } | null = null
+function startBackground(): string | null {
+  if (config.start.background !== 'image') return null
+  try {
+    const p = data.path('start-bg.jpg')
+    const st = statSync(p)
+    const key = `${st.mtimeMs}:${st.size}`
+    if (bgCache?.key === key) return bgCache.data
+    const encoded = `data:image/jpeg;base64,${readFileSync(p).toString('base64')}`
+    bgCache = { key, data: encoded }
+    return encoded
+  } catch { bgCache = null; return null }
+}
 function startData(): StartData {
-  let bg: string | null = null
-  if (config.start.background === 'image') { try { bg = `data:image/jpeg;base64,${readFileSync(data.path('start-bg.jpg')).toString('base64')}` } catch { bg = null } }
-  return { links: startLinks(), bg }
+  return { links: startLinks(), bg: startBackground() }
 }
 async function pickStartImage(): Promise<StartData> {
   const r = await dialog.showOpenDialog(win as never, { title: 'Bild für die Startseite', properties: ['openFile'], filters: [{ name: 'Bilder', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'avif'] }] })
@@ -2453,8 +2479,8 @@ function registerIpc(): void {
     const text = str(input, URL_MAX)
     const note = noteIdOf(text) // a note found by the search opens as a note tab
     if (note !== null) { if (cleanNote({ id: note, text: '' })) openNoteTab(note); return }
-    if (newTab === true || floatFor === ui.webContents.id) tabs.create(text, true)
-    else tabs.navigate(text)
+    if (newTab === true || floatFor === ui.webContents.id) tabs.create(text, true, '', { typed: true })
+    else tabs.navigate(text, undefined, true)
     setScreen('browse')
   })
   on('nav:back', () => tabs.back())
@@ -2467,7 +2493,7 @@ function registerIpc(): void {
   } })
   on('page:rect', (r) => {
     const o = r as Record<string, unknown>
-    const rect = { x: Math.round(num(o.x)), y: Math.round(num(o.y)), width: Math.max(0, Math.round(num(o.width))), height: Math.max(0, Math.round(num(o.height))) }
+    const rect = roundRect({ x: num(o.x), y: num(o.y), width: num(o.width), height: num(o.height) })
     tabs.setRect(rect)
     paintCorners(win, rect, o.side === 'left' || o.side === 'right' || o.side === 'top' ? o.side : null, str(o.color, 60))
     restackToast(win)
@@ -3201,6 +3227,7 @@ function openWindow(state: SavedWindow, first: boolean, priv = false): Shell {
     ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 16, y: 16 } } : {}),
   })
   applyNativeGlass(w)
+  w.once('ready-to-show', () => T('ready-to-show')) // measured, not acted on: the window is shown after the shell has loaded
   if (state.maximized) w.maximize()
   const u = new WebContentsView({
     webPreferences: { session: session.fromPartition('persist:main'), preload: join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
@@ -3284,7 +3311,7 @@ function openWindow(state: SavedWindow, first: boolean, priv = false): Shell {
     memoryPressure: () => { const m = process.getSystemMemoryInfo(); return underPressure(m.free, m.total) },
     onChange: followTab,
     onFind: (f) => { find = { ...find, ...f }; send('find', find) },
-    onVisit: (url, title) => { hintDrm(url); if (noHistoryHosts.some((h) => hostMatches(hostOf(url), h))) return; const v = data.history.add(url, title, Date.now()); if (v) data.appendVisit(v) },
+    onVisit: (url, title, typed) => { hintDrm(url); if (noHistoryHosts.some((h) => hostMatches(hostOf(url), h))) return; const v = data.history.add(url, title, Date.now(), typed); if (v) data.appendVisit(v) },
     onTitle: (url, title) => { if (noHistoryHosts.some((h) => hostMatches(hostOf(url), h))) return; data.history.setTitle(url, title); const v = data.history.get(url); if (v) data.appendVisit(v) },
     onKey: (input) => onKey(input) || (!capturing && ext.command(input, tabs.currentWc()!)),
     onFullscreen: (on) => { w.setFullScreen(on); u.setVisible(!on); tabs.setFullscreen(on); fullscreenCorners(w, on) },
@@ -3358,6 +3385,7 @@ function openWindow(state: SavedWindow, first: boolean, priv = false): Shell {
     tabs.create(config.tabs.home, true)
   } // otherwise no tab at all: the start page shows and "Neuer Tab" is the highlighted entry
     w.show()
+    T('window-shown')
     if (first) rmSync(HANDOFF, { force: true }) // the profile before this one may close now
     if (!tabs.currentWc()) u.webContents.focus() // nothing to show: the shell holds the keyboard, so the marked address bar gets the first key
   })
@@ -3588,7 +3616,7 @@ function updateJumpList(): void {
   try { app.setUserTasks(jumpTasks(ws.spaces, process.execPath)) } catch { /* the shell refused: no jump list */ }
 }
 app.on('window-all-closed', () => app.quit())
-app.on('will-quit', () => { globalShortcut.unregisterAll(); saveStats(); saveUsage(); void api?.stop(); phone?.stop(); vpn?.stop() })
+app.on('will-quit', () => { try { if (data) data.flushVisits() } catch { /* the history is a convenience, not a must */ } globalShortcut.unregisterAll(); saveStats(); saveUsage(); void api?.stop(); phone?.stop(); vpn?.stop() })
 
 // HTTP login prompts (basic auth). One window per server and realm, however many requests ask at once.
 const pendingAuth = new Map<string, Promise<{ username: string; password: string } | null>>()
@@ -3617,16 +3645,38 @@ app.on('before-quit', (e) => {
 
 // Widevine (Netflix, Spotify, Disney+): only the castlabs build of Electron has the Component Updater that installs the CDM, and only it exports `components`.
 // On stock Electron there is nothing to wait for. See docs/18-weiteres.md for how to switch the engine.
-type Components = { whenReady: () => Promise<void> }
+type Components = { whenReady: () => Promise<unknown>; enabled: boolean }
 const widevine = (): Components | undefined => (electron as unknown as { components?: Components }).components
 // The window does not wait for the CDM: on a fresh profile it is a download, and the start stood still for 3 s (measured).
 // A streaming page that was opened before the CDM arrived is loaded once more.
+//
+// Measured with Chromium's NetLog (2026-12-15): with the plain call, the component updater asked update.googleapis.com
+// on start and downloaded the CDM from edgedl.me.gvt1.com. Now the updater is only left enabled while the module is
+// missing; a profile that already has it makes no request (measured: second start of the same profile stayed silent and
+// still handed pages the key system). `privacy.drm = false` adds `--disable-component-update` before start, so nothing
+// is asked for and no CDM is registered at all (measured: no Google packet, no key system).
+let widevineRun: Promise<boolean> | null = null
 function loadWidevine(): void {
-  void (widevine()?.whenReady().then(() => true) ?? Promise.resolve(false)).catch(() => false).then((ok) => {
+  const c = widevine()
+  if (!config.privacy.drm) {
+    if (c) c.enabled = false // also stops a check that a previous run may have left enabled
+    widevineOk = false
+    widevineChecked = true
+    widevineRun = null // switching back on in the settings may start a fresh attempt
+    send('widevine', { available: false })
+    return
+  }
+  if (widevineRun) return
+  // Asking on every start would tell Google when this browser runs; a CDM that is already here needs no request.
+  const installed = existsSync(join(app.getPath('userData'), 'WidevineCdm'))
+  if (c) c.enabled = !installed // false: use what is on disk. true: one install, then off again below
+  widevineRun = (c?.whenReady().then(() => true) ?? Promise.resolve(false)).catch(() => false).then((ok) => {
+    if (c && ok) c.enabled = false
     widevineOk = ok
     widevineChecked = true
     send('widevine', { available: ok })
     if (ok) for (const wc of electron.webContents.getAllWebContents()) if (drmService(wc.getURL())) wc.reload()
+    return ok
   })
 }
 // Toolbar icons of extensions come as crx:// images. The scheme must be known before the app is ready; the library
@@ -3662,7 +3712,6 @@ function loadProfileFiles(): void {
 
 app.whenReady().then(async () => {
   applyStaged(app.getPath('userData')) // before any session opens its storage
-  loadWidevine()
   T('ready')
   data = new Data(app.getPath('userData'))
   if (!data.has('config.toml')) data.write('config.toml', readFileSync(join(__dirname, 'defaults', 'config.toml'), 'utf8'))

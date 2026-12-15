@@ -75,6 +75,10 @@ jobs:
         run: |
           $installer = 'release/Gusearch-Setup.exe'
           if (!(Test-Path -LiteralPath $installer)) { throw "HTML installer missing: $installer" }
+      - name: Build the versioned update manifest
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: npm run update:manifest
       - uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ env.RELEASE_VERSION }}
@@ -85,4 +89,6 @@ jobs:
             app/release/*.exe
             app/release/latest.yml
             app/release/*.blockmap
+            app/release/update-manifest.json
+            app/release/update-assets/*
           generate_release_notes: true

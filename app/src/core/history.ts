@@ -1,7 +1,7 @@
 // Local history and bookmarks as plain in-memory models. Persistence lives in main/store. Pure.
 import { foldAll, foldAllPrepared, prepare, prepareQuery, words, type Prepared } from './fold.ts'
 
-export type Visit = { u: string; t: string; ts: number; n: number }
+export type Visit = { u: string; t: string; ts: number; n: number; typedCount?: number }
 
 /** The most pages kept. Past it the oldest, least visited go: an unbounded list slows every keystroke in the command bar. */
 export const MAX_VISITS = 20_000
@@ -14,15 +14,19 @@ export function visitKey(url: string): string {
 
 export class History {
   private map = new Map<string, Visit>()
+  private inlinePrefixes = new Map<string, Map<Visit, string>>()
   // Lowercase copy of title + address per visit, made once instead of on every keystroke. A changed visit is a new object, so its entry is simply not found.
   private prepared = new WeakMap<Visit, Prepared>()
 
-  add(url: string, title: string, ts: number): Visit | null {
+  add(url: string, title: string, ts: number, typed = false): Visit | null {
     if (!/^https?:|^file:/.test(url)) return null
     const key = visitKey(url)
     const prev = this.map.get(key)
-    const v: Visit = { u: key, t: title || prev?.t || '', ts, n: (prev?.n ?? 0) + 1 }
+    if (prev) this.removeInlineVisit(prev)
+    const typedCount = (prev?.typedCount ?? 0) + (typed ? 1 : 0)
+    const v: Visit = { u: key, t: title || prev?.t || '', ts, n: (prev?.n ?? 0) + 1, ...(typedCount ? { typedCount } : {}) }
     this.map.set(key, v)
+    this.indexInlineVisit(v)
     if (this.map.size > MAX_VISITS + 1000) this.trim()
     return v
   }
@@ -41,15 +45,62 @@ export class History {
       const key = visitKey(v.u)
       const prev = this.map.get(key)
       const newer = !prev || v.ts >= prev.ts ? v : prev
-      this.map.set(key, { ...newer, u: key, n: Math.max(prev?.n ?? 0, v.n) })
+      const typedCount = Math.max(prev?.typedCount ?? 0, v.typedCount ?? 0)
+      this.map.set(key, { ...newer, u: key, n: Math.max(prev?.n ?? 0, v.n), ...(typedCount ? { typedCount } : {}) })
     }
     if (this.map.size > MAX_VISITS) this.trim()
+    else this.rebuildInlineIndex()
   }
 
   // Keep the newest MAX_VISITS; among old pages the ones visited often outlive the ones seen once.
   private trim(): void {
     const keep = [...this.map.values()].sort((a, b) => (b.ts + Math.min(b.n, 50) * 86_400_000) - (a.ts + Math.min(a.n, 50) * 86_400_000)).slice(0, MAX_VISITS)
     this.map = new Map(keep.map((v) => [v.u, v]))
+    this.rebuildInlineIndex()
+  }
+
+  private inlineAddress(v: Visit): string | undefined {
+    try {
+      const url = new URL(v.u)
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') return
+      const path = `${url.pathname === '/' ? '' : url.pathname}${url.search}${url.hash}`
+      return `${url.hostname}${path && v.n > 1 ? path : ''}`.toLowerCase().replace(/^www\./, '')
+    } catch { return }
+  }
+
+  private indexInlineVisit(v: Visit): void {
+    const address = this.inlineAddress(v)
+    if (!address) return
+    for (const prefix of [address.slice(0, 1), address.slice(0, 2)]) {
+      if (!prefix) continue
+      let bucket = this.inlinePrefixes.get(prefix)
+      if (!bucket) { bucket = new Map(); this.inlinePrefixes.set(prefix, bucket) }
+      bucket.set(v, address)
+    }
+  }
+
+  private removeInlineVisit(v: Visit): void {
+    const address = this.inlineAddress(v)
+    if (!address) return
+    for (const prefix of [address.slice(0, 1), address.slice(0, 2)]) {
+      const bucket = this.inlinePrefixes.get(prefix)
+      bucket?.delete(v)
+      if (bucket?.size === 0) this.inlinePrefixes.delete(prefix)
+    }
+  }
+
+  private rebuildInlineIndex(): void {
+    this.inlinePrefixes.clear()
+    for (const v of this.map.values()) this.indexInlineVisit(v)
+  }
+
+  /** Matching URLs for address-bar completion, narrowed by a one- or two-character prefix. */
+  autocompleteMatches(prefix: string): { visit: Visit; address: string }[] {
+    const p = prefix.toLowerCase()
+    if (!p) return []
+    const bucket = this.inlinePrefixes.get(p.slice(0, Math.min(2, p.length)))
+    if (!bucket) return []
+    return [...bucket].flatMap(([visit, address]) => address.startsWith(p) ? [{ visit, address }] : [])
   }
 
   all(): Visit[] {
@@ -58,16 +109,20 @@ export class History {
 
   clear(): void {
     this.map.clear()
+    this.inlinePrefixes.clear()
   }
 
   remove(url: string): void {
-    this.map.delete(visitKey(url))
+    const key = visitKey(url)
+    const visit = this.map.get(key)
+    if (visit) this.removeInlineVisit(visit)
+    this.map.delete(key)
   }
 
   // Forget everything seen at or after `ts` ("the last hour"). Returns how many entries went.
   removeSince(ts: number): number {
     let n = 0
-    for (const [u, v] of this.map) if (v.ts >= ts) { this.map.delete(u); n++ }
+    for (const [u, v] of this.map) if (v.ts >= ts) { this.removeInlineVisit(v); this.map.delete(u); n++ }
     return n
   }
 
@@ -78,12 +133,12 @@ export class History {
     for (const [u, v] of this.map) {
       let vh = ''
       try { vh = new URL(v.u).hostname.toLowerCase() } catch { /* not a URL: keep */ }
-      if (vh && (vh === h || vh.endsWith('.' + h))) { this.map.delete(u); n++ }
+      if (vh && (vh === h || vh.endsWith('.' + h))) { this.removeInlineVisit(v); this.map.delete(u); n++ }
     }
     return n
   }
 
-  // Every query word must appear in title or url. Score: visit count, recency, prefix hits.
+  // Every query word must appear in title or url. Score: typed frequency, visit count, recency, prefix hits.
   search(query: string, limit: number, now: number): Visit[] {
     const ws = words(query)
     const q = prepareQuery(ws)
@@ -95,7 +150,8 @@ export class History {
       const days = (now - v.ts) / 86_400_000
       const host = v.u.replace(/^\w+:\/\/(www\.)?/, '').toLowerCase()
       const prefix = ws.some((w) => host.startsWith(w)) ? 3 : 0
-      scored.push({ v, s: Math.log2(v.n + 1) + prefix + 2 / (1 + days) })
+      const typed = Math.log2((v.typedCount ?? 0) + 1) * 1.5
+      scored.push({ v, s: typed + Math.log2(v.n + 1) + prefix + 2 / (1 + days) })
     }
     return scored.sort((a, b) => b.s - a.s).slice(0, limit).map((x) => x.v)
   }

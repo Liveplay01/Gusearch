@@ -68,6 +68,7 @@ preconnect = true          # öffnet die Verbindung schon beim Tippen in der Adr
 passwords = true           # Passwort-Manager: fragt nach dem Speichern und füllt Anmeldungen auf Klick aus. false: keine Abfragen, kein Ausfüllen
 screen_time = true         # zählt lokal, wie lange du auf welcher Website bist (30 Tage, nur auf diesem Rechner, nie synchronisiert, private Tabs nie). Zeigt sich als eine Zeile auf der Startseite und im Befehl „Bildschirmzeit“. false = es wird nichts gezählt
 proxy = ""                 # leer = System-Proxy, sonst z. B. "socks5://127.0.0.1:9050" (http, https, socks4, socks5)
+drm = true                 # Netflix, Disney+, Spotify: das DRM-Modul (Widevine) kommt von Google. Einmal geladen, danach fragt Chromium nur noch in großen Abständen nach einer neueren Version (gemessen: nicht bei jedem Start). false: keine Verbindung zu Google, diese Seiten bleiben schwarz (wirkt ab dem nächsten Start)
 vpn = false                # eingebautes Gratis-VPN (Tor): nur dieser Browser läuft durch den Tunnel, nicht der ganze Rechner. Langsamer als normal. Ersetzt proxy, solange es an ist
 vpn_country = ""           # leer = Tor wählt den Ausgang selbst (schneller), sonst Ländercode wie "de", "nl", "us" (Ausgang fest in diesem Land)
 

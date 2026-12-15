@@ -73,8 +73,8 @@ Messaufbau: Ryzen 3 5300U, 5,8 GB RAM, `electron .` mit frischem Profil, Prozess
 | Änderung | Messung | Wo |
 |---|---|---|
 | **Tabs derselben Website teilen einen Renderer** (`--process-per-site`, `tabs.share_site_process = true`) | 6 Tabs einer Website: 7 → 2 Renderer, Renderer-Speicher 300 → 187 MB, gesamt 631 → 553 MB privat (2 Läufe je Variante, ±5 MB). Rund 14 MB je weiterem Tab derselben Website. Andere Websites bleiben getrennte Prozesse. Preis: Ein Absturz trifft alle Tabs dieser Website; abschaltbar. | `main.ts`, `config.ts`, `defaults/config.toml`, e2e `share.test.mjs` |
-| **Hintergrund-Tabs werden einmal beschnitten**: Nach 60 s im Hintergrund bekommt der Renderer einmal `Memory.simulatePressureNotification` (critical). Blink und V8 werfen Caches weg, Müll wird gesammelt. Die Seite bleibt am Leben. | 6 künstliche Seiten mit viel Müll: 645 → 280 MB privat. 6 echte Seiten (Wikipedia, HN, GitHub, MDN, python.org, nodejs.org): 552 → 478 MB, also rund 12 MB je Tab. Der Wert hängt von der Seite ab. Bilder werden beim Zurückwechseln neu dekodiert. | `core/tabs.ts` (`needsTrim`), `main/tabs.ts` (`trim`, im Minutentakt von `sleepIdle`) |
-| **Speicherdruck**: Weniger als 1 GB oder 12 % RAM frei → Tabs schlafen nach 3 statt 10 Minuten, höchstens 5 bleiben wach (nur wenn die Einstellung nicht 0 ist, "nie schlafen" und "unbegrenzt" bleiben deine Wahl). | Logik per Unit-Test belegt (`pressure.test.ts`); der Effekt auf einem vollen Rechner ist nicht gemessen. Auf diesem Rechner mit 5,8 GB liegt der freie Speicher im Alltag oft nahe der Grenze. | `core/tabs.ts`, `main.ts` (`memoryPressure`) |
+| **Hintergrund-Tabs werden einmal beschnitten** *(inzwischen nur unter Speicherdruck, siehe Runde 7)*: Nach 60 s im Hintergrund bekommt der Renderer einmal `Memory.simulatePressureNotification` (critical). Blink und V8 werfen Caches weg, Müll wird gesammelt. Die Seite bleibt am Leben. | 6 künstliche Seiten mit viel Müll: 645 → 280 MB privat. 6 echte Seiten (Wikipedia, HN, GitHub, MDN, python.org, nodejs.org): 552 → 478 MB, also rund 12 MB je Tab. Der Wert hängt von der Seite ab. Bilder werden beim Zurückwechseln neu dekodiert. | `core/tabs.ts` (`needsTrim`), `main/tabs.ts` (`trim`, im Minutentakt von `sleepIdle`) |
+| **Speicherdruck** *(der Druck-Zweig ist inzwischen wieder entfernt, siehe Runde 7)*: Weniger als 1 GB oder 12 % RAM frei → Tabs schlafen nach 3 statt 10 Minuten, höchstens 5 bleiben wach (nur wenn die Einstellung nicht 0 ist, "nie schlafen" und "unbegrenzt" bleiben deine Wahl). | Logik per Unit-Test belegt (`pressure.test.ts`); der Effekt auf einem vollen Rechner ist nicht gemessen. Auf diesem Rechner mit 5,8 GB liegt der freie Speicher im Alltag oft nahe der Grenze. | `core/tabs.ts`, `main.ts` (`memoryPressure`) |
 | **Mauszeiger-Abfrage seltener**: `hide_controls` (Standard an) fragte alle 100 ms die Zeigerposition ab, immer. Jetzt 100 ms nur in der Nähe der Fensterkante, sonst 400 ms. | Etwa 70 % weniger Aufwachvorgänge des Hauptprozesses im Alltag; Verhalten an der Kante unverändert. CPU-Anteil war schon klein, nicht einzeln gemessen. | `main.ts` (`trackNear`) |
 | **Tor-Paket 75 → 36 MB**: `pluggable_transports` (Brücken, 34 MB), `tor-gencert` und Doku bleiben aus der App. Das eingebaute VPN nutzt keine Brücken. | `dist/tor` 75 → 36 MB. VPN-e2e (verbindet wirklich über Tor) läuft weiter. | `build.mjs` |
 | **Installer: maximale Kompression** (`build.compression = maximum`). | Installer nicht neu gebaut, Gewinn nicht gemessen. | `package.json` |
@@ -233,3 +233,71 @@ Reaktion der Oberfläche, Median: Klick auf einen Tab bis `aria-selected` im UI 
 - **Tab-Index nach dem Laden im Leerlauf** (`INDEX_TEXT`): `checkVisibility` erzwingt Layout; direkt nach dem Laden kostete das den ersten Klick auf schweren Seiten. Jetzt `requestIdleCallback` (höchstens 3 s Wartezeit).
 
 Bewusst nicht: Hintergrundfarbe der Tab-Ansicht setzen (würde Seiten ohne eigene Farbe dunkel statt weiß zeigen).
+
+## Runde 7 (2026-12-15): Kleinzeug im Hauptprozess
+
+Beim Durchsehen gefunden: zwei Sätze oben stimmen nicht mehr mit dem Code überein. `needsTrim` beschneidet nur noch **unter Speicherdruck**, und den Zweig „unter Druck 3 statt 10 Minuten, höchstens 5 wach“ (`sleepMinutesFor`, `maxAwakeFor`, `tabs.max_awake`) gibt es nicht mehr — `max_awake` steht in `config.ts` unter `RETIRED`. Heißt: Auf einem Rechner ohne Speicherdruck hält kein Mechanismus die Zahl wacher Renderer klein; es schlafen nur Tabs nach ihrer Zeit. Das ist eine Produktentscheidung, keine Messung, deshalb hier nur festgehalten und nicht geändert.
+
+### Übernommen (jeweils klein, alle in `npm test` und in den e2e-Läufen grün)
+
+| Änderung | Messung | Wo |
+|---|---|---|
+| **Verlauf wird gebündelt geschrieben.** Jeder Besuch und jeder Titelwechsel war ein eigenes `appendFileSync` im Hauptprozess. Jetzt sammeln und einmal je Sekunde schreiben, plus beim Beenden. | `appendFileSync` einer Zeile: **0,565 ms** (500 Aufrufe, Defender an). Geprüft: nach 300 ms noch nichts auf der Platte, nach 1,5 s beide Zeilen da, nach normalem Beenden ist auch der letzte Besuch in der Datei. Preis: ein Absturz kostet höchstens die letzte Sekunde Verlauf. | `main/data.ts` (`appendVisit`, `flushVisits`) |
+| **Vorschaubild wird nach dem Tabwechsel kodiert.** Der JPEG-Schritt lief im Hauptprozess genau in dem Moment, in dem der Wechsel passierte. | 3 ms je verlassenem Tab (Runde 6 gemessen) wandern aus diesem Moment heraus, die Aufnahme bleibt asynchron. | `main.ts` (`takeThumb`) |
+| **Startseitenbild wird zwischengespeichert.** Es wurde bei jedem `start:get` gelesen und base64-kodiert (bei jedem Anzeigen der Startseite, bei jeder Einstellungsänderung). Jetzt einmal, Schlüssel ist Änderungszeit und Größe der Datei. | 3 MB Bild: Lesen + base64 **3,48 ms**, `stat` 0,037 ms. Geprüft: neues Bild wird sofort erkannt (400 KB statt 1,6 MB im Test). | `main.ts` (`startBackground`) |
+| **Favicon-Speicher begrenzt** (400 Hosts, älteste fallen raus). | Vorher unbegrenzt, bis 64 KB je Host. | `main/favicons.ts` |
+| **Zeigerabfrage nur im fokussierten Fenster.** Die 120-ms-Abfrage für eine versteckte Seitenleiste holte die Mausposition des ganzen Desktops, auch wenn kein Fenster den Fokus hatte. | Eine Systemabfrage weniger alle 120 ms im Hintergrund. Verhalten an der Kante unverändert. | `main.ts` (`watchHiddenSide`) |
+
+### Getestet und verworfen
+
+**UI-Bündel minifizieren.** `ui.js` 391 → 278 KB, `lib.js` 98 → 82 KB. A/B im Wechsel, je 4 Kaltstarts, gleiche Seite: Shell-Laden (Median) **289 ms minifiziert gegen 299 ms unminifiziert**, `ui-loaded` 605 gegen 601 ms. Kein Unterschied außerhalb des Rauschens — der Engpass ist der DOM-Aufbau der Shell und die IPC-Runde, nicht das Parsen. Deshalb nicht übernommen (Stacktraces bleiben lesbar). Die 113 KB weniger Installation sind kein Grund.
+
+**Tab-Oberfläche nur noch einmal je Frame zeichnen.** Ein Seitenaufbau meldet mehrfach (Adresse, Titel, Icon, Spinner, zurück/vor), und jede Meldung baute Spaces, Pins, Tabs, Topbar und Notizen neu. Im Vordergrund funktionierte der Umbau auf `requestAnimationFrame` (mit 40-ms-Rückfall) und alle geprüften e2e-Tests außer einem liefen durch. Der eine zeigte den Preis: In einem Fenster, das nicht im Vordergrund steht, drosselt Chromium rAF und Timer, die Anzeige hing der Meldung bis zu einer Sekunde nach — `sidebar.test.mjs` zählte die Tab-Elemente und lief in eine Zeitüberschreitung. Eine Anzeige, die hinter dem Zustand herläuft, ist genau das, was nicht schlechter werden darf; deshalb zurückgenommen. Wer das noch einmal versucht, muss den Rückfall im Hauptprozess bauen (dort drosselt nichts), nicht im Renderer.
+
+**Nicht angefasst:** `shield:seed` je Frame (in Runde 6 schon gemessen: 406 gegen 411 ms, kein Effekt), Schlafzeit-Standard (Verhaltensänderung: Rückkehr lädt neu), Einstellungen-DOM erst bei Bedarf bauen (mittlerer Aufwand, kleiner Gewinn), Renderer-Deckelung (bricht die Seitentrennung).
+
+## Runde 8 (2026-12-15): Was nach außen geht, was im Hintergrund läuft
+
+Zwei Fragen, beide mit Chromium bzw. Windows gemessen statt aus dem Code geraten: **Welche Dienste schicken etwas wohin?** und **was läuft im Leerlauf mit?**
+
+### Netzwerk (NetLog, 30 s Leerlauf, eine Seite, ein Textfeld)
+
+Vier Ziele, alle erklärt: `update.googleapis.com` + `edgedl.me.gvt1.com` (DRM-Modul), `api.github.com` (Update-Prüfung, nur in der installierten Fassung), `wpad` (Proxy-Automatik von Windows), die gewählte Suchmaschine (nur Verbindungsaufbau für die Adressleiste). Kein Crash-Reporter, keine Variations-, Safe-Browsing- oder Übersetzungs-Abfrage, keine Analytics-Bibliothek. Einzige Google-Verbindung ist der Widevine-Updater; Details und der Schalter stehen in [Dokument 04](04-ziele-und-architektur.md).
+
+**Getestet und verworfen:** die Prüfung per JavaScript abschalten (`components.enabled = false`). Sie lief 9 s später trotzdem und lud 22 MB. Der Prozessschalter `--disable-component-update` stoppt sie zuverlässig, verhindert aber auch die Registrierung des Moduls (gemessen: `NotSupportedError`, kein Netflix). Deshalb nur bei `privacy.drm = false` gesetzt; DRM bleibt Standard an.
+
+### Prozesse und Dienste
+
+| Prüfung | Ergebnis |
+|---|---|
+| Prozessbaum im Leerlauf (1 Tab) | 5 Prozesse: Browser, GPU, NetworkService, 2 Renderer. Kein `crashpad_handler`, kein Hilfsprogramm, kein Tray-Prozess |
+| Kindprozesse | keine (Tor startet nur mit `privacy.vpn`; `reg` nur für die Standardbrowser-Prüfung, höchstens alle 30 Minuten) |
+| Lauschende Ports | **keine**. Schnittstelle (`[api] enabled = false`) und Handy-Seite starten nur auf Wunsch; beide binden an `127.0.0.1` bzw. die LAN-Adresse |
+| Autostart / Login-Item | nicht vorhanden; `window-all-closed` beendet die App vollständig |
+| Fenster | Bibliothek, Vorschau und Peek entstehen erst beim Öffnen |
+| Rechtschreibprüfung | Standard aus (`spellcheck = ""`), lädt also keine Wörterbücher |
+| Wetter | nur wenn ein Wetter-Block auf der Startseite steht und ein Ort eingetragen ist |
+| Filterlisten | alle zwei Tage ein voller Download (`cache: 'no-store'` absichtlich: keine Kopie der Listen im HTTP-Cache). Ein bedingter Abruf würde Traffic sparen, aber 8 Listen alle 48 h sind kein Grund für mehr Code |
+
+### Timer: gemessen, nicht geändert
+
+Der Hauptprozess hat vier dauerhafte Timer: 15 s (Tabs schlafen legen, Leerlauf-Tabs schließen), 30 s (Erinnerungen wecken, Bildschirmzeit sichern), 10 s (Bildschirmzeit, nur bei fokussiertem Fenster), 24 h (Update-Prüfung). Um zu sehen, ob die Frequenz überhaupt etwas kostet, lief die App einmal normal und einmal im Testmodus mit **500 ms** statt 15/30 s:
+
+| Variante | CPU in 61 s Leerlauf | pro Kern |
+|---|---|---|
+| normal (15 s / 30 s) | 0,19 s | 0,31 % |
+| Testmodus (500 ms, also 30- bis 60-fach so oft) | 0,67 s | 1,11 % |
+
+Ein Tick kostet damit rund **0,02 s pro Minute** — die Timer sind ~9 % des ohnehin kleinen Leerlaufverbrauchs. Sie auf „nur bei Bedarf" umzubauen (Schlafen nur, wenn wache Tabs da sind; Sichern nur bei ungesicherten Daten) würde höchstens 0,02 s/Minute sparen und dafür neue Zustandslogik in den Schlaf-Mechanismus bringen. Nach der Regel oben: nicht übernommen.
+
+**Ebenfalls verworfen:** `usage.json` seltener schreiben (2 × pro Minute, wenige KB, nur bei fokussiertem Fenster), Standardbrowser-Prüfung ohne `reg`-Aufruf (Windows führt die echte Wahl in `UserChoice`; Electron fragt die falsche Stelle), Wörterbuch-Download vorab (Standard ist aus).
+
+## Runde 9 (2026-12-15): Warum das Fenster beim Start leer wirkt
+
+Ausgangspunkt: Das Fenster ist bei **365 ms** sichtbar, der erste fertige Frame kommt bei **1060 ms**. Verdacht: die Shell blockiert den ersten Frame. Zwei Trace-Marken eingebaut (`ready-to-show`, `window-shown`), dann in Kaltstarts nachgemessen — die vollständige Auswertung steht in [Dokument 28](28-performance-hebel.md).
+
+Kurzfassung: Der erste Frame kommt bei ~730 ms, aber der Haupt-Thread arbeitet daran nur ~150 ms (Skript 20, Style 25, Layout 30). Selbst eine Seite mit **nur einer Hintergrundfarbe** braucht hier 520–620 ms, mit `--disable-gpu` nur 176 ms. Ursache ist die Initialisierung des GPU-Prozesses: Chromium meldet `initializationTime ≈ 0,49 s` (RTX 3070 Ti, kalt wie warm). Das Fenster später zu zeigen ändert nichts (gemessen: `show: true` 716–744 ms gegen `show: false` 728–732 ms).
+
+**Verworfen, mit Messung:** Fenster erst bei `ready-to-show` zeigen (verschiebt nur, der Nutzer wartet länger), UI weiter trimmen als Hebel für den ersten Frame (Obergrenze ~50 ms, siehe A4 in Dokument 28), GPU-Compositing abschalten (halbiert die Startzeit, kostet aber Video/Scrollen/DRM-Pfad).
+
+**Nicht geändert:** die beiden Trace-Marken bleiben, sie kosten nichts (`GUS_TRACE` nicht gesetzt = ein `if`). Nächste Schritte mit Messplan: Dokument 28, Abschnitt 6.

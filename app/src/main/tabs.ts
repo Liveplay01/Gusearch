@@ -22,6 +22,7 @@ type Tab = {
   id: number
   url: string
   title: string
+  typedNavigation?: string
   customTitle?: string
   content?: string
   view: WebContentsView | null
@@ -87,7 +88,7 @@ export type TabHost = {
   memoryPressure?: () => boolean // the system is short of RAM: background tabs drop their caches
   onChange: () => void
   onFind: (f: Partial<FindState>) => void
-  onVisit: (url: string, title: string) => void
+  onVisit: (url: string, title: string, typed?: boolean) => void
   onTitle: (url: string, title: string) => void
   onKey: (input: Electron.Input, source: WebContents) => boolean
   onFullscreen: (on: boolean) => void
@@ -470,7 +471,12 @@ export class TabManager {
       }
       sync()
     })
-    wc.on('did-navigate', (_e, url) => { t.url = url; this.h.onUrl?.(url, wc); if (!t.priv) this.h.onVisit(url, t.title)
+    wc.on('did-navigate', (_e, url) => {
+      const typed = t.typedNavigation === url
+      t.typedNavigation = undefined
+      t.url = url
+      this.h.onUrl?.(url, wc)
+      if (!t.priv) this.h.onVisit(url, t.title, typed)
       sync() })
     wc.on('did-navigate-in-page', (_e, url) => { t.url = url; this.h.onUrl?.(url, wc); sync() })
     wc.on('audio-state-changed', () => { t.audible = wc.isCurrentlyAudible(); sync() })
@@ -649,7 +655,7 @@ export class TabManager {
     Menu.buildFromTemplate([...localize(items), ...(extra.length ? [sep, ...extra] : [])]).popup()
   }
 
-  create(input: string = BLANK, focus = true, title = '', o: { priv?: boolean; spaceId?: string; pinId?: string; afterTabId?: number; customTitle?: string; raw?: boolean } = {}): number { // raw: an extension's own address, not something to search for
+  create(input: string = BLANK, focus = true, title = '', o: { priv?: boolean; spaceId?: string; pinId?: string; afterTabId?: number; customTitle?: string; raw?: boolean; typed?: boolean } = {}): number { // raw: an extension's own address, not something to search for
     if (o.priv && !this.h.priv && this.h.openPrivate) { this.h.openPrivate(input); return -1 }
     if (this.h.priv) o = { ...o, priv: true }
     const t: Tab = { id: nextTabId++, url: BLANK, title, ...(o.customTitle ? { customTitle: o.customTitle } : {}), view: null, lastActive: Date.now(), loading: false, audible: false, spaceId: o.spaceId ?? this.currentSpace(this.h.spaceId()), pinId: o.pinId, priv: !!o.priv }
@@ -659,7 +665,10 @@ export class TabManager {
     if (after?.groupId && after.spaceId === t.spaceId && !t.priv && !o.pinId) t.groupId = after.groupId // a link opened from a grouped tab stays in the group
     if (afterIdx >= 0) this.order.splice(afterIdx + 1, 0, t.id)
     else this.order.push(t.id)
-    if (input !== BLANK) t.url = o.raw ? input : this.resolve(input, t.spaceId)
+    if (input !== BLANK) {
+      t.url = o.raw ? input : this.resolve(input, t.spaceId)
+      if (o.typed) t.typedNavigation = t.url
+    }
     if (focus) this.activate(t.id)
     else this.h.onChange()
     return t.id
@@ -876,11 +885,13 @@ export class TabManager {
     this.h.onChange()
   }
 
-  navigate(input: string, id: number | null = this.active): void {
+  navigate(input: string, id: number | null = this.active, typed = false): void {
     const t = id === null ? undefined : this.tabs.get(id)
-    if (!t) { this.create(input, true); return }
+    if (!t) { this.create(input, true, '', { typed }); return }
     const url = this.resolve(input, t.spaceId)
+    t.typedNavigation = undefined
     if (url === BLANK) return
+    if (typed) t.typedNavigation = url
     if (isOwnPage(t.url)) { t.title = ''; this.destroyView(t) } // the tab turns into a normal page
     t.url = url
     t.lastActive = Date.now()
@@ -898,18 +909,23 @@ export class TabManager {
     if (!t) return
     if (hasPage(t.url) && !t.priv) { this.closed.push({ url: t.url, title: t.title }); if (!silent) this.h.onClosed?.(t.title) }
     if (this.closed.length > 50) this.closed.shift()
-    const next = nextActiveAfterClose(this.inSpace(t.spaceId), id, this.active)
+    const activeBeforeClose = this.active
+    const next = activeBeforeClose === id
+      ? nextActiveAfterClose(this.inSpace(t.spaceId), id, activeBeforeClose)
+      : activeBeforeClose
     this.order = this.order.filter((x) => x !== id)
     this.tabs.delete(id)
     this.pruneGroups()
     if (this.pair?.includes(id)) this.pair = null
     this.destroyView(t)
     this.lastBySpace.delete(t.spaceId)
-    if (next === null) { // the last tab of the space: nothing replaces it, "Neuer Tab" lights up
-      if (this.active === id || this.active === null) { this.active = null; this.space = t.spaceId; this.syncVisibility() }
+    if (activeBeforeClose === id && next === null) { // the last tab of the space: nothing replaces it, "Neuer Tab" lights up
+      this.active = null
+      this.space = t.spaceId
+      this.syncVisibility()
       this.h.onChange()
     }
-    else if (this.active === id || this.active !== next) this.activate(next)
+    else if (activeBeforeClose === id) this.activate(next!)
     else this.h.onChange()
     if (t.priv && ![...this.tabs.values()].some((x) => x.priv)) this.h.onPrivateEmpty?.()
   }
