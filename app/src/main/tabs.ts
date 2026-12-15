@@ -717,6 +717,18 @@ export class TabManager {
     return t.id
   }
 
+  /** A sleeping tab the pointer rests on, or is pressed on: its page loads in the background, so the click finds it ready. The idle clock starts now. */
+  warm(id: number): boolean {
+    const t = this.tabs.get(id)
+    if (!t || t.view || t.priv || !/^https?:/i.test(t.url)) return false
+    t.lastActive = Date.now()
+    this.makeView(t)
+    t.view!.webContents.loadURL(t.url).catch(() => {})
+    this.layout() // out of the window again at once: only the page in front is drawn
+    this.h.onChange()
+    return true
+  }
+
   // For extensions: they need a live WebContents even for a tab that opens in the background.
   ensureView(id: number): WebContents {
     const t = this.tabs.get(id)!
@@ -814,6 +826,9 @@ export class TabManager {
   }
   activateByWc(wc: WebContents): void { const id = this.idByWc(wc); if (id !== undefined) this.activate(id) }
   closeByWc(wc: WebContents): void { const id = this.idByWc(wc); if (id !== undefined) this.close(id) }
+
+  /** The search address of a space, `%s` for the query. */
+  engineTemplate(spaceId?: string): string { return this.h.engine(spaceId).template }
 
   private resolve(input: string, spaceId?: string): string {
     const e = this.h.engine(spaceId)
@@ -918,8 +933,13 @@ export class TabManager {
   private pinKeep(t: Tab): boolean { return !!t.pinId && !this.h.sleepPinned?.() }
 
   sleep(id: number): boolean {
+    if (id === this.active) return false
+    return this.dropView(id)
+  }
+
+  private dropView(id: number): boolean {
     const t = this.tabs.get(id)
-    if (!t?.view || id === this.active) return false
+    if (!t?.view) return false
     this.destroyView(t)
     t.loading = false
     t.audible = false
@@ -927,16 +947,10 @@ export class TabManager {
     return true
   }
 
-  /** The person unloads a tab by hand. The one in front hands over to its neighbour first. */
+  /** The person unloads a tab by hand. The one in front stays selected and asleep: a click on it wakes it, no jump to a neighbour. */
   unload(id: number): boolean {
-    const t = this.tabs.get(id)
-    if (!t?.view) return false
     if (this.pair?.includes(id)) this.pair = null
-    if (id === this.active) {
-      const next = nextActiveAfterClose(this.inSpace(t.spaceId), id, id)
-      if (next === null) { this.active = null; this.space = t.spaceId } else this.activate(next)
-    }
-    const done = this.sleep(id)
+    const done = this.dropView(id)
     this.syncVisibility()
     return done
   }

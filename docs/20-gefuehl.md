@@ -94,7 +94,7 @@ Lücken: keine unabhängige Nutzerstudie zu Browser-Freude gefunden; Arcs Handwe
 | A5 Windows Hello | nicht prüfbar auf diesem Rechner (siehe `docs/17`) | – |
 | B1 Einstellungen suchen | war schon von der Sitzung „Bedienkonzept“ gebaut (`docs/18-bedienkonzept.md`) | – |
 | B2 Kürzel in der Befehlspalette | gebaut: Befehle mit Kürzel zeigen es rechts | `ui.ts` `renderRows` |
-| B3 Erststart | gebaut: Karte in drei Schritten (Import, Look, Tipps), nur bei einem Profil ohne Verlauf und Lesezeichen, Esc überspringt. Wieder öffnen mit Befehl „Willkommen: Import, Look und Tipps“. In Tests erscheint sie nur mit `GUS_WELCOME=1` | `index.html` `#welcome`, `ui/extras.ts`, `test/e2e/welcome.test.mjs` |
+| B3 Erststart | gebaut: Karte mit Rundgang (fünf Stationen), Import und Look; auch per Befehl „Intro“, nur bei einem Profil ohne Verlauf und Lesezeichen, Esc überspringt. Wieder öffnen mit Befehl „Willkommen: Import, Look und Tipps“. In Tests erscheint sie nur mit `GUS_WELCOME=1` | `index.html` `#welcome`, `ui/extras.ts`, `test/e2e/welcome.test.mjs` |
 | B4 Einmalige Hinweise | gebaut für „erster schlafender Tab“ und „erster gestoppter Tracker“; erscheinen erst nach dem Willkommen, einmal je Profil (`hints.json`) | `main.ts` `hintOnce` |
 | B5 Flüchtige Tabs | nicht geändert: Peek gibt es, `tabs.close_after_hours` ist standardmäßig aus. Ob das automatisch an sein soll, ist deine Entscheidung (es schließt Tabs ohne Frage) | – |
 | B6 Ein Konzept pro Aufgabe | nicht angefasst | – |

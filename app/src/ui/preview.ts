@@ -7,18 +7,18 @@ import { translateCurrent } from './i18n.ts'
 const WAIT = 350 // pointing for this long opens the card; once open, the next row follows at once
 const BEAT = 1500
 
-const el = (cls: string, ...children: (Node | string)[]): HTMLElement => { const e = document.createElement('i'); e.className = cls; e.append(...children); return e }
-const spot = (name: string, cls = 'm-btn', ...children: (Node | string)[]): HTMLElement => { const e = el(cls, ...children); e.dataset.el = name; return e }
-const many = (n: number, cls: string): HTMLElement[] => Array.from({ length: n }, () => el(cls))
+export const el = (cls: string, ...children: (Node | string)[]): HTMLElement => { const e = document.createElement('i'); e.className = cls; e.append(...children); return e }
+export const spot = (name: string, cls = 'm-btn', ...children: (Node | string)[]): HTMLElement => { const e = el(cls, ...children); e.dataset.el = name; return e }
+export const many = (n: number, cls: string): HTMLElement[] => Array.from({ length: n }, () => el(cls))
 const lines = (cls: string): HTMLElement => el(cls, ...many(5, 'm-line'), el('m-ad'))
 
 // What a live block would read right now, as an example.
 const VALUES: Record<string, string> = { clock: '14:32', date: 'Montag, 14. Dezember', greeting: 'Guten Tag', tabcount: '7 Tabs', blocked: '23 blockiert', text: 'Text' }
 
-function mini(b: BlockInfo): HTMLElement {
-  const { scene, at } = previewOf(b)
+/** The drawn browser, with every part a scene may point at marked data-el. */
+export function drawBrowser(): HTMLElement {
   const tab = (name: string, cls = ''): HTMLElement => el(`m-tab ${cls}`, name)
-  const box = el('mini',
+  return el('mini',
     el('m-side',
       spot('profile', 'm-wide'), spot('spaces', 'm-spaces', ...many(3, 'm-dot')), spot('pins', 'm-pins', ...many(4, 'm-pin')),
       spot('tabs', 'm-tabs', tab('Mail', 'm-on'), tab('Wiki'), tab('News', 'm-extra'), tab('+', 'm-newtab')),
@@ -30,6 +30,11 @@ function mini(b: BlockInfo): HTMLElement {
         lines('m-doc'), lines('m-doc m-two'),
         el('m-start', el('m-title'), el('m-field', el('m-typed')), spot('start', 'm-wide m-generic'), el('m-chips', ...many(3, 'm-chip'))),
         el('m-video'), el('m-panel', ...many(4, 'm-line')), el('m-toast'))))
+}
+
+function mini(b: BlockInfo): HTMLElement {
+  const { scene, at } = previewOf(b)
+  const box = drawBrowser()
   box.dataset.scene = scene
   box.dataset.id = b.id
   box.setAttribute('aria-hidden', 'true')

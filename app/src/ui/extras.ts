@@ -8,6 +8,7 @@ import { copyToClipboard } from '../core/clipboard.ts'
 import { ENGINES, engineByUrl } from '../core/engines.ts'
 import { MAX_START_LINKS, normalizeLinkUrl } from '../core/start.ts'
 import { LOOKS } from '../core/looks.ts'
+import { mountTour, STATIONS } from './tour.ts'
 import { isHex, PRESETS } from '../core/color.ts'
 import type { ApiInfo, ConfigState, DefaultBrowserState, ProfileState, Shelf, ShelfItem, StartData, StartLink, UpdateState } from '../shared/types.ts'
 import { float } from './float.ts'
@@ -395,28 +396,39 @@ export function mountExtras(ctx: Ctx) {
     url.value = ''
   })
 
-  // ───── welcome: first start in three steps (import, look, tips); also reachable as the command "Willkommen" ─────
+  // ───── welcome: first start. A short tour (five stations), then import and look; also reachable as the command "Willkommen" ─────
   const welcome = $('welcome')
+  const TOUR = STATIONS.length
+  const IMPORT = TOUR + 1
+  const LAST = TOUR + 2
   const wStep = { n: 1 }
   const wPicked = new Set<string>()
   let wLook = ''
   let wBusy = false
+  let tour: ReturnType<typeof mountTour> | null = null
   function wShow(n: number): void {
     wStep.n = n
     welcome.querySelectorAll<HTMLElement>('.w-step').forEach((e) => { e.hidden = Number(e.dataset.step) !== n })
     $('w-dots').querySelectorAll('i').forEach((d, i) => d.toggleAttribute('data-on', i + 1 === n))
     $('w-back').hidden = n === 1
-    $('w-skip').hidden = n === 3
-    $('w-next').textContent = n === 3 ? 'Los geht\u2019s' : n === 1 && wPicked.size ? 'Importieren und weiter' : 'Weiter'
+    $('w-skip').hidden = n === LAST
+    $('w-skip').textContent = n <= TOUR ? 'Rundgang überspringen' : 'Überspringen'
+    $('w-next').textContent = n === LAST ? 'Los geht\u2019s' : n === IMPORT && wPicked.size ? 'Importieren und weiter' : 'Weiter'
+    tour?.show(n)
   }
   function wClose(): void {
     if (welcome.hidden || welcome.hasAttribute('data-leaving')) return
+    tour?.show(0)
     ctx.setShown(welcome, false)
     window.setTimeout(() => { if (welcome.hidden) void gus.invoke('ui:top', false) }, ctx.motionOn() ? 170 : 0) // the page may cover the shell again only after the exit has played
     void gus.invoke('welcome:done')
   }
   async function wOpen(): Promise<void> {
     wPicked.clear()
+    welcome.querySelectorAll('.w-step[data-tour]').forEach((e) => e.remove())
+    tour = mountTour((a) => label(ctx.getCfg()?.config.keys[a] ?? ACTIONS[a]))
+    tour.sections.forEach((e) => { e.dataset.tour = ''; welcome.querySelector('.w-step[data-step="6"]')!.before(e) })
+    $('w-dots').replaceChildren(...Array.from({ length: LAST }, () => document.createElement('i')))
     const found = await gus.invoke<{ id: string; name: string }[]>('import:detect')
     $('w-msg').textContent = found.length ? '' : 'Keinen anderen Browser auf diesem PC gefunden. Lesezeichen kannst du später mit Strg+L, dann „>“ und „Lesezeichen importieren“ holen.'
     $('w-msg').classList.remove('bad')
@@ -426,7 +438,7 @@ export function mountExtras(ctx: Ctx) {
       b.addEventListener('click', () => {
         if (wPicked.has(f.id)) wPicked.delete(f.id); else wPicked.add(f.id)
         b.setAttribute('aria-pressed', String(wPicked.has(f.id)))
-        wShow(1)
+        wShow(IMPORT)
       })
       return b
     }))
@@ -448,8 +460,8 @@ export function mountExtras(ctx: Ctx) {
   }
   async function wNext(): Promise<void> {
     if (wBusy) return
-    if (wStep.n === 3) { wClose(); return }
-    if (wStep.n === 1 && wPicked.size) {
+    if (wStep.n === LAST) { wClose(); return }
+    if (wStep.n === IMPORT && wPicked.size) {
       wBusy = true
       const msg = $('w-msg')
       msg.classList.remove('bad')
@@ -477,7 +489,7 @@ export function mountExtras(ctx: Ctx) {
   }))
   $('w-next').addEventListener('click', () => void wNext())
   $('w-back').addEventListener('click', () => wShow(Math.max(1, wStep.n - 1)))
-  $('w-skip').addEventListener('click', () => (wStep.n === 1 ? wShow(2) : wClose()))
+  $('w-skip').addEventListener('click', () => wShow(wStep.n <= TOUR ? IMPORT : LAST))
   welcome.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); wClose() } })
   gus.on('welcome', () => void wOpen())
   void gus.invoke<{ show: boolean }>('welcome:state').then((r) => { if (r.show) void wOpen() })

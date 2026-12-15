@@ -5,7 +5,7 @@ import { foldIncludes, words } from './fold.ts'
 export type Command = { id: string; label: string; action?: ActionName }
 
 export const EXTRA_COMMANDS: Command[] = [
-  { id: 'show_welcome', label: 'Willkommen: Import, Look und Tipps' },
+  { id: 'show_welcome', label: 'Intro: Rundgang, Import und Look' },
   { id: 'import_bookmarks', label: 'Lesezeichen importieren …' },
   { id: 'import_cookies_firefox', label: 'Cookies aus Firefox oder Zen importieren (angemeldet bleiben)' },
   { id: 'import_cookies_extension', label: 'Cookies aus Chrome, Edge oder Brave holen (angemeldet bleiben)' },

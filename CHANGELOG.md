@@ -4,6 +4,9 @@ Alle Installer liegen auf der [Release-Seite](https://github.com/Liveplay01/Guse
 
 ## Nächste Version
 
+- Suchen fühlt sich schneller an: Öffnest du die Befehlsleiste, steht die Verbindung zur Suchmaschine schon (ohne Suchbegriff, abschaltbar mit `privacy.preconnect`).
+- Nach dem Laden einer Seite wartet der Tab-Index auf einen ruhigen Moment, statt den ersten Klick auszubremsen.
+- Schlafende Tabs laden schneller: Ruht der Zeiger 300 ms auf einem, oder drückst du ihn, beginnt die Seite schon vor dem Klick zu laden.
 - Meldungen und Rückfragen sehen aus wie der Browser statt wie Windows.
 - Der Passwort-Manager lässt sich abschalten.
 - Die Leiste mit der Adresse hat dieselbe Tönung wie die Seitenleiste.

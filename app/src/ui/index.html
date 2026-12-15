@@ -8,6 +8,8 @@
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="shell.css">
 <link rel="stylesheet" href="widgets.css">
+<link rel="stylesheet" href="mini.css">
+<link rel="stylesheet" href="tour.css">
 </head>
 <body data-screen="browse" data-layout="left">
 
@@ -692,25 +694,17 @@
 
   <div class="modal-backdrop" id="welcome" hidden>
     <div class="popover-card welcome-card" role="dialog" aria-modal="true" aria-labelledby="w-title">
-      <div class="w-dots" id="w-dots" aria-hidden="true"><i></i><i></i><i></i></div>
-      <section class="w-step" data-step="1">
-        <h2 id="w-title">Willkommen bei Gusearch</h2>
-        <p class="w-lede">Ein leiser, schneller Browser, den du in Textdateien umbauen kannst. Zuerst: Nimm dein altes Zuhause mit.</p>
+      <div class="w-dots" id="w-dots" aria-hidden="true"></div>
+      <section class="w-step" data-step="6" hidden>
+        <h2>Nimm mit, was du hast</h2>
+        <p class="w-lede">Lesezeichen und Verlauf aus deinem alten Browser. Freiwillig: Du kannst auch bei null anfangen.</p>
         <div class="w-import" id="w-import"></div>
         <p class="w-msg" id="w-msg" role="status" aria-live="polite"></p>
       </section>
-      <section class="w-step" data-step="2" hidden>
+      <section class="w-step" data-step="7" hidden>
         <h2>Wie soll es aussehen?</h2>
         <p class="w-lede">Ein Klick ändert alles auf einmal. Feinheiten findest du später unter Einstellungen, Aussehen.</p>
         <div class="w-looks" id="w-looks" role="group" aria-label="Look"></div>
-      </section>
-      <section class="w-step" data-step="3" hidden>
-        <h2>Drei Dinge, dann bist du drin</h2>
-        <ul class="w-tips">
-          <li><kbd data-key="focus_bar"></kbd><span><b>Alles beginnt hier.</b> Adresse, Suche, offene Tabs, Befehle (<kbd>&gt;</kbd>), Rechner (<kbd>=</kbd>).</span></li>
-          <li><kbd>Rechtsklick</kbd><span><b>Tabs, Pins und Gruppen</b> haben ihr Menü. Ein Tab schläft von selbst, wenn du ihn nicht brauchst.</span></li>
-          <li><kbd>Einstellungen</kbd><span><b>Alles ist umstellbar.</b> Und alles steht in <code>config.toml</code>, auch eigene Bausteine und KI-Zugang.</span></li>
-        </ul>
       </section>
       <div class="pop-foot w-foot">
         <button class="ghost" id="w-skip">Überspringen</button>

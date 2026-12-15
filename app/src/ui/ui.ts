@@ -382,8 +382,13 @@ function rowEl(): HTMLElement {
     if (tid === undefined) return
     scheduleCard(el, tid)
     // A sleeping tab about to be clicked: its connection is opened while the pointer is still on the way.
-    if (tabsState.tabs.find((x) => x.id === tid)?.sleeping) window.setTimeout(() => { if (el.matches(':hover')) void gus.invoke('tab:hint', tid) }, 120)
+    if (tabsState.tabs.find((x) => x.id === tid)?.sleeping) {
+      window.setTimeout(() => { if (el.matches(':hover')) void gus.invoke('tab:hint', tid) }, 120)
+      window.setTimeout(() => { if (el.matches(':hover')) void gus.invoke('tab:warm', tid) }, 300) // a pointer that stays this long is going to click: load the page now
+    }
   })
+  // The press comes about 80 ms before the click: the sleeping tab starts loading with it.
+  el.addEventListener('pointerdown', (e) => { const tid = id(); if (e.button === 0 && tid !== undefined && tabsState.tabs.find((x) => x.id === tid)?.sleeping) void gus.invoke('tab:warm', tid) })
   el.addEventListener('mouseleave', hideCard)
   el.addEventListener('mouseover', (e) => { if ((e.target as Element).closest('button, .state:not(:empty)')) hideCard() }) // their tooltip takes the card's place
   el.addEventListener('click', () => { hideCard(); if (el.dataset.pin) void gus.invoke('pin:open', el.dataset.pin); else void gus.invoke('tab:activate', id()) })

@@ -174,13 +174,18 @@ export const AUTO_PIP_EXIT = `(async () => {
 export const EXTRACT_TEXT = `(() => document.body ? document.body.innerText.replace(/\\s+/g, ' ').trim().slice(0, 12000) : '')()`
 
 // The tab-search index, taken after every load: stops at 12000 characters, where innerText lays out and reads the whole document first (250 ms on very large pages).
-export const INDEX_TEXT = `(() => {
-  if (!document.body) return ''
-  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, (n) => n.parentElement?.checkVisibility() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT)
-  let out = ''
-  for (let n; out.length < 12000 && (n = walk.nextNode());) { const t = n.data.replace(/\\s+/g, ' ').trim(); if (t) out += t + ' ' }
-  return out.slice(0, 12000).trim()
-})()`
+export const INDEX_TEXT = `new Promise((done) => {
+  const read = () => {
+    if (!document.body) return ''
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, (n) => n.parentElement?.checkVisibility() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT)
+    let out = ''
+    for (let n; out.length < 12000 && (n = walk.nextNode());) { const t = n.data.replace(/\\s+/g, ' ').trim(); if (t) out += t + ' ' }
+    return out.slice(0, 12000).trim()
+  }
+  // checkVisibility lays the page out: when the page is busy right after its load, this waits for a quiet moment instead of taking the person's first click.
+  if (window.requestIdleCallback) requestIdleCallback(() => done(read()), { timeout: 3000 })
+  else setTimeout(() => done(read()), 0)
+})`
 
 // Kept passages are marked in the page. Only the mark goes there: a note's own text never enters a web page, which could read it.
 type Mark = { id: string; quote: string; prefix?: string; suffix?: string }
