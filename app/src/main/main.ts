@@ -3227,7 +3227,6 @@ function openWindow(state: SavedWindow, first: boolean, priv = false): Shell {
     ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 16, y: 16 } } : {}),
   })
   applyNativeGlass(w)
-  w.once('ready-to-show', () => T('ready-to-show')) // measured, not acted on: the window is shown after the shell has loaded
   if (state.maximized) w.maximize()
   const u = new WebContentsView({
     webPreferences: { session: session.fromPartition('persist:main'), preload: join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
