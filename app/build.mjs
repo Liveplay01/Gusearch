@@ -47,6 +47,8 @@ ${sprite}${screen}${drawer}<button id="btn-notes" hidden></button><button id="bt
 cpSync('src/ui/tokens.css', 'dist/ui/tokens.css')
 cpSync('src/ui/shell.css', 'dist/ui/shell.css')
 cpSync('src/ui/lib.css', 'dist/ui/lib.css')
+cpSync('src/ui/mini.css', 'dist/ui/mini.css')
+cpSync('src/ui/tour.css', 'dist/ui/tour.css')
 cpSync('src/ui/widgets.css', 'dist/ui/widgets.css')
 // peek.html/css/js werden nicht mehr separat gebaut; das Peek-Overlay wird in openPeek() injiziert
 cpSync('src/ui/fonts', 'dist/ui/fonts', { recursive: true })

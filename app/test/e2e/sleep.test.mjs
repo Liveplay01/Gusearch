@@ -22,3 +22,11 @@ test('inactive tabs fall asleep, the active one stays awake, a sleeping tab wake
   await until(() => h.page(`${h.origin}/a`), 'page A awake again')
   await until(async () => (await h.tabs())[1].state === 'sleeping', 'second tab now asleep')
 })
+
+test('a pointer that rests on a sleeping tab loads its page before the click', async () => {
+  await until(async () => (await h.tabs())[1].state === 'sleeping', 'second tab asleep')
+  assert.equal(h.page(`${h.origin}/b`), undefined, 'asleep: no renderer page')
+  await h.ui.locator('.tab').nth(1).hover()
+  await until(() => h.page(`${h.origin}/b`), 'page B loads without a click', 3000) // the test clock puts it back to sleep within 500 ms, so the check is quick
+  assert.equal((await h.tabs())[1].selected, false, 'warmed in the background, not selected')
+})

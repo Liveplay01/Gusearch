@@ -257,7 +257,7 @@ function applyConfigText(text: string): void {
     applyApi()
     everyShell(() => {
       applyIcon()
-      if (ui && !ui.webContents.isDestroyed()) ui.webContents.setZoomFactor(config.appearance.ui_scale / 100) // scales the whole shell; the UI reports the page rect back in real pixels
+      liveWc(ui)?.setZoomFactor(config.appearance.ui_scale / 100) // scales the whole shell; the UI reports the page rect back in real pixels
       tabs?.applyAutoTranslation()
     })
   }
@@ -546,7 +546,7 @@ function setConfigValue(section: string, key: string, value: unknown): { ok: boo
 let shellCssKey: string | undefined
 function applyShellCss(): void { everyShell(paintShellCss) }
 function paintShellCss(): void {
-  if (!ui || ui.webContents.isDestroyed()) return
+  if (!liveWc(ui)) return
   const read = (name: string) => { const t = data.read(name); return t && t.length < 200_000 ? t : '' }
   const theme = config.appearance.theme_css
   const blocksCss = blockList.filter((b) => b.enabled && b.css).map((b) => b.css.replaceAll('[data-block=""]', '')).join('\n')
@@ -699,10 +699,15 @@ function hostOf(url: string): string {
 const NOTE_CALLS = new Set<string>(NOTE_INVOKE)
 const LIB_EVENTS = new Set(['config', 'drag']) // what the library window needs to hear
 const EVERY_WINDOW = new Set(['config', 'drag', 'profile', 'sync', 'update']) // the same in all windows
+// A view of a closed window has no webContents any more (undefined, not just destroyed): the window closing and Netflix still ending its tabs raced here.
+const liveWc = (v?: { webContents?: Electron.WebContents } | null): Electron.WebContents | undefined => {
+  const wc = v?.webContents
+  return wc && !wc.isDestroyed() ? wc : undefined
+}
 function send(channel: string, payload?: unknown): void {
   const to = EVERY_WINDOW.has(channel) && shells.length ? shells.map((s) => s.ui) : [ui]
-  for (const v of to) if (v && !v.webContents.isDestroyed()) v.webContents.send(channel, payload)
-  if (LIB_EVENTS.has(channel) && libView && !libView.webContents.isDestroyed()) libView.webContents.send(channel, payload)
+  for (const v of to) liveWc(v)?.send(channel, payload)
+  if (LIB_EVENTS.has(channel)) liveWc(libView)?.send(channel, payload)
 }
 // One-time hints: each thing is explained the first time it happens, in a short toast, and never again (hints.json keeps the list).
 const hintsSeen = new Set<string>()
@@ -937,6 +942,7 @@ function setScreen(s: Screen, prefill?: string): void {
   if (s === 'command') {
     win.contentView.addChildView(ui) // moving a view to the end puts it on top
     ui.webContents.focus()
+    warmEngine()
   } else {
     tabs.syncVisibility()
     if (s === 'browse' && tabs.currentWc()) tabs.focusPage()
@@ -1274,6 +1280,15 @@ function warmUp(query: string, rows: Suggestion[]): Suggestion[] {
     if (origin) connectTo(origin, cur?.spaceId)
   } catch { /* a speed-up only: never let it break the suggestions */ }
   return rows
+}
+// The command bar opens: most of the time a search follows, so the connection to the search engine is made now (no query is sent, Chrome does the same). Same rules as above.
+function warmEngine(): void {
+  try {
+    const cur = tabs.current()
+    if (cur?.priv) return
+    const tpl = config.privacy.preconnect ? tabs.engineTemplate(cur?.spaceId) : ''
+    if (tpl) preconnectOrigin(new URL(tpl.replace('%s', 'x')).href, cur?.spaceId)
+  } catch { /* a speed-up only */ }
 }
 // Also used when the pointer rests on a sleeping tab or on a link. https only, once a minute per origin, with the session the tab will use.
 function preconnectOrigin(url: string, spaceId?: string, own?: Electron.Session): void {
@@ -2424,6 +2439,7 @@ function registerIpc(): void {
   on('pin:toggle', (id) => togglePin(num(id)))
   on('pin:open', (id) => openPin(id))
   on('pin:remove', (id) => { const pid = str(id, 20); unpinEverywhere(pid); ws = removePin(ws, pid); saveWorkspace() })
+  on('tab:warm', (id) => { const m = process.getSystemMemoryInfo(); if (!underPressure(m.free, m.total)) tabs.warm(num(id)) }) // not on a machine that is short of memory
   on('tab:hint', (id) => { const t = tabs.list().find((x) => x.id === num(id)); if (t?.sleeping && !t.priv) preconnectOrigin(t.url, t.spaceId) })
   on('tab:activate', (id) => { tabs.activate(num(id)); if (screen !== 'browse') setScreen('browse') })
   on('tab:close', (id) => { thumbs.delete(num(id)); tabs.close(num(id)) })

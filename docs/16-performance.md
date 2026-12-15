@@ -204,3 +204,32 @@ Der Rest beim Start ist Electron selbst und die Arbeit im Hauptprozess vor dem e
 Offen: **bfcache** schaltet Electron selbst ab (`BackForwardCacheDisabledForDelegate`, auch in nacktem Electron, `--enable-features=BackForwardCache` ändert nichts). Aus der App heraus nicht behebbar.
 
 Rust bringt hier nichts: Seiten rechnen in Blink und V8 (C++), bei uns wie in Chrome, und der einzige eigene heiße Pfad (Blocker) kostet 24 µs je Anfrage.
+
+## Runde 6 (2026-12-15): Tab-Laden, erst messen
+
+Messung mit lokalen Seiten (`test/e2e/harness.mjs`, Zeit im UI bis der Titel der Seite erscheint, Median aus 6 Läufen): neue Seite im leeren Tab 41–48 ms, schlafenden Tab wecken 29 ms. Der Browser selbst ist damit nicht der Engpass; was bei echten Websites bleibt, ist Netz, Verbindungsaufbau und der Renderer-Start.
+
+Als Hebel geprüft und **ohne Wirkung** (60 Frames pro Seite, 8 Läufe je Variante, alle 393–423 ms, im Rauschen):
+
+| Verdacht | Ergebnis |
+|---|---|
+| `shield.js` fragt in jedem Frame synchron den Hauptprozess (`shield:seed`) | Fingerabdruck-Schutz an/aus: 406 gegen 411 ms |
+| Header-Hook `onBeforeSendHeaders` auf jeder Anfrage | ohne den Hook 414 gegen 423 ms |
+| Werbeblocker (Brave-Engine) | aus: 393 gegen 423 ms, im Rauschen |
+| Vorschaubild beim Verlassen eines Tabs (`takeThumb`) | Aufnahme 10 ms asynchron, Kodieren 3 ms im Hauptprozess |
+
+### Übernommen
+
+**Schlafender Tab lädt vor dem Klick.** Ruht der Zeiger 300 ms auf einem schlafenden Tab oder wird er gedrückt (der Druck kommt rund 80 ms vor dem Klick), baut `TabManager.warm` die Ansicht im Hintergrund auf und lädt die Seite. Der Klick findet sie fertig vor. Nicht in privaten Tabs, nicht unter Speicherdruck (`underPressure`), nur `http(s)`. Die Leerlaufuhr des Tabs beginnt mit dem Laden, er schläft nach der üblichen Zeit wieder ein. Die Verbindung wird weiter schon nach 120 ms vorab geöffnet (`tab:hint`). Preis: Wer mit dem Zeiger lange auf einem schlafenden Tab verweilt, weckt ihn auch ohne Klick; ein gezogener schlafender Tab wird durch den Druck geweckt. Test: `sleep.test.mjs`.
+
+Nicht übernommen: Verbindung vorab für Suchanfragen. Die Suchmaschine würde schon beim Tippen einen Verbindungsaufbau sehen; die Regel „nie bei Suchen“ aus Runde 4 bleibt.
+
+### Gefühl: gemessen (2026-12-15)
+
+Reaktion der Oberfläche, Median: Klick auf einen Tab bis `aria-selected` im UI 9 ms, Tastendruck in der Befehlsleiste bis neue Treffer 6 ms (einschließlich Debug-Anbindung). Die Shell ist nicht der Engpass; was sich langsam anfühlt, ist das Warten auf das Netz.
+
+Übernommen:
+- **Verbindung zur Suchmaschine beim Öffnen der Befehlsleiste** (`warmEngine` in `main.ts`). Es geht kein Suchbegriff raus, nur der Verbindungsaufbau (wie Chromes Adressleiste). Gleiche Regeln wie Runde 4: `privacy.preconnect`, nie privat, nie mit VPN, höchstens einmal je Minute. Das ersetzt für diesen Fall die frühere Regel „nie bei Suchen“ (die gilt weiter fürs Tippen). Gewinn gegen Runde 4 geschätzt, nicht einzeln gemessen: 80–400 ms beim ersten Treffer.
+- **Tab-Index nach dem Laden im Leerlauf** (`INDEX_TEXT`): `checkVisibility` erzwingt Layout; direkt nach dem Laden kostete das den ersten Klick auf schweren Seiten. Jetzt `requestIdleCallback` (höchstens 3 s Wartezeit).
+
+Bewusst nicht: Hintergrundfarbe der Tab-Ansicht setzen (würde Seiten ohne eigene Farbe dunkel statt weiß zeigen).

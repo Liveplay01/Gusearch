@@ -1,0 +1,55 @@
+/* The drawn browser: one small picture of the shell, used by the library's preview card (preview.ts) and the welcome tour (tour.ts). Scenes live with their user. */
+/* ───── the drawn browser ───── */
+.mini { --m: var(--line); --d: 420ms; display: flex; height: 148px; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--chrome); font-style: normal; font-size: 8px; line-height: 1; color: var(--text-secondary); }
+.mini i { display: block; font-style: normal; }
+.mini i { transition: opacity var(--d) var(--ease-out), translate var(--d) var(--ease-out), scale var(--d) var(--ease-out), background-color var(--d) var(--ease-out), color var(--d) var(--ease-out), border-color var(--d) var(--ease-out), border-radius var(--d) var(--ease-out), box-shadow var(--d) var(--ease-out), width var(--d) var(--ease-out), min-width var(--d) var(--ease-out), height var(--d) var(--ease-out), padding-inline var(--d) var(--ease-out), margin var(--d) var(--ease-out), left var(--d) var(--ease-out), top var(--d) var(--ease-out), right var(--d) var(--ease-out), font-size var(--d) var(--ease-out), font-weight var(--d) var(--ease-out); }
+.mini .m-side { display: flex; flex-direction: column; gap: 4px; width: 30%; flex: none; padding: 6px 5px; overflow: hidden; white-space: nowrap; }
+.mini .m-main { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.mini .m-bar { display: flex; align-items: center; gap: 3px; height: 20px; flex: none; padding: 0 5px; }
+.mini .m-btn { width: 9px; height: 9px; flex: none; border-radius: 3px; background: var(--m); }
+.mini .m-address { display: flex; align-items: center; flex: 1; height: 11px; padding: 0 4px; border-radius: 6px; background: var(--soft); }
+.mini .m-typed { width: 0; height: 3px; border-radius: 2px; background: var(--text-muted); }
+.mini .m-wide { display: flex; align-items: center; height: 11px; flex: none; padding: 0 5px; border-radius: 6px; background: var(--soft); white-space: nowrap; }
+.mini .m-spaces { display: flex; gap: 4px; flex: none; }
+.mini .m-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--m); }
+.mini .m-dot:first-child { background: var(--accent); }
+.mini .m-pins { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; flex: none; }
+.mini .m-pin { height: 11px; border-radius: 3px; background: var(--soft); }
+.mini .m-tabs { display: flex; flex-direction: column; gap: 2px; }
+.mini .m-tab { display: flex; align-items: center; height: 13px; flex: none; padding: 0 5px; overflow: hidden; border-radius: 5px; }
+.mini .m-on { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, .18); }
+.mini .m-extra { height: 0; margin-top: -2px; opacity: 0; }
+.mini .m-newtab { color: var(--text-muted); }
+.mini .m-foot { display: flex; align-items: center; gap: 4px; margin-top: auto; }
+.mini .m-page { position: relative; flex: 1; min-height: 0; overflow: hidden; border-top-left-radius: 8px; background: var(--surface); border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
+.mini .m-doc { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; transform-origin: 14px 12px; }
+.mini .m-doc .m-line { height: 5px; flex: none; border-radius: 3px; background: var(--m); }
+.mini .m-doc .m-line:nth-child(1) { width: 55%; height: 8px; }
+.mini .m-doc .m-line:nth-child(3) { width: 88%; }
+.mini .m-doc .m-line:nth-child(5) { width: 64%; }
+.mini .m-ad { height: 24px; width: 45%; margin-top: 4px; border-radius: 5px; background: var(--soft-strong); }
+.mini .m-two { opacity: 0; translate: -30% 0; }
+.mini .m-start, .mini .m-video, .mini .m-panel, .mini .m-toast { position: absolute; }
+.mini .m-start { inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 7px; }
+.mini .m-title { width: 34%; height: 9px; border-radius: 4px; background: var(--text-muted); }
+.mini .m-field { display: flex; align-items: center; width: 64%; height: 14px; padding: 0 6px; border-radius: 7px; background: var(--soft); }
+.mini .m-chips { display: flex; gap: 6px; }
+.mini .m-chip { width: 22px; height: 10px; border-radius: 5px; background: var(--soft); }
+.mini .m-video { display: none; left: 14px; top: 12px; width: 70%; height: 66%; border-radius: 6px; background: var(--text-secondary); }
+.mini .m-panel { display: flex; flex-direction: column; gap: 7px; right: 6px; top: 4px; width: 46%; padding: 9px; border-radius: 8px; background: var(--surface); box-shadow: var(--shadow-float), 0 0 0 1px var(--line); opacity: 0; translate: 0 -6px; }
+.mini .m-panel .m-line { height: 4px; border-radius: 2px; background: var(--m); }
+.mini .m-toast { left: 50%; bottom: 8px; width: 42%; height: 14px; border-radius: 7px; background: var(--text); translate: -50% 26px; }
+
+/* a start page block */
+.mini[data-at='start'] .m-start { display: flex; }
+.mini[data-at='start'] .m-doc { display: none; }
+
+/* the marked element */
+.mini .m-generic:not([data-spot]) { display: none; }
+.mini .m-btn.m-generic { display: flex; align-items: center; justify-content: center; width: auto; min-width: 9px; height: 11px; padding: 0 3px; white-space: nowrap; }
+.mini .m-btn.m-stretch[data-spot] { flex: 1; background: none; border: 1px dashed var(--accent); }
+.mini [data-spot] { outline: 1.5px solid var(--accent); outline-offset: 1px; color: var(--text); }
+.mini .m-btn[data-spot], .mini .m-address[data-spot], .mini .m-wide[data-spot], .mini .m-field[data-spot] { background-color: color-mix(in srgb, var(--accent) 30%, transparent); }
+
+[data-fast] .mini i { transition: none; }
+@media (prefers-reduced-motion: reduce) { .mini i { transition: none; } }
