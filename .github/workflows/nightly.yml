@@ -78,6 +78,7 @@ jobs:
       - name: Build the versioned update manifest
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_TAG: v${{ env.RELEASE_VERSION }}
         run: npm run update:manifest
       - uses: softprops/action-gh-release@v3
         with:
