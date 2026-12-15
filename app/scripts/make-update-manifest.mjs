@@ -5,7 +5,7 @@ import { payloadFiles, parseUpdateManifest } from '../src/core/versioned-update.
 
 const owner = process.env.GITHUB_REPOSITORY?.split('/')[0] ?? 'Liveplay01'
 const repo = process.env.GITHUB_REPOSITORY?.split('/')[1] ?? 'Gusearch'
-const tag = process.env.GITHUB_REF_NAME
+const tag = process.env.RELEASE_TAG ?? process.env.GITHUB_REF_NAME
 const version = JSON.parse(readFileSync('package.json', 'utf8')).version
 if (!tag || tag.replace(/^v/, '') !== version) throw new Error(`Release tag ${tag ?? '(missing)'} does not match app version ${version}`)
 
