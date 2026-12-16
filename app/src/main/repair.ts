@@ -46,8 +46,7 @@ function regSet(key: string, name: string | null, data: string): void {
   execFileSync('reg', args, { ...REG, stdio: 'ignore' })
 }
 
-// The launcher is the stable Gusearch.exe next to (not inside) the version folders. The running app
-// is GusearchApp.exe, so its own path is only a fallback.
+// The stable Gusearch.exe is the application itself (flat layout, no versioned folders).
 function commandLauncher(): string | null {
   const value = regValue('HKCU\\Software\\Clients\\StartMenuInternet\\Gusearch\\shell\\open\\command', null)
   if (!value) return null
@@ -60,9 +59,8 @@ function findLauncher(shortcuts: ShortcutInfo[] | null): string | null {
     commandLauncher(),
     ...(shortcuts ?? []).map((shortcut) => shortcut.target),
   ]
-  if (basename(process.execPath).toLowerCase() === 'gusearchapp.exe') {
-    candidates.push(join(dirname(process.execPath), '..', '..', 'Gusearch.exe')) // installed: <app>\versions\<v>\GusearchApp.exe
-    candidates.push(join(dirname(process.execPath), '..', 'Gusearch.exe'))
+  if (basename(process.execPath).toLowerCase() === 'gusearch.exe') {
+    candidates.push(process.execPath)
   }
   for (const candidate of candidates) {
     if (!candidate || !/^gusearch\.exe$/i.test(basename(candidate))) continue
@@ -71,62 +69,44 @@ function findLauncher(shortcuts: ShortcutInfo[] | null): string | null {
   return null
 }
 
-// The stable launcher next to the version folders of the running installed build. Used on startup, when no
+// The stable Gusearch.exe of the running installed build. Used on startup, when no
 // shortcut or registry read has happened yet.
 export function installedLauncher(): string | null {
-  if (basename(process.execPath).toLowerCase() !== 'gusearchapp.exe') return null
-  const candidate = resolve(join(dirname(process.execPath), '..', '..', 'Gusearch.exe')) // <app>\versions\<version>\GusearchApp.exe
-  return existsSync(candidate) ? candidate : null
+  if (basename(process.execPath).toLowerCase() !== 'gusearch.exe') return null
+  return existsSync(process.execPath) ? process.execPath : null
 }
 
 type VersionInfo = {
-  initial: string | null
-  initialExists: boolean
-  active: string | null
-  activePresent: boolean
-  activeExists: boolean
+  launcherExists: boolean
 }
 
 function versionInfo(ctx: RepairContext, launcher: string): VersionInfo {
   const installDir = dirname(launcher)
-  const initial = safeVersionLabel(readText(join(installDir, 'initial-version.txt')))
-  const initialExists = !!initial && existsSync(join(installDir, 'versions', initial, 'GusearchApp.exe'))
-  const activeRaw = ctx.localRoot ? readText(join(ctx.localRoot, 'active-version.txt')) : null
-  const active = safeVersionLabel(activeRaw)
-  const activeExists = !!active && !!ctx.localRoot && existsSync(join(ctx.localRoot, 'versions', active, 'GusearchApp.exe'))
-  return { initial, initialExists, active, activePresent: activeRaw !== null, activeExists }
+  const launcherExists = existsSync(join(installDir, 'Gusearch.exe'))
+  return { launcherExists }
 }
 
 function scanFiles(ctx: RepairContext, launcher: string | null): RepairItem {
   if (!ctx.packaged || !WIN) return item('files', 'ok', 'Nur die installierte Windows-Version wird geprüft.')
   if (!launcher) return item('files', 'unfixable', 'Der stabile Gusearch-Starter fehlt. Bitte Gusearch neu installieren.')
   const v = versionInfo(ctx, launcher)
-  if (v.activePresent && !v.activeExists) {
-    const version = v.active ? ` ${v.active}` : ''
-    if (!v.initialExists) return item('files', 'unfixable', `Die aktive Version${version} und die installierten Programmdateien fehlen. Bitte Gusearch neu installieren.`)
-    return item('files', 'broken', `Die aktive Version${version} liegt nicht mehr im Update-Ordner. Die Reparatur fällt auf die installierte Version zurück.`, true)
-  }
-  if (!v.activeExists && !v.initialExists) return item('files', 'unfixable', 'Die installierten Programmdateien fehlen. Bitte Gusearch neu installieren.')
-  return item('files', 'ok', `Version ${v.activeExists ? v.active : v.initial} ist vollständig.`)
+  if (!v.launcherExists) return item('files', 'unfixable', 'Die installierten Programmdateien fehlen. Bitte Gusearch neu installieren.')
+  return item('files', 'ok', 'Die installierten Programmdateien sind vollständig.')
 }
 
 function fixFiles(ctx: RepairContext): FixResult {
   if (!ctx.localRoot) return { ok: false, detail: 'Der lokale Update-Ordner fehlt.' }
   let changed = false
-  for (const name of ['active-version.txt', 'active-version.txt.tmp']) {
-    const path = join(ctx.localRoot, name)
-    if (existsSync(path)) { rmSync(path, { force: true }); changed = true }
-  }
-  const versions = join(ctx.localRoot, 'versions')
-  if (existsSync(versions)) {
-    for (const name of readdirSync(versions)) {
-      if (!name.includes('.staging-')) continue
-      rmSync(join(versions, name), { recursive: true, force: true })
+  const pending = join(ctx.localRoot, 'pending')
+  if (existsSync(pending)) {
+    for (const name of readdirSync(pending)) {
+      if (name.startsWith('.')) continue
+      rmSync(join(pending, name), { recursive: true, force: true })
       changed = true
     }
   }
   return changed
-    ? { ok: true, detail: 'Die installierte Version ist wieder aktiv, ein halb geladenes Update wurde aufgeräumt.' }
+    ? { ok: true, detail: 'Ein halb geladenes Update wurde aufgeräumt.' }
     : { ok: false, detail: 'Es gab nichts aufzuräumen.' }
 }
 

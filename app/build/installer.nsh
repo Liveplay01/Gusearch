@@ -142,11 +142,10 @@
     ${endif}
     gus_keep_data:
   ${endIf}
-  ; Versioned update payloads live in the per-user local app data folder, not beside the stable launcher.
+  ; No versioned update payloads anymore: updates are applied in place beside the stable executable.
+  ; Pending-update leftovers and the icons folder are cleaned by the app itself on start.
   ${ifNot} ${isUpdated}
-    RMDir /r "$LOCALAPPDATA\Gusearch\versions"
     RMDir /r "$LOCALAPPDATA\Gusearch\icons"
-    Delete "$LOCALAPPDATA\Gusearch\active-version.txt"
   ${endIf}
   DeleteRegValue HKCU "Software\RegisteredApplications" "Gusearch"
   DeleteRegKey HKCU "Software\Clients\StartMenuInternet\Gusearch"

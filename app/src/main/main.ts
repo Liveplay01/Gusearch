@@ -810,7 +810,8 @@ const copied = (text: string, done = 'Adresse kopiert') => { clipboard.writeText
 const sure = async (message: string, detail: string, yes: string): Promise<boolean> =>
   (await askBox({ buttons: [yes, 'Abbrechen'], defaultId: 1, cancelId: 1, message, detail })).response === 0
 
-// Auto-update: download changed files into a separate version folder, then activate on exit. The menu entry stays as a manual check.
+// Auto-update: stage changed files in %LOCALAPPDATA%\Gusearch\pending\<version>\ and apply them in place on the next start.
+// No versioned folders, no new .exe per version: shortcuts keep pointing at the same stable Gusearch.exe.
 const updater = new Updater({
   enabled: () => config?.update.check !== false,
   allowPrerelease: () => config?.update.nightly === true,
@@ -820,6 +821,8 @@ const updater = new Updater({
   },
   onManual: (text) => toast({ id: 'upd' + Date.now(), text, done: true, ok: false }),
 })
+// Apply any update staged by a previous run before the window opens.
+void updater.applyPending().catch(() => {})
 
 // ───── profiles: each one is a process of its own. Switching starts the other one and closes this one once that window stands ─────
 // Where the window was. The process that takes over deletes it, which is the sign to leave.
@@ -897,7 +900,7 @@ async function leave(): Promise<void> {
   saveForExit()
   try { saveUsage() } catch { /* usage may not exist yet */ }
   vpn?.stop()
-  updater.holdInstall() // an installer started now would close the window that just opened
+  updater.holdInstall() // no-op in flat layout: updates are applied on next start, not by an installer
   await session.fromPartition('persist:main').cookies.flushStore().catch(() => {})
   app.exit(0)
 }

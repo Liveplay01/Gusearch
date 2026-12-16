@@ -34,8 +34,8 @@ if (previous) {
   }
 }
 
-const payloadRoot = join('release', 'win-unpacked', 'versions', version)
-if (!existsSync(payloadRoot)) throw new Error(`Versioned application payload is missing: ${payloadRoot}`)
+const payloadRoot = join('release', 'win-unpacked')
+if (!existsSync(join(payloadRoot, 'Gusearch.exe'))) throw new Error(`Flat application payload is missing: ${payloadRoot}`)
 const assetDir = join('release', 'update-assets')
 rmSync(assetDir, { recursive: true, force: true })
 mkdirSync(assetDir, { recursive: true })
