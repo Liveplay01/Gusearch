@@ -3,7 +3,7 @@ import { copyFileSync, createReadStream, existsSync, linkSync, mkdirSync, readFi
 import { basename, dirname, join, relative, sep } from 'node:path'
 
 export type UpdateFile = { path: string; url: string; size: number; sha512: string }
-export type UpdateManifest = { schema: 1; version: string; files: UpdateFile[] }
+export type UpdateManifest = { schema: 1 | 2; version: string; payloadUrl?: string; files: UpdateFile[] }
 
 const plainHash = (bytes: Uint8Array): string => createHash('sha512').update(bytes).digest('base64')
 
@@ -42,10 +42,10 @@ export function validUpdatePath(path: string): boolean {
 
 export function parseUpdateManifest(value: unknown, version: string, owner: string, repo: string): UpdateManifest {
   if (!value || typeof value !== 'object') throw new Error('Update-Manifest ist kein Objekt')
-  const manifest = value as { schema?: unknown; version?: unknown; files?: unknown }
-  if (manifest.schema !== 1 || manifest.version !== version || !Array.isArray(manifest.files) || manifest.files.length > 500) throw new Error('Update-Manifest passt nicht zur Release-Version')
+  const manifest = value as { schema?: unknown; version?: unknown; payloadUrl?: unknown; files?: unknown }
+  if (manifest.schema !== 1 && manifest.schema !== 2) throw new Error('Update-Manifest hat unbekanntes Schema')
   const seen = new Set<string>()
-  const files = manifest.files.map((value): UpdateFile => {
+  const files = (manifest.files as unknown[]).map((value): UpdateFile => {
     if (!value || typeof value !== 'object') throw new Error('Ungültiger Eintrag im Update-Manifest')
     const file = value as { path?: unknown; url?: unknown; size?: unknown; sha512?: unknown }
     if (typeof file.path !== 'string' || !validUpdatePath(file.path) || seen.has(file.path)) throw new Error('Ungültiger oder doppelter Dateipfad im Update-Manifest')
@@ -65,7 +65,11 @@ export function parseUpdateManifest(value: unknown, version: string, owner: stri
     return { path: file.path, url: file.url, size: file.size, sha512: file.sha512 }
   })
   if (!seen.has('GusearchApp.exe') || !seen.has('resources/app.asar')) throw new Error('Update-Manifest enthält keine vollständige Gusearch-Anwendung')
-  return { schema: 1, version, files }
+  if (manifest.schema === 2) {
+    if (typeof manifest.payloadUrl !== 'string') throw new Error('Schema 2 benötigt payloadUrl')
+    try { new URL(manifest.payloadUrl) } catch { throw new Error('Ungültige payloadUrl') }
+  }
+  return { schema: manifest.schema, version, payloadUrl: manifest.schema === 2 ? (manifest.payloadUrl as string) : undefined, files }
 }
 
 export async function hashFile(path: string): Promise<string> {

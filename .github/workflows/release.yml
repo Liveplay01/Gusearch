@@ -96,6 +96,7 @@ jobs:
           # manifest is generated locally with `npm run winget` instead of being attached here.
           files: |
             app/release/*.exe
+            app/release/*.zip
             app/release/latest.yml
             app/release/*.blockmap
             app/release/update-manifest.json
