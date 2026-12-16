@@ -86,10 +86,8 @@ jobs:
           } else {
             Write-Host "::warning::Unsigned build: Windows SmartScreen warns on first start."
           }
-      - name: Write the checksums
+      - name: Write the checksums into the release notes
         run: npm run checksums
-      - name: Write the winget manifest
-        run: npm run winget
       - name: Scan the release with VirusTotal
         if: ${{ env.VT_API_KEY != '' }}
         continue-on-error: true
@@ -109,8 +107,7 @@ jobs:
             app/release/*.exe
             app/release/latest.yml
             app/release/*.blockmap
-            app/release/SHA256SUMS.txt
-            app/release/winget/**/*
             app/release/update-manifest.json
             app/release/update-assets/*
+          body_path: app/release/release-notes.md
           generate_release_notes: true

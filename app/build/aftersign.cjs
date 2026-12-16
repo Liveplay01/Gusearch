@@ -1,12 +1,26 @@
 // electron-builder afterSign: production VMP signature from castlabs EVS, without it Netflix and others refuse to play.
 // On Windows it has to come AFTER code signing. On your own PC once: pip install castlabs-evs, python -m castlabs_evs.account signup
-// In CI: set EVS_ACCOUNT_NAME and EVS_PASSWD; a CI build without them fails, so auto-update never ships a build without the signature.
+// In CI: set EVS_ACCOUNT_NAME and EVS_PASSWD; a CI build without them fails, so auto-update never ships a build without
+// the signature.
+//
+// Widevine finds that signature as "<executable>.sig" next to the running program. The versioned layout renames the
+// application to GusearchApp.exe, so the signature file has to be renamed with it - otherwise the CDM looks for
+// GusearchApp.exe.sig, finds nothing and playback falls back to a refusal ("Netflix unavailable").
 const { execFileSync } = require('node:child_process')
 const { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
 
 const python = (...args) => execFileSync('python', args, { stdio: 'inherit' })
 const installed = () => { try { execFileSync('python', ['-c', 'import castlabs_evs'], { stdio: 'ignore' }); return true } catch { return false } }
+
+// Names inside versions/<version>/. Only the application and its VMP signature are renamed.
+const versionedName = (name) => {
+  if (name === 'Gusearch.exe') return 'GusearchApp.exe'
+  if (name === 'Gusearch.exe.sig') return 'GusearchApp.exe.sig'
+  return name
+}
+
+exports.versionedName = versionedName
 
 exports.default = async (context) => {
   if (context.electronPlatformName !== 'win32') return
@@ -26,8 +40,10 @@ exports.default = async (context) => {
   const isGusearch = context.packager.appInfo.id === 'dev.gustaff.gusearch'
   const packageDir = context.appOutDir
   if (canSign) {
-    python('-m', 'castlabs_evs.vmp', '--no-ask', 'sign-pkg', packageDir) // a failure fails the build
-    python('-m', 'castlabs_evs.vmp', '--no-ask', 'verify-pkg', packageDir) // and so does a signature that does not hold
+    // The name hint matters: after afterPack there are two executables (Gusearch.exe and GusearchLauncher.exe).
+    // Without it castlabs picks whichever *.exe it globs first, and a signature on the launcher is useless for DRM.
+    python('-m', 'castlabs_evs.vmp', '--no-ask', 'sign-pkg', '--name-hint', 'Gusearch', packageDir) // a failure fails the build
+    python('-m', 'castlabs_evs.vmp', '--no-ask', 'verify-pkg', '--name-hint', 'Gusearch', packageDir) // and so does a signature that does not hold
   }
 
   if (!isGusearch) return
@@ -37,7 +53,11 @@ exports.default = async (context) => {
   for (const name of readdirSync(context.appOutDir)) {
     if (name === 'versions' || name === 'GusearchLauncher.exe') continue
     const source = join(context.appOutDir, name)
-    renameSync(source, join(versionDir, name === 'Gusearch.exe' ? 'GusearchApp.exe' : name))
+    renameSync(source, join(versionDir, versionedName(name)))
+  }
+  // A renamed application without its signature file is exactly the DRM bug this check must never let through again.
+  if (canSign && !existsSync(join(versionDir, 'GusearchApp.exe.sig'))) {
+    throw new Error('VMP signature file is missing after the rename: Widevine would refuse to play')
   }
   const launcher = join(context.appOutDir, 'GusearchLauncher.exe')
   if (!existsSync(launcher)) throw new Error(`Stable launcher is missing: ${launcher}`)

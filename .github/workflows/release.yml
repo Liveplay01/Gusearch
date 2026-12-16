@@ -79,10 +79,8 @@ jobs:
           } else {
             Write-Host "::warning::Unsigned build: Windows SmartScreen warns on first start."
           }
-      - name: Write the checksums
+      - name: Write the checksums into the release notes
         run: npm run checksums
-      - name: Write the winget manifest
-        run: npm run winget
       - name: Scan the release with VirusTotal
         if: ${{ env.VT_API_KEY != '' }}
         continue-on-error: true
@@ -93,12 +91,14 @@ jobs:
         run: npm run update:manifest
       - uses: softprops/action-gh-release@v3
         with:
+          # Exactly what installing and updating need: the setup, the update installer with its updater
+          # metadata, and the versioned update payload. Checksums go into the release text, the winget
+          # manifest is generated locally with `npm run winget` instead of being attached here.
           files: |
             app/release/*.exe
             app/release/latest.yml
             app/release/*.blockmap
-            app/release/SHA256SUMS.txt
-            app/release/winget/**/*
             app/release/update-manifest.json
             app/release/update-assets/*
+          body_path: app/release/release-notes.md
           generate_release_notes: true
