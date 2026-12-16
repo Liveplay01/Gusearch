@@ -406,6 +406,17 @@ body[data-screen='command'] #site { visibility: hidden; }
 .prog-bar i { display: block; height: 100%; width: 100%; border-radius: inherit; background: var(--accent); transform: scaleX(0); transform-origin: left; transition: transform var(--dur-base) var(--ease-out); }
 .upd-notes { white-space: pre-line; line-height: 1.5; }
 @media (prefers-reduced-motion: reduce) { .prog-bar i { transition: none; } } /* the bar still fills, it just does not glide */
+/* Repair list in Settings > Über: one line per known check, the fix sits on the right. */
+.repair-list { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--s2); }
+.repair-item { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); padding: var(--s2) var(--s3); border-radius: var(--radius-sm); background: var(--soft); }
+.repair-item .lbl { min-width: 0; }
+.repair-item .lbl b { display: flex; align-items: baseline; gap: var(--s2); font-weight: 500; }
+.repair-item .lbl small { display: block; color: var(--text-muted); font-size: var(--t-sm); line-height: 1.45; }
+.repair-item .lbl b::before { content: '✓'; flex: none; color: var(--success); }
+.repair-item[data-status='warn'] .lbl b::before { content: '!'; color: var(--accent-text); }
+.repair-item[data-status='broken'] .lbl b::before { content: '✕'; color: var(--destructive); }
+.repair-item[data-status='unfixable'] .lbl b::before { content: '✕'; color: var(--destructive); }
+.repair-item > button { flex: none; }
 .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: var(--radius-pill); background: var(--soft); flex: none; }
 .seg button { min-height: 30px; padding: 0 var(--s3); border-radius: var(--radius-pill); font-size: var(--t-sm); font-weight: 500; color: var(--text-secondary); transition: background-color var(--dur-fast), color var(--dur-fast), transform var(--dur-fast) var(--ease-out); }
 .seg button:active { transform: scale(.98); }

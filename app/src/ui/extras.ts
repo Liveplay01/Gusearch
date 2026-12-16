@@ -10,7 +10,8 @@ import { MAX_START_LINKS, normalizeLinkUrl } from '../core/start.ts'
 import { LOOKS } from '../core/looks.ts'
 import { mountTour, STATIONS } from './tour.ts'
 import { isHex, PRESETS } from '../core/color.ts'
-import type { ApiInfo, ConfigState, DefaultBrowserState, ProfileState, Shelf, ShelfItem, StartData, StartLink, UpdateState } from '../shared/types.ts'
+import { repairHasWork, repairNeedsFix } from '../core/repair.ts'
+import type { ApiInfo, ConfigState, DefaultBrowserState, ProfileState, RepairId, RepairState, Shelf, ShelfItem, StartData, StartLink, UpdateState } from '../shared/types.ts'
 import { float } from './float.ts'
 import { translateCurrent } from './i18n.ts'
 import { PANEL_SNAPS, SIDEBAR_SNAPS, snap } from '../core/geometry.ts'
@@ -618,6 +619,7 @@ export function mountExtras(ctx: Ctx) {
     updateInfo = u
     defaultInfo = d
     renderAbout()
+    void scanRepair()
   }
   $('update-check').addEventListener('click', () => void gus.invoke('update:check'))
   $('update-install').addEventListener('click', () => void gus.invoke('update:install'))
@@ -626,6 +628,61 @@ export function mountExtras(ctx: Ctx) {
     window.setTimeout(() => void gus.invoke<DefaultBrowserState>('default:status').then((d) => { defaultInfo = d; renderAbout() }), 1500)
   })
   gus.on('update', (s: UpdateState) => { updateInfo = s; if (page === 'ueber') renderAbout() })
+
+  // ───── repair: known problems of the installed Windows build, with a fix per item ─────
+  let repairInfo: RepairState | null = null
+  function renderRepair(): void {
+    const list = $('repair-list')
+    const all = $<HTMLButtonElement>('repair-all')
+    if (!repairInfo) {
+      $('repair-msg').textContent = 'Bekannte Probleme werden geprüft …'
+      list.replaceChildren()
+      all.hidden = true
+      return
+    }
+    $('repair-msg').textContent = repairInfo.message
+    all.hidden = !repairHasWork(repairInfo.items)
+    list.replaceChildren(...repairInfo.items.map((entry) => {
+      const row = el('li', { className: 'repair-item' })
+      row.dataset.status = entry.status
+      const text = el('div', { className: 'lbl' })
+      text.append(el('b', { textContent: entry.title }), el('small', { textContent: entry.detail }))
+      row.append(text)
+      if (repairNeedsFix(entry)) {
+        const fix = el('button', { className: 'ghost', type: 'button', textContent: 'Beheben' })
+        fix.addEventListener('click', () => void runRepair(entry.id))
+        row.append(fix)
+      }
+      return row
+    }))
+  }
+  async function scanRepair(): Promise<void> {
+    const button = $<HTMLButtonElement>('repair-scan')
+    $('repair-msg').textContent = 'Bekannte Probleme werden geprüft …'
+    button.disabled = true
+    let failed = false
+    try { repairInfo = await gus.invoke<RepairState>('repair:scan') } catch { repairInfo = null; failed = true }
+    button.disabled = false
+    renderRepair()
+    if (failed) $('repair-msg').textContent = 'Die Prüfung ist fehlgeschlagen. Bitte Gusearch neu starten.'
+  }
+  async function runRepair(id?: RepairId): Promise<void> {
+    $('repair-msg').textContent = id ? 'Problem wird behoben …' : 'Probleme werden behoben …'
+    $('repair-all').hidden = true
+    document.querySelectorAll<HTMLButtonElement>('#repair-list button').forEach((b) => { b.disabled = true })
+    try {
+      repairInfo = await gus.invoke<RepairState>('repair:run', id ?? null)
+    } catch {
+      repairInfo = null
+      $('repair-msg').textContent = 'Die Reparatur ist fehlgeschlagen. Bitte Gusearch neu starten.'
+      document.querySelectorAll<HTMLButtonElement>('#repair-list button').forEach((b) => { b.disabled = false })
+      return
+    }
+    renderRepair()
+  }
+  $('repair-scan').addEventListener('click', () => void scanRepair())
+  $('repair-all').addEventListener('click', () => void runRepair())
+  renderRepair()
 
   // ───── extensions: each pinned one is a block of its own ─────
   const extEls = new Map<string, HTMLElement>()

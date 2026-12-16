@@ -25,6 +25,8 @@ Andere unsignierte Programme lösen nichts aus, weil sie selten alles gleichzeit
 
 Der Deinstaller bleibt, wie er ist. `electron-builder` baut ihn beim Release vorab und signiert ihn mit (`packager.signIf` in `app-builder-lib/out/targets/nsis/NsisTarget.js`). Sobald ein Zertifikat konfiguriert ist, ist auch `Uninstall Gusearch.exe` signiert. Ohne Zertifikat ist er unsigniert wie alles andere – das ist der Grund für die Meldung, nicht das NSIS-Format. Ihn durch eigenen Code zu ersetzen wäre mehr Risiko als Nutzen.
 
+Ein signiertes Setup allein genügt übrigens nicht: Windows bewertet `Gusearch.exe` (Starter) und `GusearchApp.exe` (Anwendung) nach der Installation erneut. Deshalb prüft der Release-Workflow mit `npm run verify:signature` alle drei und bricht ab, wenn einem davon die Signatur fehlt.
+
 `compression` bleibt bewusst auf `maximum`: Ein NSIS-Installer ist immer gepackt, die Stufe ändert am Verhalten nichts, kostet aber rund ein Fünftel der Downloadgröße.
 
 ## Falschmeldungen melden

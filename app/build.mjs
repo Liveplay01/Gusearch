@@ -9,17 +9,18 @@ mkdirSync('dist/ui', { recursive: true })
 const common = { bundle: true, sourcemap: false, logLevel: 'warning', target: 'node22' }
 // Some dependencies are ESM and call createRequire(import.meta.url); in a CJS bundle that is undefined unless we define it.
 const importMeta = { banner: { js: "const __importMetaUrl = require('node:url').pathToFileURL(__filename).href;" }, define: { 'import.meta.url': '__importMetaUrl' } }
-await build({ ...common, ...importMeta, entryPoints: ['src/main/main.ts'], outfile: 'dist/main.js', platform: 'node', format: 'cjs', external: ['electron', 'electron-chrome-extensions', 'electron-chrome-web-store'] }) // they locate their own preload files next to themselves, so they stay in node_modules
+const electronAlias = { 'electron': './electron-shim.js' }
+await build({ ...common, ...importMeta, entryPoints: ['src/main/main.ts'], outfile: 'dist/main.js', platform: 'node', format: 'cjs', alias: electronAlias, external: ['electron-chrome-extensions', 'electron-chrome-web-store'] }) // they locate their own preload files next to themselves, so they stay in node_modules
 await build({ ...common, entryPoints: ['src/main/listworker.ts'], outfile: 'dist/listworker.js', platform: 'node', format: 'cjs' })
-await build({ ...common, entryPoints: ['src/preload/preload.ts'], outfile: 'dist/preload.js', platform: 'node', format: 'cjs', external: ['electron'] })
-await build({ ...common, entryPoints: ['src/preload/compat.ts'], outfile: 'dist/compat.js', platform: 'node', format: 'cjs', external: ['electron'] })
-await build({ ...common, entryPoints: ['src/preload/passwords.ts'], outfile: 'dist/passwords.js', platform: 'node', format: 'cjs', external: ['electron'] })
-await build({ ...common, entryPoints: ['src/preload/claude.ts'], outfile: 'dist/claude.js', platform: 'node', format: 'cjs', external: ['electron'] })
-await build({ ...common, entryPoints: ['src/preload/shield.ts'], outfile: 'dist/shield.js', platform: 'node', format: 'cjs', external: ['electron'] })
+await build({ ...common, ...importMeta, entryPoints: ['src/preload/preload.ts'], outfile: 'dist/preload.js', platform: 'node', format: 'cjs', alias: electronAlias })
+await build({ ...common, ...importMeta, entryPoints: ['src/preload/compat.ts'], outfile: 'dist/compat.js', platform: 'node', format: 'cjs', alias: electronAlias })
+await build({ ...common, ...importMeta, entryPoints: ['src/preload/passwords.ts'], outfile: 'dist/passwords.js', platform: 'node', format: 'cjs', alias: electronAlias })
+await build({ ...common, ...importMeta, entryPoints: ['src/preload/claude.ts'], outfile: 'dist/claude.js', platform: 'node', format: 'cjs', alias: electronAlias })
+await build({ ...common, ...importMeta, entryPoints: ['src/preload/shield.ts'], outfile: 'dist/shield.js', platform: 'node', format: 'cjs', alias: electronAlias })
 await build({ ...common, entryPoints: ['src/ui/ui.ts'], outfile: 'dist/ui/ui.js', platform: 'browser', format: 'iife', target: 'chrome140' })
 await build({ ...common, entryPoints: ['src/ui/lib.ts'], outfile: 'dist/ui/lib.js', platform: 'browser', format: 'iife', target: 'chrome140' })
 
-await build({ ...common, entryPoints: ['src/preload/note.ts'], outfile: 'dist/note-preload.js', platform: 'node', format: 'cjs', external: ['electron'] })
+await build({ ...common, ...importMeta, entryPoints: ['src/preload/note.ts'], outfile: 'dist/note-preload.js', platform: 'node', format: 'cjs', alias: electronAlias })
 cpSync('src/ui/index.html', 'dist/ui/index.html')
 cpSync('src/ui/toast.html', 'dist/ui/toast.html')
 cpSync('src/ui/corner.html', 'dist/ui/corner.html')
@@ -52,7 +53,9 @@ cpSync('src/ui/tour.css', 'dist/ui/tour.css')
 cpSync('src/ui/widgets.css', 'dist/ui/widgets.css')
 // peek.html/css/js werden nicht mehr separat gebaut; das Peek-Overlay wird in openPeek() injiziert
 cpSync('src/ui/fonts', 'dist/ui/fonts', { recursive: true })
-cpSync('build/icons', 'dist/icons', { recursive: true, filter: (p) => !p.endsWith('.ico') }) // window icon at runtime; .ico files are for the exe and shortcuts
+cpSync('build/icons', 'dist/icons', { recursive: true }) // window icon and the .ico for shortcuts
+cpSync('build/icons/gusearch-orange.ico', 'dist/Gusearch.ico') // installer copies this to user profile on first install
+cpSync('electron-shim.js', 'dist/electron-shim.js') // electron shim for castlabs electron
 cpSync('defaults', 'dist/defaults', { recursive: true })
 cpSync('chrome-export', 'dist/chrome-export', { recursive: true }) // the extension that brings cookies over from Chrome, Edge and Brave
 // The built-in VPN; `npm run tor` fetches it, without it the VPN switch reports that Tor is missing. Only what a plain Tor client needs: bridges (pluggable_transports, 34 MB),
@@ -61,7 +64,7 @@ const torSkip = /[\\/](pluggable_transports|docs)([\\/]|$)|tor-gencert|geoip6$/
 if (existsSync('vendor/tor')) cpSync('vendor/tor', 'dist/tor', { recursive: true, filter: (p) => !torSkip.test(p) })
 // The blocker: Brave's engine, `npm run brave` builds it. Without it the Ghostery engine does the job.
 await build({ ...common, entryPoints: ['src/main/braveworker.ts'], outfile: 'dist/braveworker.js', platform: 'node', format: 'cjs' })
-await build({ ...common, entryPoints: ['src/preload/brave.ts'], outfile: 'dist/brave.js', platform: 'node', format: 'cjs', external: ['electron'] })
+await build({ ...common, ...importMeta, entryPoints: ['src/preload/brave.ts'], outfile: 'dist/brave.js', platform: 'node', format: 'cjs', alias: electronAlias })
 if (existsSync('vendor/brave/engine.bin')) cpSync('vendor/brave', 'dist/brave', { recursive: true, filter: (p) => !p.endsWith('.txt') || p.endsWith('badware.txt') })
 // With a prebuilt engine the text lists stay out of the app (4 MB less, nothing to parse at start).
 const prebuilt = existsSync('lists/engine.bin')

@@ -1,5 +1,5 @@
 const { execFileSync } = require('node:child_process')
-const { copyFileSync, existsSync, readFileSync, readdirSync, statSync } = require('node:fs')
+const { copyFileSync, existsSync, readFileSync, readdirSync, rmSync, statSync } = require('node:fs')
 const { basename, join, resolve } = require('node:path')
 
 const root = resolve(__dirname, '..')
@@ -40,4 +40,10 @@ if (!existsSync(coreInstaller) || statSync(coreInstaller).size !== expectedSize)
 
 // The permanent link in the README points at this name; the updater keeps using the name from latest.yml.
 copyFileSync(coreInstaller, join(release, 'Gusearch-Setup.exe'))
+
+// Leftovers of the removed wrapper (its product name was "Gusearch Setup"). A portable setup that
+// unpacks itself is exactly what this file no longer produces, and `release/*.exe` would upload it.
+for (const name of readdirSync(release)) {
+  if (/^Gusearch Setup .*\.exe(\.blockmap)?$/i.test(name)) rmSync(join(release, name), { force: true })
+}
 console.log(`Created release/Gusearch-Setup.exe from ${coreInstallerName}`)

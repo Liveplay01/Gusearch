@@ -36,6 +36,8 @@ Alle Installer liegen auf der [Release-Seite](https://github.com/Liveplay01/Guse
 - Die Prüfsummen der Installer stehen in den Release-Notizen, damit sich der Download auch ohne Signatur prüfen lässt. Releases enthalten sonst nur, was Installation und Update brauchen.
 - Ruhigere Oberfläche: Die Seite reicht bis an den Fensterrand, die Adressleiste wächst beim Öffnen, Meldungen erscheinen auffällig an einem Ort direkt unter der Adressleiste, Erklärungen liegen immer obenauf und die Scrollbalken sind schmal und rund.
 - Rechtsklick auf VPN oder Werbeblocker zeigt Status und Schalter. Der laufende Blockier-Zähler in der Seitenleiste entfällt.
+- Das Programmsymbol fehlte nach Deinstallieren und Neuinstallieren auf Desktop und Startmenü. Beide Verknüpfungen tragen jetzt das farbige Symbol und behalten es auch nach einem Farbwechsel.
+- Einstellungen → Über hat eine Reparatur: Sie prüft Programmdateien, Verknüpfungen, Programmsymbol, Browser-Einträge und `config.toml` und behebt gefundene Probleme einzeln oder auf einmal.
 
 ## 0.1.6 – 2026-12-12
 

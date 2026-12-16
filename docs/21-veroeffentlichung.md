@@ -39,6 +39,8 @@ $env:CSC_LINK = [Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\cert\gusea
 
 Ohne diese Variablen entsteht ein unsignierter Build. Das ist für lokale Tests in Ordnung, aber nicht für eine Veröffentlichung.
 
+Ist `castlabs-evs` auf dem Rechner installiert, aber nicht angemeldet, bricht der Build beim VMP-Signieren ab. Für lokale Testbauten ohne DRM-Signatur `GUSEARCH_SKIP_VMP=1` setzen (die Warnung im Log sagt dann, dass Netflix in diesem Build nicht spielt).
+
 ## 3. Azure Trusted Signing
 
 `build/electron-builder.azure.cjs` ergänzt die normale Konfiguration um `win.azureSignOptions`. Es wird nur über den eigenen Befehl verwendet, damit lokale Builds ohne Azure-Zugang weiter funktionieren.
@@ -73,10 +75,13 @@ npm run verify:signature
 powershell -ExecutionPolicy Bypass -File scripts/verify-signature.ps1 "release\Gusearch-Update.exe"
 ```
 
-Das Skript prüft:
+Das Skript prüft ohne weitere Angaben alle Dateien, die Windows nach der Installation einzeln bewertet:
 
-- Authenticode-Status (`Valid`), Signer und Zeitstempel,
-- die SHA512-Prüfsumme gegen `latest.yml`.
+- `Gusearch-Setup.exe` und den Installer aus `latest.yml` (dieselbe Datei unter zwei Namen),
+- `Gusearch.exe` in `win-unpacked\` (der Starter, auf den die Verknüpfungen zeigen),
+- `GusearchApp.exe` in `win-unpacked\versions\<Version>\` (die Anwendung selbst),
+
+und je Datei den Authenticode-Status (`Valid`), Signer und Zeitstempel. Für den Installer kommt die SHA512-Prüfsumme gegen `latest.yml` dazu. Ein signiertes Setup mit unsignierter Anwendung wäre der Fehler, den Smart App Control beim Start blockiert – deshalb der Blick auf alle drei.
 
 Eine gültige Signatur ohne Zeitstempel wird ungültig, sobald das Zertifikat abläuft. Deshalb signiert electron-builder mit Zeitstempel; das Skript zeigt ihn an.
 
@@ -166,10 +171,13 @@ Der Installer ist ein NSIS-Assistent im Gusearch-Stil. Er bleibt per Benutzer (k
 - Sprache fest Deutsch (`nsis.language = 1031`), Herausgeber "Gustaff" (`author` in `package.json`).
 - Bilder neu erzeugen: `npm run installer:art` (rendert HTML mit Inter über Electron, schreibt die drei BMP). Farben stehen im Skript `app/scripts/make-installer-art.cjs`, passend zu `tokens.css`.
 - Seiten und Texte: `app/build/installer.nsh` (Datei muss UTF-8 mit BOM bleiben, sonst zeigt NSIS die Umlaute falsch).
+- Das stabile `Gusearch.exe` ist ein Starter ohne eigenes Symbol. Der Installer legt `Gusearch.ico` im Programmordner ab, kopiert es einmalig nach `%LOCALAPPDATA%\Gusearch\icons\Gusearch.ico` und lässt Desktop- und Startmenü-Verknüpfung darauf zeigen; eine bereits vorhandene Farbe wird nicht überschrieben. Die App schreibt genau diese Datei bei einem Farbwechsel neu, sodass das Symbol nicht wieder verschwinden kann.
 
 ### Update-Ablauf in der App
 
 Einstellungen → Über zeigt Status, Fortschrittsbalken beim Laden und die Release-Notizen ("Das ist neu"). "Neu starten und installieren" installiert still (ohne Assistent) und startet Gusearch danach selbst. Wer nichts klickt, bekommt das Update beim nächsten Beenden.
+
+Unter dem Standardbrowser steht die **Reparatur**. Sie prüft beim Öffnen der Seite Programmdateien, Verknüpfungen samt Symbol, die Browser-Einträge und `config.toml`. Jedes gefundene Problem lässt sich einzeln oder mit "Alles beheben" reparieren; die Regeln dafür stehen in `app/src/core/repair.ts`, die Windows-Zugriffe in `app/src/main/repair.ts`.
 
 ### Getestet (12.12.2026, Windows 11, unsignierter Build)
 
