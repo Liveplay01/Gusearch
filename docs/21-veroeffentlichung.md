@@ -20,9 +20,11 @@ npm run installer
 Ergebnis in `app/release/`:
 
 - `Gusearch-Update.exe` – NSIS-Installer für Updates (Name bleibt in jeder Version gleich)
+- `Gusearch-Setup.exe` – dieselbe Datei unter dem festen Namen für den Download-Link
 - `latest.yml` – Version, Dateiname und SHA512 für den Updater
+- `SHA256SUMS.txt` – SHA-256 beider Installer (`npm run checksums`)
 - `win-unpacked/` – entpackte App zum Testen
-- `builder-effective-config.yaml` – tatsächlich verwendete Konfiguration
+- `builder-debug.yml` – das tatsächlich erzeugte NSIS-Skript
 
 `npm run installer` signiert automatisch, sobald eine der beiden Umgebungen gesetzt ist:
 
@@ -123,7 +125,7 @@ Der Updater benötigt `app-update.yml` in den Ressourcen. electron-builder erzeu
 
 ## 7. Standardbrowser
 
-Der Installer registriert Gusearch unter `HKCU\Software\Clients\StartMenuInternet\Gusearch` und die Protokolle `GusearchURL` (http/https) sowie `GusearchHTML` (HTML-Dateien). Windows 10/11 erlaubt keiner App, die Auswahl in `UserChoice` selbst zu setzen.
+Der Installer registriert Gusearch unter `HKCU\Software\Clients\StartMenuInternet\Gusearch` und die Protokolle `GusearchURL` (http/https) sowie `GusearchHTML` (HTML-Dateien). Das passiert nur bei einer Neuinstallation: Windows behält die Einträge, ein Update schreibt sie nicht erneut (siehe [Signatur und Virenscanner](29-signatur-und-av.md)). Windows 10/11 erlaubt keiner App, die Auswahl in `UserChoice` selbst zu setzen.
 
 Deshalb zeigt Einstellungen → Über den echten Status:
 
@@ -170,6 +172,8 @@ Der Installer ist ein NSIS-Assistent im Gusearch-Stil. Er bleibt per Benutzer (k
 Einstellungen → Über zeigt Status, Fortschrittsbalken beim Laden und die Release-Notizen ("Das ist neu"). "Neu starten und installieren" installiert still (ohne Assistent) und startet Gusearch danach selbst. Wer nichts klickt, bekommt das Update beim nächsten Beenden.
 
 ### Getestet (12.12.2026, Windows 11, unsignierter Build)
+
+Diese Tests galten dem damaligen zweistufigen Installer. Seit dem 16.12.2026 gibt es nur noch einen NSIS-Installer (siehe [Signatur und Virenscanner](29-signatur-und-av.md)); gebaut und geprüft wurde er, aber noch nicht auf einem frischen Benutzer installiert.
 
 - Installation über den Assistenten: alle Seiten, Programm startet, Verknüpfungen, Registry-Einträge für den Standardbrowser, Eintrag in "Installierte Apps" mit Version und Herausgeber.
 - Update 0.1.0 → 0.1.1 mit denselben Argumenten wie electron-updater (`--updated /S --force-run`): 32 s, ohne Fenster, Version 0.1.1, Gusearch startet neu, Daten bleiben. Der Download über GitHub wurde dabei nicht geprüft (nur das Einspielen).

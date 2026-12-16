@@ -24,6 +24,7 @@
 | [Performance](16-performance.md) | Messungen |
 | [Bedienkonzept](18-bedienkonzept.md) | Wie sich Gusearch bedienen lässt |
 | [Veröffentlichung](21-veroeffentlichung.md) | Versionen, Signieren, Updates |
+| [Signatur und Virenscanner](29-signatur-und-av.md) | Warum Windows warnt, was dagegen hilft |
 | [Roadmap](05-roadmap.md) | Phasen bis 1.0 |
 
 ## Arbeitsstände und Recherche
