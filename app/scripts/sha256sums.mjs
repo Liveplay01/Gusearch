@@ -21,9 +21,17 @@ async function sha256(file) {
 const megabytes = (bytes) => `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} MB`
 
 const rows = []
+const byHash = new Map()
 for (const name of installers) {
   const file = join(release, name)
-  rows.push(`| \`${name}\` | ${megabytes(statSync(file).size)} | \`${await sha256(file)}\` |`)
+  const hash = await sha256(file)
+  const group = byHash.get(hash) ?? { size: statSync(file).size, names: [] }
+  group.names.push(`\`${name}\``)
+  byHash.set(hash, group)
+}
+// Gusearch-Setup.exe and Gusearch-Update.exe are byte-identical: one row, both names.
+for (const [hash, group] of byHash) {
+  rows.push(`| ${group.names.join(' = ')} | ${megabytes(group.size)} | \`${hash}\` |`)
 }
 
 const body = [

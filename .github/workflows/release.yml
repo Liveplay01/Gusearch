@@ -69,13 +69,13 @@ jobs:
         run: |
           $installer = 'release/Gusearch-Setup.exe'
           if (!(Test-Path -LiteralPath $installer)) { throw "Installer missing: $installer" }
-      - name: Check the installer signature
+      - name: Check the signatures
         shell: pwsh
         run: |
-          $status = (Get-AuthenticodeSignature 'release/Gusearch-Setup.exe').Status
-          Write-Host "Signature: $status"
           if ($env:AZURE_CLIENT_ID) {
-            if ($status -ne 'Valid') { throw "The signed build produced an installer with status $status" }
+            # Installer, starter and versioned application: Smart App Control checks each of them on its own.
+            npm run verify:signature
+            if ($LASTEXITCODE -ne 0) { throw 'The signed build contains a file without a valid signature' }
           } else {
             Write-Host "::warning::Unsigned build: Windows SmartScreen warns on first start."
           }

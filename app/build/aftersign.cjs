@@ -51,7 +51,7 @@ exports.default = async (context) => {
   const versionDir = join(context.appOutDir, 'versions', version)
   mkdirSync(versionDir, { recursive: true })
   for (const name of readdirSync(context.appOutDir)) {
-    if (name === 'versions' || name === 'GusearchLauncher.exe') continue
+    if (name === 'versions' || name === 'GusearchLauncher.exe' || name === 'Gusearch.ico') continue
     const source = join(context.appOutDir, name)
     renameSync(source, join(versionDir, versionedName(name)))
   }

@@ -652,6 +652,14 @@
               <button class="switch" role="switch" aria-checked="false" aria-label="Nightly-Vorabversionen beziehen" data-set="update.nightly" data-bool></button></div>
             <div class="row"><div class="lbl"><b>Standardbrowser</b><small id="default-msg">Status wird geprüft …</small></div>
               <button class="ghost" id="default-open">Windows-Einstellungen</button></div>
+            <div class="row stack">
+              <div class="lbl"><b>Reparatur</b><small id="repair-msg">Bekannte Probleme werden geprüft …</small></div>
+              <ul class="repair-list" id="repair-list" aria-live="polite"></ul>
+              <div class="inline">
+                <button class="ghost" id="repair-scan">Prüfen</button>
+                <button class="ghost solid" id="repair-all" hidden>Alles beheben</button>
+              </div>
+            </div>
           </section>
           <p class="lib-empty" id="s-none" hidden>Nichts gefunden. Versuch ein anderes Wort, zum Beispiel „Cookies“, „Farbe“ oder „Tabs“.</p>
         </div>

@@ -57,6 +57,12 @@
       "dist/**/*",
       "package.json"
     ],
+    "extraFiles": [
+      {
+        "from": "build/icons/gusearch-orange.ico",
+        "to": "Gusearch.ico"
+      }
+    ],
     "asarUnpack": [
       "dist/tor/**",
       "dist/brave/**"

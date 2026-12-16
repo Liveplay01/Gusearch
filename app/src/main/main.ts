@@ -1,6 +1,6 @@
 // Gusearch main process: window, UI view, config, shortcuts, IPC. Phase 1.
 import { notesMenu } from './notesmenu.ts'
-import * as electron from 'electron'
+import { webContents, net, screen, webFrameMain } from 'electron'
 import { displayUrl, isOwnPage, NOTE_PAGE, noteIdOf, noteUrl, SETTINGS_URL } from '../core/address.ts'
 import { makeNotePage } from './notepage.ts'
 import { app, powerMonitor, screen as displays, clipboard, ClipboardItem, BaseWindow, Menu, dialog, nativeImage, WebContentsView, globalShortcut, ipcMain, nativeTheme, session, shell, protocol, webContents } from 'electron'
@@ -65,6 +65,9 @@ import { applySettings, hasSettings, readSettings, type SyncGroup } from '../cor
 import { Favicons } from './favicons.ts'
 import { packLook, unpackLook } from '../core/lookpack.ts'
 import { Updater } from './versioned-updater.ts'
+import { runRepair, scanRepair, installedLauncher, type RepairContext } from './repair.ts'
+import { ensureShortcutIcon, refreshShellIcons, shortcutsIconPath, writeShortcuts } from './shortcuts.ts'
+import { isRepairId } from '../core/repair.ts'
 import { buildRequest, parseReply } from '../core/summarize.ts'
 import { isBlocked, parseHosts, remainingText } from '../core/focus.ts'
 import { hintLabels } from '../core/hints.ts'
@@ -241,14 +244,17 @@ let configText = ''
 let config: Config
 let issues: Issue[] = []
 let accels: [ActionName, Accel][] = []
+let configInitialized = false
 const configPath = () => data.path('config.toml')
 
 function applyConfigText(text: string): void {
   const r = loadConfig(text)
+  const firstLoad = !configInitialized
   configText = text
   issues = r.issues
-  if (!r.syntaxError) {
+  if (!r.syntaxError || firstLoad) {
     config = r.config
+    configInitialized = true
     config.keywords = withBuiltinKeywords(config.keywords, config.search.builtin_keywords)
     accels = (Object.keys(ACTIONS) as ActionName[]).flatMap((a) => { const p = parseAccel(config.keys[a]); return p ? [[a, p] as [ActionName, Accel]] : [] })
     syncUsageTimer()
@@ -260,6 +266,7 @@ function applyConfigText(text: string): void {
     applyProxy()
     applyLauncher()
     applySpellcheck()
+    syncShortcutIcon()
     if (app.isReady()) loadWidevine() // only now is `config` known; a switch flipped in the settings also takes effect without a restart
     applyApi()
     everyShell(() => {
@@ -288,11 +295,40 @@ function applyTheme(): void {
 
 // Programme icon (taskbar, alt-tab): follows the accent colour unless config pins it to white or black.
 function iconVariant(): string { const i = config.appearance.icon; return i === 'accent' ? nearestPreset(config.appearance.accent) : i }
+// The stable launcher has no icon resource of its own, so the shortcuts carry the colour icon from the local
+// folder. Written once per colour; the shortcuts keep the same path and only its content changes.
+let shortcutIconVariant = ''
+function syncShortcutIcon(): void {
+  if (!app.isPackaged || process.platform !== 'win32') return
+  const local = process.env.LOCALAPPDATA
+  const variant = iconVariant()
+  if (!local || shortcutIconVariant === variant) return
+  const localRoot = join(local, 'Gusearch')
+  const result = ensureShortcutIcon(localRoot, join(__dirname, 'icons', `gusearch-${variant}.ico`))
+  if (result === 'missing') return
+  shortcutIconVariant = variant
+  if (result !== 'written') return
+  // Updating from a build without the icon file leaves the shortcuts pointing at the launcher. Rewrite the
+  // ones that exist to the file that now does; after the window stands, so the start stays quick.
+  const launcher = installedLauncher()
+  if (launcher) setTimeout(() => writeShortcuts(launcher, dirname(launcher), shortcutsIconPath(localRoot), true, true), 0)
+  else refreshShellIcons()
+}
 function applyIcon(): void {
   if (!win || win.isDestroyed()) return
   const img = nativeImage.createFromPath(join(__dirname, 'icons', `gusearch-${iconVariant()}.png`))
   if (!img.isEmpty()) win.setIcon(img)
+  syncShortcutIcon()
 }
+
+// What the repair panel in Settings > Über may inspect and fix: only what Gusearch itself owns on Windows.
+const repairContext = (): RepairContext => ({
+  localRoot: process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'Gusearch') : null,
+  userData: app.getPath('userData'),
+  packaged: app.isPackaged,
+  iconVariant,
+  refreshIcon: () => everyShell(() => applyIcon()),
+})
 
 // The blocker is Brave's engine (`npm run brave`); a checkout without it falls back to the Ghostery one in blocker.ts.
 const braveDir = join(__dirname, 'brave').replace('app.asar', 'app.asar.unpacked') // a native module must be a real file
@@ -328,7 +364,7 @@ function applyVpn(): void {
 // WebRTC can open UDP sockets that ignore the proxy and show the real address. With the VPN on, only proxied UDP is allowed (Tor has none, so calls stop working).
 function webRtcPolicy(): 'default' | 'disable_non_proxied_udp' { return config.privacy.vpn ? 'disable_non_proxied_udp' : 'default' }
 function applyWebRtc(): void {
-  for (const wc of electron.webContents.getAllWebContents()) { try { wc.setWebRTCIPHandlingPolicy(webRtcPolicy()) } catch { /* destroyed */ } }
+  for (const wc of webContents.getAllWebContents()) { try { wc.setWebRTCIPHandlingPolicy(webRtcPolicy()) } catch { /* destroyed */ } }
 }
 
 // Fingerprint shield: a frame preload on every session while the switch is on. Pages already open pick it up on their next load.
@@ -1872,7 +1908,7 @@ async function runCommand(id: string): Promise<void> {
       toast({ id: 'aiw', text: 'Fasse zusammen …', done: true, ok: false })
       try {
         const req = buildRequest(config.ai, cur.title, cur.url, txt)
-        const res = await electron.net.fetch(req.url, { ...req.init, signal: AbortSignal.timeout(45_000) })
+        const res = await net.fetch(req.url, { ...req.init, signal: AbortSignal.timeout(45_000) })
         const out = parseReply(res.status, await res.json().catch(() => null))
         if (!out.ok) { toast({ id: 'ai' + Date.now(), text: `Zusammenfassen fehlgeschlagen: ${out.error}`, done: true, ok: false }); return }
         const prev = pageNotes(notes, cur.url).find((n) => !n.quote)
@@ -2304,7 +2340,7 @@ let updateShown = ''
 async function checkReleasePage(): Promise<void> {
   const say = (text: string) => toast({ id: 'upd' + Date.now(), text, done: true, ok: false })
   try {
-    const res = await electron.net.fetch(releaseApi(config.update.repo), { headers: { accept: 'application/vnd.github+json', 'user-agent': 'Gusearch' }, signal: AbortSignal.timeout(10_000) })
+    const res = await net.fetch(releaseApi(config.update.repo), { headers: { accept: 'application/vnd.github+json', 'user-agent': 'Gusearch' }, signal: AbortSignal.timeout(10_000) })
     if (res.status === 404) { say('Noch keine veröffentlichte Version gefunden'); return } // a project without releases
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const rel = newerRelease(await res.json(), app.getVersion(), config.update.repo)
@@ -2886,7 +2922,7 @@ function registerIpc(): void {
     if (had && Date.now() - had.at < 30 * 60_000) return had
     try {
       const get = async (url: string): Promise<unknown> => {
-        const res = await electron.net.fetch(url, { signal: AbortSignal.timeout(10_000), credentials: 'omit' })
+        const res = await net.fetch(url, { signal: AbortSignal.timeout(10_000), credentials: 'omit' })
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
         return res.json()
       }
@@ -3134,6 +3170,11 @@ function registerIpc(): void {
   on('peek:open', (url, title) => { void openPeek(str(url, URL_MAX), typeof title === 'string' ? str(title, 200) : '') })
   on('default:status', () => defaultBrowserStatus())
   on('default:open', () => openDefaultBrowserSettings())
+  on('repair:scan', () => scanRepair(repairContext()))
+  on('repair:run', (id) => {
+    if (id !== null && id !== undefined && !isRepairId(id)) throw new Error('bad argument')
+    return runRepair(repairContext(), id === null || id === undefined ? undefined : id)
+  })
   on('profile:create', (name) => {
     const r = addProfile(profiles, str(name, 100))
     if (!r) return null
@@ -3203,7 +3244,7 @@ function registerIpc(): void {
 // ───── window ─────
 /** First start: 90 % of the work area, but never smaller than the old 1280×800 and never bigger than 1760×1100. */
 function defaultSize(): { width: number; height: number } {
-  const a = electron.screen.getPrimaryDisplay().workAreaSize
+  const a = screen.getPrimaryDisplay().workAreaSize
   return { width: Math.min(1760, Math.max(1280, Math.round(a.width * 0.9))), height: Math.min(1100, Math.max(800, Math.round(a.height * 0.9))) }
 }
 type SavedTab = { url: string; title: string; customTitle?: string; spaceId?: string; pinId?: string; groupId?: string; lastActive?: number }
@@ -3215,7 +3256,7 @@ let sessionFor: TabHost['sessionFor']
 // One browser window with its own shell and tabs. Everything else (data, blocker, extensions, sync) is shared.
 function openWindow(state: SavedWindow, first: boolean, priv = false): Shell {
   const dark = nativeTheme.shouldUseDarkColors
-  const seen = state.bounds && fitRect(state.bounds, electron.screen.getDisplayMatching(state.bounds).workArea, 0)
+  const seen = state.bounds && fitRect(state.bounds, screen.getDisplayMatching(state.bounds).workArea, 0)
   const w = new BaseWindow({
     width: seen?.width ?? defaultSize().width, height: seen?.height ?? defaultSize().height,
     x: seen?.x, y: seen?.y,
@@ -3488,6 +3529,9 @@ function createWindow(): void {
     return ses
   }
   const main = openWindow(state, true)
+  win = main.win
+  ui = main.ui
+  main.win.show()
   main.win.on('focus', syncUsageTimer)
   main.win.on('focus', () => sync?.kick()) // coming back to this device: fetch what the others did
   main.win.on('blur', syncUsageTimer)
@@ -3576,7 +3620,7 @@ app.on('second-instance', (_e, argv) => {
   const from = takeHandoff()
   if (from) {
     const to = normalShell().win
-    if (from.bounds) to.setBounds(fitRect(from.bounds, electron.screen.getDisplayMatching(from.bounds).workArea, 0))
+    if (from.bounds) to.setBounds(fitRect(from.bounds, screen.getDisplayMatching(from.bounds).workArea, 0))
     if (from.maximized) to.maximize()
     to.show()
     to.focus()
@@ -3674,7 +3718,7 @@ function loadWidevine(): void {
     widevineOk = ok
     widevineChecked = true
     send('widevine', { available: ok })
-    if (ok) for (const wc of electron.webContents.getAllWebContents()) if (drmService(wc.getURL())) wc.reload()
+    if (ok) for (const wc of webContents.getAllWebContents()) if (drmService(wc.getURL())) wc.reload()
     return ok
   })
 }
@@ -3686,10 +3730,10 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'crx', privileges: { standard: t
 const pdfDark = (): boolean => !!config && config.appearance.pdf_dark && nativeTheme.shouldUseDarkColors
 const paintPdfFrame = (f: Electron.WebFrameMain): void => { if (f.url.startsWith(PDF_VIEWER)) void f.executeJavaScript(pdfDarkScript(pdfDark())).catch(() => {}) }
 function paintPdfs(): void {
-  for (const wc of electron.webContents.getAllWebContents()) if (!wc.isDestroyed()) wc.mainFrame.framesInSubtree.forEach(paintPdfFrame)
+  for (const wc of webContents.getAllWebContents()) if (!wc.isDestroyed()) wc.mainFrame.framesInSubtree.forEach(paintPdfFrame)
 }
 app.on('web-contents-created', (_e, wc) => {
-  wc.on('did-frame-finish-load', (_ev, _main, pid, rid) => { const f = electron.webFrameMain.fromId(pid, rid); if (f) paintPdfFrame(f) })
+  wc.on('did-frame-finish-load', (_ev, _main, pid, rid) => { const f = webFrameMain.fromId(pid, rid); if (f) paintPdfFrame(f) })
 })
 
 // The small profile files that are held in memory. Read at the start, and again when sync replaces them.

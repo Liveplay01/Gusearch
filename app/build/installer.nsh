@@ -49,6 +49,23 @@
     WriteRegStr HKCU "Software\Clients\StartMenuInternet\Gusearch\Capabilities\FileAssociations" ".htm" "GusearchHTML"
     WriteRegStr HKCU "Software\RegisteredApplications" "Gusearch" "Software\Clients\StartMenuInternet\Gusearch\Capabilities"
   ${endIf}
+  ; The stable Gusearch.exe is a launcher without an icon resource of its own, so the shortcuts electron-builder
+  ; creates would show the generic Windows icon. Keep the colour icon next to the profile and point both
+  ; shortcuts there. The app rewrites the same file when the colour changes, so the icon cannot go missing.
+  CreateDirectory "$LOCALAPPDATA\Gusearch\icons"
+  ${ifNot} ${FileExists} "$LOCALAPPDATA\Gusearch\icons\Gusearch.ico"
+    CopyFiles /SILENT "$INSTDIR\Gusearch.ico" "$LOCALAPPDATA\Gusearch\icons\Gusearch.ico"
+  ${endIf}
+  ${if} ${FileExists} "$newDesktopLink"
+    CreateShortCut "$newDesktopLink" "$INSTDIR\Gusearch.exe" "" "$LOCALAPPDATA\Gusearch\icons\Gusearch.ico" 0 "" "" "${APP_DESCRIPTION}"
+    ClearErrors
+    WinShell::SetLnkAUMI "$newDesktopLink" "${APP_ID}"
+  ${endIf}
+  ${if} ${FileExists} "$newStartMenuLink"
+    CreateShortCut "$newStartMenuLink" "$INSTDIR\Gusearch.exe" "" "$LOCALAPPDATA\Gusearch\icons\Gusearch.ico" 0 "" "" "${APP_DESCRIPTION}"
+    ClearErrors
+    WinShell::SetLnkAUMI "$newStartMenuLink" "${APP_ID}"
+  ${endIf}
   ; The update window must not wait for a click once the progress bar is full.
   ${if} $gusUpdateWindow == "1"
     SetAutoClose true
@@ -128,6 +145,7 @@
   ; Versioned update payloads live in the per-user local app data folder, not beside the stable launcher.
   ${ifNot} ${isUpdated}
     RMDir /r "$LOCALAPPDATA\Gusearch\versions"
+    RMDir /r "$LOCALAPPDATA\Gusearch\icons"
     Delete "$LOCALAPPDATA\Gusearch\active-version.txt"
   ${endIf}
   DeleteRegValue HKCU "Software\RegisteredApplications" "Gusearch"

@@ -8,7 +8,8 @@ import type { Profile } from '../core/profiles.ts'
 import type { CollectedRow } from '../core/collected.ts'
 
 import type { Note } from '../core/notes.ts'
-export type { Note }
+import type { RepairId, RepairItem, RepairState } from '../core/repair.ts'
+export type { Note, RepairId, RepairItem, RepairState }
 
 export type TabInfo = {
   id: number
@@ -151,7 +152,7 @@ export const INVOKE_CHANNELS = [
   'qr:get', 'phone:stop', 'notes:get', 'notes:list', 'notes:read', 'notes:put', 'notes:meta', 'notes:image', 'notes:typing', 'notes:remove', 'notes:scroll', 'notes:new', 'notes:open', 'notes:shot', 'notes:shot-data', 'notes:copy', 'notes:export', 'collected:list',
   'site:info', 'site:toggle-blocker', 'site:toggle-dusk', 'site:toggle-js', 'site:set-zoom', 'site:toggle-awake', 'site:toggle-history', 'site:clear-permissions', 'site:clear',
   'profile:state', 'profile:menu', 'profile:create', 'profile:rename', 'profile:color', 'profile:switch', 'profile:remove',
-  'update:state', 'update:check', 'update:install', 'default:status', 'default:open',
+  'update:state', 'update:check', 'update:install', 'default:status', 'default:open', 'repair:scan', 'repair:run',
   'snap:list', 'snap:save', 'snap:open', 'snap:remove',
   'test:blank-tab', 'test:highlight', 'test:page-click', // handler exists only when GUS_TEST_PORT is set: opens a blank tab
   'test:essential', // handler exists only when GUS_TEST_PORT is set: turns a pin into an essential and back
