@@ -12,15 +12,15 @@ const importMeta = { banner: { js: "const __importMetaUrl = require('node:url').
 const electronAlias = { 'electron': './electron-shim.js' }
 await build({ ...common, ...importMeta, entryPoints: ['src/main/main.ts'], outfile: 'dist/main.js', platform: 'node', format: 'cjs', alias: electronAlias, external: ['electron-chrome-extensions', 'electron-chrome-web-store'] }) // they locate their own preload files next to themselves, so they stay in node_modules
 await build({ ...common, entryPoints: ['src/main/listworker.ts'], outfile: 'dist/listworker.js', platform: 'node', format: 'cjs' })
-await build({ ...common, ...importMeta, entryPoints: ['src/preload/preload.ts'], outfile: 'dist/preload.js', platform: 'node', format: 'cjs', alias: electronAlias })
-await build({ ...common, ...importMeta, entryPoints: ['src/preload/compat.ts'], outfile: 'dist/compat.js', platform: 'node', format: 'cjs', alias: electronAlias })
-await build({ ...common, ...importMeta, entryPoints: ['src/preload/passwords.ts'], outfile: 'dist/passwords.js', platform: 'node', format: 'cjs', alias: electronAlias })
-await build({ ...common, ...importMeta, entryPoints: ['src/preload/claude.ts'], outfile: 'dist/claude.js', platform: 'node', format: 'cjs', alias: electronAlias })
-await build({ ...common, ...importMeta, entryPoints: ['src/preload/shield.ts'], outfile: 'dist/shield.js', platform: 'node', format: 'cjs', alias: electronAlias })
+await build({ ...common, entryPoints: ['src/preload/preload.ts'], outfile: 'dist/preload.js', platform: 'node', format: 'cjs', external: ['electron'] })
+await build({ ...common, entryPoints: ['src/preload/compat.ts'], outfile: 'dist/compat.js', platform: 'node', format: 'cjs', external: ['electron'] })
+await build({ ...common, entryPoints: ['src/preload/passwords.ts'], outfile: 'dist/passwords.js', platform: 'node', format: 'cjs', external: ['electron'] })
+await build({ ...common, entryPoints: ['src/preload/claude.ts'], outfile: 'dist/claude.js', platform: 'node', format: 'cjs', external: ['electron'] })
+await build({ ...common, entryPoints: ['src/preload/shield.ts'], outfile: 'dist/shield.js', platform: 'node', format: 'cjs', external: ['electron'] })
 await build({ ...common, entryPoints: ['src/ui/ui.ts'], outfile: 'dist/ui/ui.js', platform: 'browser', format: 'iife', target: 'chrome140' })
 await build({ ...common, entryPoints: ['src/ui/lib.ts'], outfile: 'dist/ui/lib.js', platform: 'browser', format: 'iife', target: 'chrome140' })
 
-await build({ ...common, ...importMeta, entryPoints: ['src/preload/note.ts'], outfile: 'dist/note-preload.js', platform: 'node', format: 'cjs', alias: electronAlias })
+await build({ ...common, entryPoints: ['src/preload/note.ts'], outfile: 'dist/note-preload.js', platform: 'node', format: 'cjs', external: ['electron'] })
 cpSync('src/ui/index.html', 'dist/ui/index.html')
 cpSync('src/ui/toast.html', 'dist/ui/toast.html')
 cpSync('src/ui/corner.html', 'dist/ui/corner.html')
@@ -64,7 +64,7 @@ const torSkip = /[\\/](pluggable_transports|docs)([\\/]|$)|tor-gencert|geoip6$/
 if (existsSync('vendor/tor')) cpSync('vendor/tor', 'dist/tor', { recursive: true, filter: (p) => !torSkip.test(p) })
 // The blocker: Brave's engine, `npm run brave` builds it. Without it the Ghostery engine does the job.
 await build({ ...common, entryPoints: ['src/main/braveworker.ts'], outfile: 'dist/braveworker.js', platform: 'node', format: 'cjs' })
-await build({ ...common, ...importMeta, entryPoints: ['src/preload/brave.ts'], outfile: 'dist/brave.js', platform: 'node', format: 'cjs', alias: electronAlias })
+await build({ ...common, entryPoints: ['src/preload/brave.ts'], outfile: 'dist/brave.js', platform: 'node', format: 'cjs', external: ['electron'] })
 if (existsSync('vendor/brave/engine.bin')) cpSync('vendor/brave', 'dist/brave', { recursive: true, filter: (p) => !p.endsWith('.txt') || p.endsWith('badware.txt') })
 // With a prebuilt engine the text lists stay out of the app (4 MB less, nothing to parse at start).
 const prebuilt = existsSync('lists/engine.bin')

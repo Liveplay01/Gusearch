@@ -384,7 +384,6 @@ function rowEl(): HTMLElement {
     // A sleeping tab about to be clicked: its connection is opened while the pointer is still on the way.
     if (tabsState.tabs.find((x) => x.id === tid)?.sleeping) {
       window.setTimeout(() => { if (el.matches(':hover')) void gus.invoke('tab:hint', tid) }, 120)
-      window.setTimeout(() => { if (el.matches(':hover')) void gus.invoke('tab:warm', tid) }, 300) // a pointer that stays this long is going to click: load the page now
     }
   })
   // The press comes about 80 ms before the click: the sleeping tab starts loading with it.
@@ -1631,16 +1630,22 @@ Object.values(zones).forEach((zone) => {
 document.addEventListener('click', (e) => { if (arranging() && (e.target as Element).closest?.('[data-item]')) { e.preventDefault(); e.stopPropagation() } }, true)
 document.addEventListener('submit', (e) => { if (arranging()) e.preventDefault() }, true)
 const MOVE_SKIP = '.tab, .tab-group, .pin, .new-tab, #tabs, #spaces button, input, textarea, #site, .toast, .find' // these keep their own double click
-let lastDown: { el: HTMLElement | null; t: number } = { el: null, t: 0 }
+const DRAG_THRESHOLD = 10 // pixels before the quick-move editor opens on a drag
+let dragStart: { x: number; y: number; el: HTMLElement } | null = null
 document.addEventListener('mousedown', (e) => {
   if (screen !== 'browse' || e.button !== 0 || !(e.target instanceof Element)) return
   const item = e.target.closest<HTMLElement>('[data-item]')
   if (lifted && item !== lifted && !e.target.closest('.zone')) endMove() // a click elsewhere cancels
-  if (!item || e.target.closest(MOVE_SKIP) || partById(item.dataset.item!)?.locked) { lastDown = { el: null, t: 0 }; return }
-  const now = performance.now()
-  if (lastDown.el === item && now - lastDown.t < 420) liftItem(item)
-  lastDown = { el: item, t: now }
+  if (!item || e.target.closest(MOVE_SKIP) || partById(item.dataset.item!)?.locked) { dragStart = null; return }
+  dragStart = { x: e.clientX, y: e.clientY, el: item }
 }, true)
+document.addEventListener('mousemove', (e) => {
+  if (!dragStart || e.buttons === 0) { dragStart = null; return }
+  const dx = Math.abs(e.clientX - dragStart.x)
+  const dy = Math.abs(e.clientY - dragStart.y)
+  if (dx * dx + dy * dy >= DRAG_THRESHOLD * DRAG_THRESHOLD) { liftItem(dragStart.el); dragStart = null }
+})
+document.addEventListener('mouseup', () => { dragStart = null })
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && lifted) { e.preventDefault(); endMove() } })
 document.addEventListener('mouseover', (e) => {
   if (screen !== 'layout' || !(e.target instanceof Element) || e.target.closest('#layout-x')) return

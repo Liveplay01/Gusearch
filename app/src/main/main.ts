@@ -1,6 +1,7 @@
 // Gusearch main process: window, UI view, config, shortcuts, IPC. Phase 1.
 import { notesMenu } from './notesmenu.ts'
-import { webContents, net, screen, webFrameMain } from 'electron'
+import * as electron from 'electron'
+import { net, webFrameMain } from 'electron'
 import { displayUrl, isOwnPage, NOTE_PAGE, noteIdOf, noteUrl, SETTINGS_URL } from '../core/address.ts'
 import { makeNotePage } from './notepage.ts'
 import { app, powerMonitor, screen as displays, clipboard, ClipboardItem, BaseWindow, Menu, dialog, nativeImage, WebContentsView, globalShortcut, ipcMain, nativeTheme, session, shell, protocol, webContents } from 'electron'
@@ -3244,7 +3245,7 @@ function registerIpc(): void {
 // ───── window ─────
 /** First start: 90 % of the work area, but never smaller than the old 1280×800 and never bigger than 1760×1100. */
 function defaultSize(): { width: number; height: number } {
-  const a = screen.getPrimaryDisplay().workAreaSize
+  const a = displays.getPrimaryDisplay().workAreaSize
   return { width: Math.min(1760, Math.max(1280, Math.round(a.width * 0.9))), height: Math.min(1100, Math.max(800, Math.round(a.height * 0.9))) }
 }
 type SavedTab = { url: string; title: string; customTitle?: string; spaceId?: string; pinId?: string; groupId?: string; lastActive?: number }
@@ -3256,7 +3257,7 @@ let sessionFor: TabHost['sessionFor']
 // One browser window with its own shell and tabs. Everything else (data, blocker, extensions, sync) is shared.
 function openWindow(state: SavedWindow, first: boolean, priv = false): Shell {
   const dark = nativeTheme.shouldUseDarkColors
-  const seen = state.bounds && fitRect(state.bounds, screen.getDisplayMatching(state.bounds).workArea, 0)
+    const seen = state.bounds && fitRect(state.bounds, displays.getDisplayMatching(state.bounds).workArea, 0)
   const w = new BaseWindow({
     width: seen?.width ?? defaultSize().width, height: seen?.height ?? defaultSize().height,
     x: seen?.x, y: seen?.y,
@@ -3620,7 +3621,7 @@ app.on('second-instance', (_e, argv) => {
   const from = takeHandoff()
   if (from) {
     const to = normalShell().win
-    if (from.bounds) to.setBounds(fitRect(from.bounds, screen.getDisplayMatching(from.bounds).workArea, 0))
+    if (from.bounds) to.setBounds(fitRect(from.bounds, displays.getDisplayMatching(from.bounds).workArea, 0))
     if (from.maximized) to.maximize()
     to.show()
     to.focus()
