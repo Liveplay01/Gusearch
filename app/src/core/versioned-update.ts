@@ -69,6 +69,7 @@ export function parseUpdateManifest(value: unknown, version: string, owner: stri
     if (typeof manifest.payloadUrl !== 'string') throw new Error('Schema 2 benötigt payloadUrl')
     try { new URL(manifest.payloadUrl) } catch { throw new Error('Ungültige payloadUrl') }
   }
+  if (typeof manifest.version === 'string' && manifest.version !== version) throw new Error('Update-Manifest passt nicht zur Release-Version')
   return { schema: manifest.schema, version, payloadUrl: manifest.schema === 2 ? (manifest.payloadUrl as string) : undefined, files }
 }
 
