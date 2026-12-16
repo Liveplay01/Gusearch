@@ -22,7 +22,7 @@ Ergebnis in `app/release/`:
 - `Gusearch-Update.exe` – NSIS-Installer für Updates (Name bleibt in jeder Version gleich)
 - `Gusearch-Setup.exe` – dieselbe Datei unter dem festen Namen für den Download-Link
 - `latest.yml` – Version, Dateiname und SHA512 für den Updater
-- `SHA256SUMS.txt` – SHA-256 beider Installer (`npm run checksums`)
+- `release-notes.md` – Prüfsummen der Installer für die Release-Seite (`npm run checksums`)
 - `win-unpacked/` – entpackte App zum Testen
 - `builder-debug.yml` – das tatsächlich erzeugte NSIS-Skript
 

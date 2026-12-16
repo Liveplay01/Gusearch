@@ -31,7 +31,7 @@ Der Deinstaller bleibt, wie er ist. `electron-builder` baut ihn beim Release vor
 
 Zuerst den genauen Namen aus dem Defender-Verlauf notieren: **Windows-Sicherheit → Viren- und Bedrohungsschutz → Schutzverlauf**. Der Dateiname sagt, welcher Teil anschlägt (`Gusearch-Setup.exe` = Installer, `Uninstall Gusearch.exe` = Deinstaller, `GusearchApp.exe` = Anwendung).
 
-Dann melden, jeweils mit Download-URL, SHA-256 aus `SHA256SUMS.txt` und dem Hinweis, dass es ein Electron-Installer ist:
+Dann melden, jeweils mit Download-URL, SHA-256 aus den Release-Notizen und dem Hinweis, dass es ein Electron-Installer ist:
 
 | Vendor | Adresse |
 |---|---|
@@ -59,7 +59,7 @@ Die Azure-Konfiguration liegt bereit (`app/build/electron-builder.azure.cjs`); e
 
 ## winget statt Download
 
-`npm run winget` schreibt für jedes Release drei Dateien nach `release/winget/manifests/l/Liveplay01/Gusearch/<Version>/` (Version, Installer, deutsche Beschreibung) und hängt sie an das GitHub-Release. Das ist das Format, das [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) verlangt; ein Einzeldatei-Manifest („singleton") wird dort nicht mehr angenommen. Den Ordner `manifests` in einen Fork kopieren und als Pull Request einreichen, ein Release pro PR.
+`npm run winget` schreibt für jedes Release drei Dateien nach `release/winget/manifests/l/Liveplay01/Gusearch/<Version>/` (Version, Installer, deutsche Beschreibung). Das ist das Format, das [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) verlangt; ein Einzeldatei-Manifest („singleton") wird dort nicht mehr angenommen. Die Dateien hängen bewusst nicht am Release – dort bleiben nur Installer, Update-Daten und Quellcode. Ordner `manifests` in einen Fork kopieren und als Pull Request einreichen, ein Release pro PR.
 
 `winget install Liveplay01.Gusearch` lädt die Datei mit eigener Prüfsumme und ohne Mark-of-the-Web. SmartScreen greift dann gar nicht, und der Kanal gilt zusätzlich als Vertrauenssignal.
 
@@ -74,8 +74,8 @@ Die Azure-Konfiguration liegt bereit (`app/build/electron-builder.azure.cjs`); e
 ## Prüfliste pro Release
 
 1. `npm run installer` – ein `Gusearch-Setup.exe`, kein Wrapper.
-2. `npm run checksums` – `release/SHA256SUMS.txt` muss dabei sein.
+2. `npm run checksums` – die Prüfsummen landen in `release/release-notes.md` und damit in den Release-Notizen.
 3. Bei gesetzten Secrets: Signaturstatus prüfen (`npm run verify:signature`).
 4. VirusTotal-Scan läuft im Workflow, sobald `VT_API_KEY` gesetzt ist.
-5. winget-Manifest liegt als Anhang am Release (`release/winget/`); für den Store-Kanal bei winget-pkgs einreichen.
+5. winget-Manifest bei Bedarf lokal erzeugen (`npm run winget`) und bei winget-pkgs einreichen.
 6. Neue Defender-Meldung? Dateiname notieren und bei Microsoft melden.
