@@ -82,10 +82,8 @@ $targets = @((Join-Path "release" "Gusearch-Setup.exe"), (Join-Path "release" $c
 $unpacked = Join-Path "release" "win-unpacked"
 if (Test-Path -LiteralPath $unpacked) {
   $targets += Join-Path $unpacked "Gusearch.exe"
-  $versions = Join-Path $unpacked "versions"
-  if (Test-Path -LiteralPath $versions) {
-    $targets += Get-ChildItem -LiteralPath $versions -Directory | ForEach-Object { Join-Path $_.FullName "GusearchApp.exe" }
-  }
+  # Flat layout: Gusearch.exe ist die Anwendung selbst, keine versions/-Ordner mehr.
+  # Die VMP-Signatur liegt als Gusearch.exe.sig daneben und wird von Test-One mitgeprüft.
 }
 
 $failed = $false
