@@ -400,7 +400,7 @@ function rowEl(): HTMLElement {
 
 // Not `title`: a repaint would bring the Windows tooltip back over the shell's own (extras.ts reads data-tip).
 function setTip(el: HTMLElement, text: string): void { el.removeAttribute('title'); if (text) el.dataset.tip = translateCurrent(text); else delete el.dataset.tip }
-const cardShows = (): boolean => !(body.dataset.layout === 'top' || body.dataset.layout === 'compact' || body.dataset.sidebar === 'hidden' || cfg?.config.appearance.fast_mode) // no room beside the page: it would hide the card
+const cardShows = (): boolean => !(body.dataset.sidebar === 'hidden' || cfg?.config.appearance.fast_mode) // die Vorschau braucht Platz; bei top/compact steht sie unter dem Tab oder neben der kompakten Leiste
 
 function paintRow(el: HTMLElement, t: TabInfo | undefined, pin?: Pin): void {
   const selected = !!t && t.id === tabsState.active
@@ -681,14 +681,27 @@ function scheduleCard(tabEl: HTMLElement, id: number): void {
     if (note) meta.append(Object.assign(document.createElement('span'), { className: 'mem', textContent: note }))
     card.append(meta)
     const side = tabEl.closest('.side') as HTMLElement | null
-    if (!side) return
-    const sr = side.getBoundingClientRect()
-    card.style.width = `${Math.max(120, sr.width - 16)}px` // inside the sidebar: the page is a view of its own and would hide the card
+    const layout = body.dataset.layout
+    card.style.width = `${Math.max(120, side ? side.getBoundingClientRect().width - 16 : 200)}px`
     document.body.append(card)
     const r = tabEl.getBoundingClientRect()
     const h = card.offsetHeight
-    card.style.left = `${sr.left + 8}px`
-    card.style.top = `${Math.max(8, Math.min(window.innerHeight - h - 8, r.bottom + 4))}px`
+    if (layout === 'top') {
+      card.style.left = `${Math.max(8, Math.min(window.innerWidth - card.offsetWidth - 8, r.left + r.width / 2 - card.offsetWidth / 2))}px`
+      card.style.top = `${Math.max(8, Math.min(window.innerHeight - h - 8, r.bottom + 4))}px`
+    } else if (layout === 'compact' && side) {
+      const sr = side.getBoundingClientRect()
+      card.style.left = `${sr.right + 8}px`
+      card.style.top = `${Math.max(8, Math.min(window.innerHeight - h - 8, r.top))}px`
+    } else if (side) {
+      const sr = side.getBoundingClientRect()
+      card.style.left = `${sr.left + 8}px`
+      card.style.top = `${Math.max(8, Math.min(window.innerHeight - h - 8, r.bottom + 4))}px`
+    } else {
+      card.remove()
+      cardEl = null
+      return
+    }
     cardEl = card
   }, 700)
 }
@@ -908,6 +921,106 @@ $('btn-reload').addEventListener('click', () => {
 $('btn-star').addEventListener('click', () => void gus.invoke('bookmark:toggle'))
 $('btn-sidebar').addEventListener('click', toggleSidebar)
 $('btn-sidebar-open').addEventListener('click', toggleSidebar)
+// Seitenleiste am Fensterrand per Hover wieder einblenden (nur wenn sie ausgeblendet ist; Main-Prozess-Owned data-reveal wird nicht angerührt)
+const sideReveal = $('side-reveal')
+const sideEl = $('side-el')
+let hoverOpen = false
+let hoverTimer: number | null = null
+
+function openSidebarByHover(): void {
+  if (hoverTimer) { window.clearTimeout(hoverTimer); hoverTimer = null }
+  if (body.dataset.sidebar === 'hidden' && !body.hasAttribute('data-reveal')) {
+    delete body.dataset.sidebar
+    hoverOpen = true
+  }
+}
+function closeSidebarByHover(): void {
+  if (!hoverOpen || body.hasAttribute('data-reveal')) return
+  hoverTimer = window.setTimeout(() => {
+    body.dataset.sidebar = 'hidden'
+    hoverOpen = false
+    hoverTimer = null
+  }, 150)
+}
+
+sideReveal.addEventListener('mouseenter', openSidebarByHover)
+sideReveal.addEventListener('mouseleave', closeSidebarByHover)
+sideEl.addEventListener('mouseenter', openSidebarByHover)
+sideEl.addEventListener('mouseleave', closeSidebarByHover)
+// Adressleiste auto-hide beim vertikalen Scrollen: nach unten gescrollt → Topbar ausblenden, nach oben → wieder einblenden. Nicht beim Fokus auf der Pill und nicht am oberen Rand.
+let lastScrollY = 0
+function onScroll(): void {
+  if (!cfg?.config.appearance.scroll_hide_bar) { body.removeAttribute('data-scroll-hide'); lastScrollY = window.scrollY; return }
+  const y = window.scrollY
+  if (y <= 40 || document.activeElement === $('pill')) { body.removeAttribute('data-scroll-hide') }
+  else if (y > lastScrollY) { body.setAttribute('data-scroll-hide', '') }
+  else if (y < lastScrollY) { body.removeAttribute('data-scroll-hide') }
+  lastScrollY = y
+}
+window.addEventListener('scroll', onScroll, { passive: true })
+// Immersive Mode: komplette UI ausblenden, Cursor am Fensterrand holt sie zurück. Throttled über rAF.
+let immersiveRAF: number | null = null
+let immersiveShown = false
+function updateImmersive(): void {
+  immersiveRAF = null
+  if (!cfg?.config.appearance.immersive || body.hasAttribute('data-focus') || document.activeElement === $('pill') || screen !== 'browse') {
+    body.removeAttribute('data-immersive')
+    immersiveShown = false
+    return
+  }
+  const atEdge = immersiveMouseX <= 10 || immersiveMouseY <= 10 || immersiveMouseX >= window.innerWidth - 10 || immersiveMouseY >= window.innerHeight - 10
+  if (atEdge) { body.removeAttribute('data-immersive'); immersiveShown = true }
+  else { body.setAttribute('data-immersive', ''); immersiveShown = false }
+}
+let immersiveMouseX = 0
+let immersiveMouseY = 0
+window.addEventListener('mousemove', (e) => {
+  immersiveMouseX = e.clientX
+  immersiveMouseY = e.clientY
+  if (!cfg?.config.appearance.immersive) return
+  if (immersiveRAF) return
+  immersiveRAF = window.requestAnimationFrame(updateImmersive)
+})
+// Link-Hover-Vorschau für Gusearch-interne UI-Links (Webseiten-Links im WebContents erfordern Preload/Backend, liegen außerhalb dieses Frontend-Quick-Wins)
+const linkPreview = document.createElement('div')
+linkPreview.className = 'link-preview'
+linkPreview.innerHTML = '<div class="lp-url"></div><div class="lp-title"></div>'
+linkPreview.hidden = true
+document.body.append(linkPreview)
+let linkPreviewTimer: number | null = null
+let linkPreviewEl: HTMLElement | null = null
+
+function showLinkPreview(el: HTMLElement, e: MouseEvent): void {
+  if (linkPreviewTimer) { window.clearTimeout(linkPreviewTimer); linkPreviewTimer = null }
+  const href = el.getAttribute('href') ?? ''
+  if (!href || href.startsWith('#') || href.startsWith('javascript:') || href.startsWith('mailto:') || href.startsWith('tel:')) return
+  linkPreviewEl = el
+  const title = (el.textContent || '').trim().slice(0, 80) || href
+  linkPreview.querySelector('.lp-url')!.textContent = href
+  linkPreview.querySelector('.lp-title')!.textContent = title
+  linkPreview.hidden = false
+  linkPreview.classList.add('visible')
+  linkPreview.style.left = `${e.clientX + 12}px`
+  linkPreview.style.top = `${e.clientY + 12}px`
+}
+function hideLinkPreview(): void {
+  if (linkPreviewTimer) { window.clearTimeout(linkPreviewTimer); linkPreviewTimer = null }
+  linkPreviewTimer = window.setTimeout(() => { linkPreview.hidden = true; linkPreview.classList.remove('visible'); linkPreviewEl = null }, 80)
+}
+
+document.addEventListener('mouseover', (e) => {
+  const target = e.target as HTMLElement
+  const a = target.closest('a[href]') as HTMLElement | null
+  if (!a) return
+  showLinkPreview(a, e)
+})
+document.addEventListener('mouseleave', (e) => {
+  const target = e.target as HTMLElement
+  if (!linkPreviewEl || linkPreviewEl.contains(target)) return
+  hideLinkPreview()
+})
+linkPreview.addEventListener('mouseenter', () => { if (linkPreviewTimer) { window.clearTimeout(linkPreviewTimer); linkPreviewTimer = null } })
+linkPreview.addEventListener('mouseleave', hideLinkPreview)
 $('fail-retry').addEventListener('click', () => { // answers at once, and a second click while it works does nothing
   const b = $('fail-retry')
   if (b.dataset.busy) return
@@ -2102,6 +2215,9 @@ function applyAppearance(): void {
   root.toggleAttribute('data-fast', a.fast_mode)
   root.toggleAttribute('data-liquid', a.liquid && !a.fast_mode)
   body.toggleAttribute('data-hide-controls', a.hide_controls)
+  body.toggleAttribute('data-collapse-bar', a.collapse_bar)
+  body.toggleAttribute('data-scroll-hide', a.scroll_hide_bar)
+  body.toggleAttribute('data-immersive', a.immersive)
   applyColors()
   root.dataset.icon = a.icon
   body.dataset.layout = a.layout
