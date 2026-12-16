@@ -13,6 +13,7 @@ test('update manifest accepts only safe paths and assets from this GitHub reposi
   const file = { path: 'resources/app.asar', url: 'https://github.com/Liveplay01/Gusearch/releases/download/v1.2.0/payload.bin', size: content.length, sha512: hash(content) }
   const executable = { ...file, path: 'GusearchApp.exe' }
   assert.deepEqual(parseUpdateManifest({ schema: 1, version: '1.2.0', files: [file, executable] }, '1.2.0', 'Liveplay01', 'Gusearch').files, [file, executable])
+  assert.throws(() => parseUpdateManifest({ schema: 1, version: '1.1.0', files: [file, executable] }, '1.2.0', 'Liveplay01', 'Gusearch'), /Update-Manifest passt nicht zur Release-Version/)
   assert.equal(validUpdatePath('../outside'), false)
   assert.equal(validUpdatePath('C:/outside'), false)
   assert.equal(validUpdatePath('resources/CON.txt'), false)
