@@ -417,7 +417,7 @@ export class TabManager {
       t.lastInput = 0 // one window per gesture
       if (disposition === 'new-window') return { action: 'allow', createWindow: (o) => this.adoptPopup(t, url, (o as { webContents?: WebContents }).webContents) }
       if (t.pinId && this.h.pinLinksPeek?.() && siteOfUrl(url) !== siteOfUrl(t.url)) { this.peek(url); return { action: 'deny' } } // a pin stays where it is; strangers get a quiet preview
-      this.create(this.clean(url), true, '', { afterTabId: t.id })
+      this.create(this.clean(url), false, '', { afterTabId: t.id })
       return { action: 'deny' }
     })
     wc.on('will-navigate', (e) => {

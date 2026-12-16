@@ -24,6 +24,7 @@ test('the three-dot menu is ours, with a submenu, and Escape closes it', async (
 })
 
 test('picking an item runs it', async () => {
+  await h.ui.mouse.move(2, 2) // the pointer still rests on "Zoom" from the test before: a menu opened under it would open that submenu too
   await h.ui.evaluate(() => { void window.gus.invoke('menu:main') })
   await until(async () => (await menuCount()) === 1, 'menu')
   await h.ui.locator('.ctx-item', { hasText: /^Einstellungen/ }).first().click()
