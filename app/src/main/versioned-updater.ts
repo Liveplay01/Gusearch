@@ -2,6 +2,7 @@
 // update files are staged in %LOCALAPPDATA%\Gusearch\pending\<version>\ and applied on the next start,
 // overwriting the running installation in place. Shortcuts keep pointing at the same stable Gusearch.exe,
 // so no new .exe per version and no broken shortcuts.
+import { execFileSync } from 'node:child_process'
 import { app, net } from 'electron'
 import { createReadStream, createWriteStream, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
@@ -117,7 +118,8 @@ export class Updater {
         targetDir: staging,
         version,
         files: manifest.files,
-        download: (file, temporaryPath) => this.download(file, temporaryPath),
+        payloadUrl: manifest.payloadUrl ?? '',
+        downloadPayload: (url, temporaryPath) => this.downloadPayload(url, temporaryPath),
         onProgress: (percent) => this.set({ phase: 'downloading', percent, version, message: `Version ${version} wird vorbereitet …` }),
       })
       this.readyVersion = manifest.version
@@ -219,29 +221,23 @@ export class Updater {
     } catch { return null }
   }
 
-  private async download(file: UpdateFile, temporaryPath: string): Promise<void> {
-    const response = await net.fetch(file.url, { headers: { 'user-agent': 'Gusearch' }, signal: AbortSignal.timeout(180_000) })
-    if (!response.ok) throw new Error(`Download von ${file.path}: HTTP ${response.status}`)
-    if (!response.body) throw new Error(`Leere Antwort für ${file.path}`)
-    await pipeline(Readable.from(response.body as AsyncIterable<Uint8Array>), createWriteStream(temporaryPath, { flags: 'wx' }))
-  }
-
   private localUpdateRoot(): string {
     const local = process.env.LOCALAPPDATA
     if (!local) throw new Error('Der Windows-Ordner für lokale Updates ist nicht verfügbar')
     return join(local, 'Gusearch')
   }
 
-  // Reuse the verified staging logic: downloads into targetDir, hardlinks/copies unchanged files from currentDir.
+  // Reuse the verified staging logic: downloads a single payload zip, extracts it, then links/copies unchanged files from currentDir.
   private async stageUpdateFiles(options: {
     currentDir: string
     targetDir: string
     version: string
     files: UpdateFile[]
-    download: (file: UpdateFile, temporaryPath: string) => Promise<void>
+    payloadUrl: string
+    downloadPayload: (url: string, temporaryPath: string) => Promise<void>
     onProgress?: (percent: number) => void
   }): Promise<void> {
-    const { currentDir, targetDir, version, files, download, onProgress } = options
+    const { currentDir, targetDir, version, files, payloadUrl, downloadPayload, onProgress } = options
     const marker = join(targetDir, '.gusearch-version')
     if (existsSync(targetDir)) {
       let existingVersion = ''
@@ -263,39 +259,34 @@ export class Updater {
     const staging = `${targetDir}.staging-${process.pid}-${Date.now()}`
     rmSync(staging, { recursive: true, force: true })
     mkdirSync(staging, { recursive: true })
+    const zipPath = join(staging, 'payload.zip')
+    await downloadPayload(payloadUrl, zipPath)
+    execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', `Expand-Archive -Path '${zipPath}' -DestinationPath '${staging}' -Force`], { stdio: 'inherit' })
+    rmSync(zipPath, { force: true })
     const total = files.reduce((sum, file) => sum + file.size, 0)
     let completed = 0
-    let next = 0
     let stopScheduling = false
-    const workers = Array.from({ length: Math.min(4, Math.max(1, files.length)) }, async () => {
-      while (!stopScheduling) {
-        const index = next++
-        const file = files[index]
-        if (!file) return
-        try {
-          const destination = join(staging, ...file.path.split('/'))
-          mkdirSync(dirname(destination), { recursive: true })
-          const current = join(currentDir, ...file.path.split('/'))
-          if (await this.matches(current, file)) {
-            try { require('node:fs').linkSync(current, destination) } catch { require('node:fs').copyFileSync(current, destination) }
-          } else {
-            const temporary = `${destination}.tmp`
-            await download(file, temporary)
-            if (statSync(temporary).size !== file.size || await this.hashFile(temporary) !== file.sha512) throw new Error(`Update-Datei ist beschädigt: ${file.path}`)
-            renameSync(temporary, destination)
-          }
-          completed += file.size
-          onProgress?.(total === 0 ? 100 : Math.min(100, Math.round(completed * 100 / total)))
-        } catch (error) {
-          stopScheduling = true
-          throw error
+    for (const file of files) {
+      if (stopScheduling) break
+      try {
+        const destination = join(staging, ...file.path.split('/'))
+        mkdirSync(dirname(destination), { recursive: true })
+        const current = join(currentDir, ...file.path.split('/'))
+        if (await this.matches(current, file)) {
+          try { require('node:fs').linkSync(current, destination) } catch { require('node:fs').copyFileSync(current, destination) }
+        } else {
+          const extracted = join(staging, ...file.path.split('/'))
+          if (!existsSync(extracted)) throw new Error(`Update-Datei fehlt im Payload: ${file.path}`)
+          copyFileSync(extracted, destination)
         }
+        completed += file.size
+        onProgress?.(total === 0 ? 100 : Math.min(100, Math.round(completed * 100 / total)))
+      } catch (error) {
+        stopScheduling = true
+        throw error
       }
-    })
+    }
     try {
-      const results = await Promise.allSettled(workers)
-      const failed = results.find((result): result is PromiseRejectedResult => result.status === 'rejected')
-      if (failed) throw failed.reason
       writeFileSync(join(staging, '.gusearch-version'), version, 'utf8')
       renameSync(staging, targetDir)
       onProgress?.(100)
@@ -303,6 +294,13 @@ export class Updater {
       rmSync(staging, { recursive: true, force: true })
       throw error
     }
+  }
+
+  private async downloadPayload(url: string, temporaryPath: string): Promise<void> {
+    const response = await net.fetch(url, { headers: { 'user-agent': 'Gusearch' }, signal: AbortSignal.timeout(300_000) })
+    if (!response.ok) throw new Error(`Payload-Download: HTTP ${response.status}`)
+    if (!response.body) throw new Error(`Leere Antwort für Payload`)
+    await pipeline(Readable.from(response.body as AsyncIterable<Uint8Array>), createWriteStream(temporaryPath, { flags: 'wx' }))
   }
 
   private async matches(path: string, file: UpdateFile): Promise<boolean> {

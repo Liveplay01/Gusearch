@@ -105,6 +105,7 @@ jobs:
           make_latest: legacy # the highest version wins, also when an older run finishes last
           files: |
             app/release/*.exe
+            app/release/*.zip
             app/release/latest.yml
             app/release/*.blockmap
             app/release/update-manifest.json
