@@ -110,8 +110,9 @@
 </svg>
 
 <div class="window" data-hook="window">
+  <div class="side-reveal" id="side-reveal" aria-hidden="true"></div>
 
-  <aside class="side" data-hook="sidebar" aria-label="Tabs">
+  <aside class="side" data-hook="sidebar" aria-label="Tabs" id="side-el">
     <div class="side-top">
       <button class="icon-btn" id="btn-sidebar" aria-label="Seitenleiste ausblenden"><svg class="ico lg"><use href="#i-panel"/></svg></button>
       <!-- Room for controls at the top of the open sidebar. They fold away together with it. -->
@@ -498,8 +499,14 @@
                 <button class="switch" role="switch" aria-checked="false" aria-label="Schnellmodus" data-set="appearance.fast_mode" data-bool></button></div>
               <div class="row"><div class="lbl"><b>Flüssige Bewegung</b><small>Markierungen strecken sich wie Tropfen, Fenster federn herein. Aus: schlichte, weiche Übergänge. Im Schnellmodus immer aus</small></div>
                 <button class="switch" role="switch" aria-checked="false" aria-label="Flüssige Bewegung" data-set="appearance.liquid" data-bool></button></div>
-              <div class="row"><div class="lbl"><b>Knöpfe verstecken</b><small>Fenster-Knöpfe, Zurück, Vor und Neu laden erscheinen erst, wenn die Maus am oberen Rand oder in der Seitenleiste ist, oder beim Tabben mit der Tastatur</small></div>
+              <div class="row"><div class="lbl"><b>Knöpfe verstecken</b><small>Fenster-Knöpfe, Zurück, Vor und Neu laden erscheinen erst, wenn die Maus am oberen Rand oder in der Seitenleiste ist, oder beim Tabben mit der Tastatur</b></small></div>
                 <button class="switch" role="switch" aria-checked="false" aria-label="Knöpfe verstecken" data-set="appearance.hide_controls" data-bool></button></div>
+              <div class="row"><div class="lbl"><b>Adressleiste einklappen</b><small>Die Adressleiste verschwindet, wenn du nicht über der oberen Leiste bist. Klick oder Strg+L holt sie wieder</b></small></div>
+                <button class="switch" role="switch" aria-checked="false" aria-label="Adressleiste einklappen" data-set="appearance.collapse_bar" data-bool></button></div>
+              <div class="row"><div class="lbl"><b>Adressleiste beim Scrollen ausblenden</b><small>Die Adressleiste blendet sich beim Scrollen nach unten aus und fährt beim Scrollen nach oben wieder ein</small></div>
+                <button class="switch" role="switch" aria-checked="false" aria-label="Adressleiste beim Scrollen ausblenden" data-set="appearance.scroll_hide_bar" data-bool></button></div>
+              <div class="row"><div class="lbl"><b>Immersive Modus</b><small>Die gesamte UI (Leisten, Seitenleiste, Fensterknöpfe) blendet sich aus. Am Fensterrand mit der Maus holt man sie wieder zurück</small></div>
+                <button class="switch" role="switch" aria-checked="false" aria-label="Immersive Modus" data-set="appearance.immersive" data-bool></button></div>
             </details>
           </section>
 

@@ -47,6 +47,11 @@ body[data-sidebar='hidden'], body[data-focus] { --page-radius: 0; }
 /* ───── sidebar ───── */
 .side { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 0 var(--s2) var(--s1); -webkit-app-region: no-drag; animation: side-in var(--dur-base) var(--ease-out); }
 @keyframes side-in { from { opacity: 0; } }
+/* Dünner Streifen am Fensterrand: Hover öffnet die ausgeblendete Seitenleiste wieder. */
+.side-reveal { position: absolute; top: 0; bottom: 0; width: 8px; left: 0; z-index: 20; cursor: default; }
+[data-layout='right'] .side-reveal { left: auto; right: 0; }
+[data-layout='top'] .side-reveal { display: none; }
+[data-layout='compact'] .side-reveal { width: 4px; }
 .side-top { display: flex; align-items: center; height: var(--bar-h, 48px); flex: none; padding: 0 var(--s1); -webkit-app-region: drag; }
 #btn-sidebar-open { display: none; }
 [data-sidebar='hidden'] #btn-sidebar-open, #btn-sidebar-open[data-zone='bottombar'], [data-screen='layout'] #btn-sidebar-open { display: grid; } /* in the top bar it only appears when there is nothing else to open the sidebar with */
@@ -209,6 +214,19 @@ body:not([data-screen='layout']):not([data-moving]) .bottombar:has(#blocks-botto
 [data-layout='right'] .caption-gap { display: none; }
 [data-layout='right'][data-sidebar='hidden'] .caption-gap { display: block; } /* no sidebar to carry the window buttons: the topbar makes room */
 
+/* Adressleiste auto-hide beim vertikalen Scrollen (appearance.scroll_hide_bar): bei Scroll nach unten ausblenden, bei Scroll nach oben oder am oberen Rand wieder einblenden. */
+[data-scroll-hide] .topbar { display: none !important; }
+
+/* Immersive Mode (appearance.immersive): die ganze UI blättern aus, nur die Seite bleibt. Cursor an den Rand holt sie zurück. */
+[data-immersive] .topbar, [data-immersive] .side, [data-immersive] .bottombar, [data-immersive] .wincontrols { display: none !important; }
+[data-immersive] .window { grid-template-columns: minmax(0, 1fr); }
+
+/* Link-Hover-Vorschau: kleine Box bei Mouseover auf Gusearch-interne Links (URL + Titel) */
+.link-preview { position: fixed; z-index: 1000; pointer-events: none; max-width: 320px; padding: var(--s2) var(--s3); border-radius: var(--radius-md); background: var(--surface); color: var(--text); border: 1px solid var(--border); box-shadow: var(--shadow-md); font-size: var(--t-sm); line-height: 1.4; opacity: 0; transition: opacity var(--dur-fast) var(--ease-out), translate var(--dur-fast) var(--ease-out); translate: 0 8px; }
+.link-preview.visible { opacity: 1; translate: 0 0; }
+.link-preview .lp-url { font-weight: 600; margin-bottom: var(--s1); word-break: break-all; }
+.link-preview .lp-title { color: var(--text-secondary); font-size: var(--t-xs); }
+
 /* ───── window buttons: ours, not the system's, so they take the theme and never sit on top of the bar ───── */
 .wincontrols { position: fixed; top: 0; right: 0; z-index: 20; height: var(--bar-h, 48px); display: flex; align-items: center; gap: 2px; padding-right: var(--s2); -webkit-app-region: no-drag; }
 .winbtn .ico { width: 14px; height: 14px; }
@@ -222,6 +240,10 @@ body[data-hide-controls][data-near]:not([data-screen='layout']) :is(:is(.zone, .
 body[data-hide-controls]:not([data-screen='layout']):has(.side:hover) :is(.side :is(.zone, .zone-row, .side-top) > .icon-btn),
 body[data-hide-controls]:not([data-screen='layout']) :is(:is(.zone, .zone-row, .side-top) > .icon-btn, .zone > browser-action-list, .wincontrols):is(:hover, :focus-within, :focus-visible),
 body[data-hide-controls]:not([data-screen='layout']) .wincontrols:has(:focus-visible) { opacity: 1; }
+
+/* collapsed address bar (appearance.collapse_bar): the pill hides until the pointer is on the top bar, or a key focuses it */
+body[data-collapse-bar]:not([data-screen='layout']) .pill { opacity: 0; pointer-events: none; transition: opacity var(--dur-base) var(--ease-out); }
+body[data-collapse-bar]:not([data-screen='layout']) :is(.topbar, #site):hover .pill, body[data-collapse-bar]:not([data-screen='layout']) .pill:focus-within { opacity: 1; pointer-events: auto; }
 
 /* ───── density: height of bars, tabs and fields (appearance.density) ───── */
 body { --bar-h: 36px; --tab-h: 30px; --field-h: 28px; } /* slim by default: the page gets the room */

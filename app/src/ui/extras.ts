@@ -46,6 +46,30 @@ export function mountExtras(ctx: Ctx) {
   const dateLocale = () => cfg()?.config.appearance.language === 'en' ? 'en-US' : 'de-DE'
   const accentHex = (): string => { const a = cfg()?.config.appearance.accent; return a && isHex(a) ? a : PRESETS[a ?? ''] ?? PRESETS.orange! }
 
+  // ───── Look-Vorschau beim Überfahren ─────
+  let previewSeq = 0
+  let previewBase: Record<string, unknown> | null = null
+
+  function cfgPath(path: string): unknown {
+    const c = cfg()
+    if (!c) return undefined
+    const [s, k] = path.split('.') as [string, string]
+    return (c.config as unknown as Record<string, Record<string, unknown>>)[s]?.[k]
+  }
+  function applyLookTmp(look: (typeof LOOKS)[number]): void {
+    const seq = ++previewSeq
+    previewBase = {}
+    for (const [sec, key] of look.set) previewBase![`${sec}.${key}`] = cfgPath(`${sec}.${key}`)
+    for (const [sec, key, val] of look.set) { if (seq !== previewSeq) return; void gus.invoke('config:set', sec, key, val) }
+  }
+  function revertLookTmp(): void {
+    const base = previewBase
+    previewBase = null
+    if (!base) return
+    const seq = ++previewSeq
+    for (const [path, val] of Object.entries(base)) { if (seq !== previewSeq) return; const [s, k] = path.split('.') as [string, string]; void gus.invoke('config:set', s, k, val) }
+  }
+
   const linkTo = (node: HTMLElement, url: string, always = false): void => {
     node.addEventListener('click', (e) => void gus.invoke('nav:go', url, always || e.ctrlKey || e.metaKey))
     node.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault() }) // no autoscroll cursor
@@ -447,6 +471,8 @@ export function mountExtras(ctx: Ctx) {
       const b = el('button', { type: 'button' })
       b.append(el('b', { textContent: l.name }), el('small', { textContent: l.hint }))
       b.setAttribute('aria-pressed', String(wLook === l.id))
+      b.addEventListener('mouseenter', () => applyLookTmp(l))
+      b.addEventListener('mouseleave', revertLookTmp)
       b.addEventListener('click', async () => {
         wLook = l.id
         $('w-looks').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)))
@@ -485,6 +511,8 @@ export function mountExtras(ctx: Ctx) {
   $('looks-pick').replaceChildren(...LOOKS.map((l) => {
     const b = el('button', { type: 'button', title: l.hint })
     b.append(el('b', { textContent: l.name }))
+    b.addEventListener('mouseenter', () => applyLookTmp(l))
+    b.addEventListener('mouseleave', revertLookTmp)
     b.addEventListener('click', async () => { for (const [sec, key, val] of l.set) await gus.invoke('config:set', sec, key, val) })
     return b
   }))
