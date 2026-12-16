@@ -15,7 +15,7 @@ const githubHeaders = {
   ...(process.env.GITHUB_TOKEN ? { authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}),
 }
 
-async function json(url: string) {
+async function json(url) {
   const response = await fetch(url, { headers: githubHeaders })
   if (!response.ok) throw new Error(`GitHub API ${response.status}: ${url}`)
   return response.json()
@@ -24,7 +24,7 @@ async function json(url: string) {
 const releases = await json(`https://api.github.com/repos/${owner}/${repo}/releases?per_page=100`)
 if (!Array.isArray(releases)) throw new Error('GitHub returned an invalid release list')
 const previous = releases.find((release) => release && release.tag_name !== tag && release.draft !== true && release.prerelease !== true)
-let previousFiles: Array<{ path: string; size: number; sha512: string }> = []
+let previousFiles = []
 if (previous) {
   const manifestAsset = previous.assets?.find((asset) => asset?.name === 'update-manifest.json')
   if (manifestAsset?.browser_download_url) {
@@ -44,10 +44,10 @@ const payloadZip = join('release', `update-payload-${version}.zip`)
 if (existsSync(payloadZip)) rmSync(payloadZip, { force: true })
 execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', `Compress-Archive -Path '${join(payloadRoot, '*')}/*' -DestinationPath '${payloadZip}' -Force`], { stdio: 'inherit' })
 
-const plainHash = (bytes: Uint8Array): string => createHash('sha512').update(bytes).digest('base64')
+const plainHash = (bytes) => createHash('sha512').update(bytes).digest('base64')
 
-const files: Array<{ path: string; size: number; sha512: string; url: string }> = []
-const visit = (dir: string, basePath: string = ''): void => {
+const files = []
+const visit = (dir, basePath = '') => {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const absolute = join(dir, entry.name)
     const relPath = basePath ? `${basePath}/${entry.name}` : entry.name
