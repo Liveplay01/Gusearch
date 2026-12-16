@@ -7,10 +7,13 @@ const release = join(root, 'release')
 const azure = process.argv.includes('--azure')
 const builder = require.resolve('electron-builder/cli.js')
 
-function run(args, extraEnv = {}) {
-  execFileSync(process.execPath, [builder, ...args], { cwd: root, stdio: 'inherit', env: { ...process.env, ...extraEnv } })
+function run(args) {
+  execFileSync(process.execPath, [builder, ...args], { cwd: root, stdio: 'inherit' })
 }
 
+// One executable does everything: fresh install, update of an older version, uninstall.
+// There is no second wrapper around it: a download that unpacks a copy of itself and starts another
+// setup from %TEMP% looks exactly like a dropper to antivirus heuristics, and it doubled the download.
 run(['--win', 'nsis', '--publish', 'never', ...(azure ? ['--config', 'build/electron-builder.azure.cjs'] : [])])
 
 const manifest = readFileSync(join(release, 'latest.yml'), 'utf8')
@@ -28,19 +31,13 @@ if (!existsSync(coreInstaller) || statSync(coreInstaller).size !== expectedSize)
   const candidates = readdirSync(release)
     .filter((name) => name.toLowerCase().endsWith('.exe'))
     .map((name) => join(release, name))
-    .filter((file) => file !== coreInstaller && statSync(file).size === expectedSize)
+    .filter((file) => file !== coreInstaller && basename(file) !== 'Gusearch-Setup.exe' && statSync(file).size === expectedSize)
   if (candidates.length !== 1) {
     throw new Error(`Expected one NSIS installer of ${expectedSize} bytes, found ${candidates.length}`)
   }
   copyFileSync(candidates[0], coreInstaller)
 }
 
-run(
-  ['--win', 'portable', '--config', 'build/electron-builder.html.cjs', '--publish', 'never'],
-  { GUSEARCH_AZURE_SIGNING: azure ? '1' : '' },
-)
-
-const htmlInstaller = join(release, 'html-installer', 'Gusearch-Setup.exe')
-if (!existsSync(htmlInstaller)) throw new Error(`HTML installer was not created: ${htmlInstaller}`)
-copyFileSync(htmlInstaller, join(release, 'Gusearch-Setup.exe'))
-console.log('Created release/Gusearch-Setup.exe with the HTML installer UI')
+// The permanent link in the README points at this name; the updater keeps using the name from latest.yml.
+copyFileSync(coreInstaller, join(release, 'Gusearch-Setup.exe'))
+console.log(`Created release/Gusearch-Setup.exe from ${coreInstallerName}`)

@@ -191,7 +191,7 @@ Die Kürzel lassen sich in den Einstellungen ändern.
 
 1. [**Gusearch-Setup.exe**](https://github.com/Liveplay01/Gusearch/releases/latest/download/Gusearch-Setup.exe) herunterladen.
 2. Datei starten. Gusearch wird nur für deinen Benutzer installiert, ohne Administratorrechte.
-3. Der Installer ist noch nicht signiert. Zeigt Windows SmartScreen „Der Computer wurde durch Windows geschützt“, wähle **Weitere Informationen → Trotzdem ausführen**. Tu das nur bei einer Datei, die du von der [Release-Seite](https://github.com/Liveplay01/Gusearch/releases) geladen hast.
+3. Der Installer ist noch nicht signiert. Zeigt Windows SmartScreen „Der Computer wurde durch Windows geschützt“, wähle **Weitere Informationen → Trotzdem ausführen**. Tu das nur bei einer Datei, die du von der [Release-Seite](https://github.com/Liveplay01/Gusearch/releases) geladen hast. Die SHA-256-Prüfsumme steht in `SHA256SUMS.txt` im selben Release.
 
 Updates lädt Gusearch im Hintergrund und startet nicht von allein neu. Abschalten: Einstellungen → Über.
 

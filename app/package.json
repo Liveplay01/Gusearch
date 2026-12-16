@@ -25,6 +25,9 @@
     "installer": "npm run build && node scripts/build-installer.cjs",
     "installer:azure": "npm run build && node scripts/build-installer.cjs --azure",
     "update:manifest": "node scripts/make-update-manifest.mjs",
+    "checksums": "node scripts/sha256sums.mjs",
+    "scan": "node scripts/scan-release.mjs",
+    "winget": "node scripts/winget-manifest.mjs",
     "verify:signature": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-signature.ps1"
   },
   "dependencies": {
@@ -91,6 +94,7 @@
       "artifactName": "Gusearch-Update.exe",
       "oneClick": false,
       "perMachine": false,
+      "packElevateHelper": false,
       "allowToChangeInstallationDirectory": true,
       "include": "build/installer.nsh",
       "language": "1031",

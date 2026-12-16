@@ -1,8 +1,0 @@
-{
-  "name": "gusearch-html-installer",
-  "version": "0.1.0",
-  "author": "Gustaff",
-  "description": "Gusearch Windows installer interface",
-  "private": true,
-  "main": "main.cjs"
-}

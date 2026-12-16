@@ -44,7 +44,7 @@ exports.default = async (context) => {
   renameSync(launcher, join(context.appOutDir, 'Gusearch.exe'))
   const installerResources = join(context.appOutDir, 'resources')
   mkdirSync(installerResources, { recursive: true })
-  for (const name of ['elevate.exe', 'app-update.yml']) {
+  for (const name of ['app-update.yml']) {
     const source = join(versionDir, 'resources', name)
     if (existsSync(source)) copyFileSync(source, join(installerResources, name))
   }

@@ -11,6 +11,7 @@ jobs:
     runs-on: windows-latest
     env:
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      VT_API_KEY: ${{ secrets.VT_API_KEY }}
     defaults:
       run:
         working-directory: app
@@ -70,11 +71,29 @@ jobs:
             if ($candidates.Count -ne 1) { throw "Expected one installer of $size bytes, found $($candidates.Count)" }
             Copy-Item -LiteralPath $candidates[0].FullName -Destination $target
           }
-      - name: Verify the HTML installer for the permanent download link
+      - name: Verify the installer for the permanent download link
         shell: pwsh
         run: |
           $installer = 'release/Gusearch-Setup.exe'
-          if (!(Test-Path -LiteralPath $installer)) { throw "HTML installer missing: $installer" }
+          if (!(Test-Path -LiteralPath $installer)) { throw "Installer missing: $installer" }
+      - name: Check the installer signature
+        shell: pwsh
+        run: |
+          $status = (Get-AuthenticodeSignature 'release/Gusearch-Setup.exe').Status
+          Write-Host "Signature: $status"
+          if ($env:AZURE_CLIENT_ID) {
+            if ($status -ne 'Valid') { throw "The signed build produced an installer with status $status" }
+          } else {
+            Write-Host "::warning::Unsigned build: Windows SmartScreen warns on first start."
+          }
+      - name: Write the checksums
+        run: npm run checksums
+      - name: Write the winget manifest
+        run: npm run winget
+      - name: Scan the release with VirusTotal
+        if: ${{ env.VT_API_KEY != '' }}
+        continue-on-error: true
+        run: npm run scan
       - name: Build the versioned update manifest
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -90,6 +109,8 @@ jobs:
             app/release/*.exe
             app/release/latest.yml
             app/release/*.blockmap
+            app/release/SHA256SUMS.txt
+            app/release/winget/**/*
             app/release/update-manifest.json
             app/release/update-assets/*
           generate_release_notes: true

@@ -31,7 +31,8 @@ Alle Installer liegen auf der [Release-Seite](https://github.com/Liveplay01/Guse
 - Viel schnellerer Start: Das Fenster wartet nicht mehr auf den Netflix-Baustein (Widevine); Update-Dienst, Windows-Sprungliste, Bausteine und Erweiterungs-System laden erst, wenn sie gebraucht werden.
 - Der Werbeblocker startet rund 0,2 s schneller, braucht rund 50 MB weniger Speicher und prüft Anfragen wieder direkt.
 - Passwörter speichern und ausfüllen, verschlüsselt mit dem Windows-Konto.
-- Neuer Installer im Gusearch-Design.
+- Installer: Eine Datei statt zwei. Der bisherige Wrapper entpackte ein zweites Setup nach `%TEMP%` und war doppelt so groß; jetzt installiert `Gusearch-Setup.exe` direkt. Browsereinträge schreibt nur noch eine Neuinstallation, nicht ein Update.
+- Jedes Release enthält `SHA256SUMS.txt`, damit sich der Download ohne Signatur prüfen lässt.
 - Ruhigere Oberfläche: Die Seite reicht bis an den Fensterrand, die Adressleiste wächst beim Öffnen, Meldungen erscheinen auffällig an einem Ort direkt unter der Adressleiste, Erklärungen liegen immer obenauf und die Scrollbalken sind schmal und rund.
 - Rechtsklick auf VPN oder Werbeblocker zeigt Status und Schalter. Der laufende Blockier-Zähler in der Seitenleiste entfällt.
 

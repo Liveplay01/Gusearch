@@ -28,21 +28,27 @@
 
 ; Registers Gusearch as a browser Windows can offer under "Default apps" (per user, no admin rights needed).
 ; Windows 10/11 still ask the person to pick it in Settings once; the app cannot force that choice.
+;
+; Only a fresh install writes these keys. Writing "StartMenuInternet" and URL handlers is exactly what a
+; browser hijacker does, so a silent update must not do it: Windows keeps the keys, an update has nothing to add.
+; It also keeps antivirus heuristics away from the update, which is the only installer run most people ever see.
 !macro customInstall
-  WriteRegStr HKCU "Software\Classes\GusearchURL" "" "Gusearch URL"
-  WriteRegStr HKCU "Software\Classes\GusearchURL" "URL Protocol" ""
-  WriteRegStr HKCU "Software\Classes\GusearchURL\shell\open\command" "" '"$INSTDIR\Gusearch.exe" "%1"'
-  WriteRegStr HKCU "Software\Classes\GusearchHTML" "" "Gusearch HTML"
-  WriteRegStr HKCU "Software\Classes\GusearchHTML\shell\open\command" "" '"$INSTDIR\Gusearch.exe" "%1"'
-  WriteRegStr HKCU "Software\Clients\StartMenuInternet\Gusearch" "" "Gusearch"
-  WriteRegStr HKCU "Software\Clients\StartMenuInternet\Gusearch\shell\open\command" "" '"$INSTDIR\Gusearch.exe"'
-  WriteRegStr HKCU "Software\Clients\StartMenuInternet\Gusearch\Capabilities" "ApplicationName" "Gusearch"
-  WriteRegStr HKCU "Software\Clients\StartMenuInternet\Gusearch\Capabilities" "ApplicationDescription" "Leiser, schneller und umbaubarer Browser"
-  WriteRegStr HKCU "Software\Clients\StartMenuInternet\Gusearch\Capabilities\URLAssociations" "http" "GusearchURL"
-  WriteRegStr HKCU "Software\Clients\StartMenuInternet\Gusearch\Capabilities\URLAssociations" "https" "GusearchURL"
-  WriteRegStr HKCU "Software\Clients\StartMenuInternet\Gusearch\Capabilities\FileAssociations" ".html" "GusearchHTML"
-  WriteRegStr HKCU "Software\Clients\StartMenuInternet\Gusearch\Capabilities\FileAssociations" ".htm" "GusearchHTML"
-  WriteRegStr HKCU "Software\RegisteredApplications" "Gusearch" "Software\Clients\StartMenuInternet\Gusearch\Capabilities"
+  ${ifNot} ${isUpdated}
+    WriteRegStr HKCU "Software\Classes\GusearchURL" "" "Gusearch URL"
+    WriteRegStr HKCU "Software\Classes\GusearchURL" "URL Protocol" ""
+    WriteRegStr HKCU "Software\Classes\GusearchURL\shell\open\command" "" '"$INSTDIR\Gusearch.exe" "%1"'
+    WriteRegStr HKCU "Software\Classes\GusearchHTML" "" "Gusearch HTML"
+    WriteRegStr HKCU "Software\Classes\GusearchHTML\shell\open\command" "" '"$INSTDIR\Gusearch.exe" "%1"'
+    WriteRegStr HKCU "Software\Clients\StartMenuInternet\Gusearch" "" "Gusearch"
+    WriteRegStr HKCU "Software\Clients\StartMenuInternet\Gusearch\shell\open\command" "" '"$INSTDIR\Gusearch.exe"'
+    WriteRegStr HKCU "Software\Clients\StartMenuInternet\Gusearch\Capabilities" "ApplicationName" "Gusearch"
+    WriteRegStr HKCU "Software\Clients\StartMenuInternet\Gusearch\Capabilities" "ApplicationDescription" "Leiser, schneller und umbaubarer Browser"
+    WriteRegStr HKCU "Software\Clients\StartMenuInternet\Gusearch\Capabilities\URLAssociations" "http" "GusearchURL"
+    WriteRegStr HKCU "Software\Clients\StartMenuInternet\Gusearch\Capabilities\URLAssociations" "https" "GusearchURL"
+    WriteRegStr HKCU "Software\Clients\StartMenuInternet\Gusearch\Capabilities\FileAssociations" ".html" "GusearchHTML"
+    WriteRegStr HKCU "Software\Clients\StartMenuInternet\Gusearch\Capabilities\FileAssociations" ".htm" "GusearchHTML"
+    WriteRegStr HKCU "Software\RegisteredApplications" "Gusearch" "Software\Clients\StartMenuInternet\Gusearch\Capabilities"
+  ${endIf}
   ; The update window must not wait for a click once the progress bar is full.
   ${if} $gusUpdateWindow == "1"
     SetAutoClose true
