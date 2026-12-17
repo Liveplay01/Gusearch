@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { parseAccel, matches, label } from '../../src/core/keys.ts'
-import { nextActiveAfterClose, shouldSleep } from '../../src/core/tabs.ts'
+import { nextActiveAfterClose, shouldSleep, idleMinutes } from '../../src/core/tabs.ts'
 import { History, Bookmarks } from '../../src/core/history.ts'
 import { suggest } from '../../src/core/suggest.ts'
 import type { TabInfo } from '../../src/shared/types.ts'
@@ -26,6 +26,15 @@ test('closing the active tab selects the neighbour that slides in, or the last',
   assert.equal(nextActiveAfterClose([1, 2, 3], 1, 3), 3)
   assert.equal(nextActiveAfterClose([1, 2, 3], 2, 1), 1)
   assert.equal(nextActiveAfterClose([1], 1, 1), null)
+})
+
+test('in the background tabs sleep sooner, 0 keeps its meaning', () => {
+  assert.equal(idleMinutes(10, 5, 0), 10) // in front
+  assert.equal(idleMinutes(10, 5, 4 * 60_000), 10) // only just left
+  assert.equal(idleMinutes(10, 5, 5 * 60_000), 5)
+  assert.equal(idleMinutes(2, 5, 60 * 60_000), 2) // never later than usual
+  assert.equal(idleMinutes(0, 5, 60 * 60_000), 0) // "never sleep" stays
+  assert.equal(idleMinutes(10, 0, 60 * 60_000), 10) // switched off
 })
 
 test('sleep rules', () => {

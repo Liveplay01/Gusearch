@@ -8,7 +8,7 @@ before(async () => { h = await launch({ port: 9391 }) })
 after(() => h?.close())
 
 test('new note: type without clicking, sheet on the left, copy keeps bullets', async () => {
-  await h.ui.click('#btn-new-note')
+  await h.ui.evaluate(() => document.getElementById('btn-new-note').click()) // not in the bar by default
   await until(() => h.ui.evaluate(() => document.activeElement?.id === 'sheet-area' && document.hasFocus()), 'caret in the sheet')
   await h.ui.keyboard.type('- eins')
   await h.ui.keyboard.press('Enter')

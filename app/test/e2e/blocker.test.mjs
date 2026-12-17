@@ -19,8 +19,10 @@ test('ad and tracker requests are blocked and counted; the engine is loaded befo
 test('the toolbar icon switches the blocker off and on', async () => {
   const icon = h.ui.locator('#btn-blocker')
   await until(() => icon.getAttribute('data-state').then((v) => v === 'on'), 'icon starts on')
-  await icon.click()
+  assert.equal(await icon.isVisible(), false, 'while it blocks, the icon stays out of the address bar')
+  await icon.evaluate((b) => b.click()) // switched off from the menu or the settings in daily use
   await until(() => icon.getAttribute('data-state').then((v) => v === 'off'), 'icon off')
+  assert.equal(await icon.isVisible(), true, 'off is worth showing')
   await icon.click()
   await until(() => icon.getAttribute('data-state').then((v) => v === 'on'), 'icon on again')
 })

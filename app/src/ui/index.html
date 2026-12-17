@@ -148,7 +148,7 @@
 
       <div class="site" id="site">
         <button class="icon-btn sm vpn-btn" id="btn-vpn" aria-label="VPN" data-state="off"><svg class="ico"><use href="#i-vpn"/></svg></button>
-        <button class="icon-btn sm vpn-btn" id="btn-blocker" aria-label="Werbeblocker" data-state="off"><svg class="ico"><use href="#i-shield"/></svg></button>
+        <button class="icon-btn sm vpn-btn" id="btn-blocker" aria-label="Werbeblocker" data-state="on"><svg class="ico"><use href="#i-shield"/></svg></button>
         <div class="pill-wrap">
           <button class="icon-btn sm pill-info-btn" id="btn-site-info" aria-label="Website-Info und Datenschutz" hidden><svg class="ico"><use href="#i-lock"/></svg></button>
           <button class="pill" id="pill" aria-label="Adresse oder Suche eingeben">
@@ -351,6 +351,9 @@
             <div class="row"><div class="lbl"><b>Schlafen nach</b><small>Ein schlafender Tab gibt Speicher frei und lädt beim Öffnen neu. Tabs mit Ton oder laufendem Laden bleiben wach</small></div>
               <div class="seg" id="sleep-after-options" role="group" aria-label="Schlafen nach" data-set="tabs.sleep_after_minutes" data-num>
                 <button data-v="0">Nie</button><button data-v="1">1 Min</button><button data-v="2">2 Min</button><button data-v="5">5 Min</button><button data-v="10">10 Min</button><button data-v="20">20 Min</button><button data-v="30">30 Min</button><button data-v="60">60 Min</button></div></div>
+            <div class="row"><div class="lbl"><b>Im Hintergrund schlafen nach</b><small>Gilt, solange Gusearch nicht im Vordergrund ist. Der offene Tab bleibt wach</small></div>
+              <div class="seg" role="group" aria-label="Im Hintergrund schlafen nach" data-set="tabs.background_sleep_minutes" data-num>
+                <button data-v="0">Nie</button><button data-v="1">1 Min</button><button data-v="2">2 Min</button><button data-v="5">5 Min</button><button data-v="10">10 Min</button></div></div>
             <div class="row"><div class="lbl"><b>Angepinnte Tabs schlafen legen</b><small>Aus: Angepinnte Tabs und Essentials bleiben wach, bis du sie selbst schlafen legst</small></div>
               <button class="switch" role="switch" aria-checked="false" aria-label="Angepinnte Tabs automatisch schlafen legen" data-set="tabs.sleep_pinned" data-bool></button></div>
             <div class="row"><div class="lbl"><b>Beim Start wiederherstellen</b><small>Nur der aktive Tab wird sofort geladen. Aus: offene Tabs sind nach dem Beenden weg, Pins bleiben</small></div>
@@ -512,7 +515,7 @@
 
           <section id="s-bausteine" data-page="aussehen">
             <h3>Layout</h3>
-            <div class="row"><div class="lbl"><b>Layout anpassen</b><small>Elemente an einen neuen Platz ziehen. Schneller: ein Element doppelt anklicken und wegziehen</small></div>
+            <div class="row"><div class="lbl"><b>Layout anpassen</b><small>Elemente an einen neuen Platz ziehen. Schneller: ein Element einfach ein Stück wegziehen</small></div>
               <button class="ghost solid" id="layout-open"><svg class="ico"><use href="#i-layout"/></svg>Anpassen</button></div>
             <div class="row"><div class="lbl"><b>Eigene Bausteine</b><small>Kleine Textdateien im Ordner <code>blocks</code> deines Profils, zum Beispiel Links oder Widgets. Anleitung: <code>docs/14-bausteine.md</code></small></div>
               <button class="icon-btn sm" id="blocks-open" aria-label="Profilordner öffnen" title="Ordner blocks im Profil öffnen"><svg class="ico"><use href="#i-folder"/></svg></button></div>
@@ -535,7 +538,7 @@
               <button class="switch" role="switch" aria-checked="false" aria-label="Tracker blockieren" data-set="privacy.tracker_blocker" data-bool></button></div>
             <div class="row"><div class="lbl"><b>Filterlisten aktuell halten</b><small>Lädt alle zwei Tage neue Listen von easylist.to und GitHub</small></div>
               <button class="switch" role="switch" aria-checked="false" aria-label="Filterlisten aktuell halten" data-set="privacy.update_lists" data-bool></button></div>
-            <div class="row"><div class="lbl"><b>Cookies von Fremdseiten blockieren</b><small>Cookies gehen nur an die Seite in der Adressleiste, nicht an eingebettete Dienste. Kann Logins in Einbettungen brechen</small></div>
+            <div class="row"><div class="lbl"><b>Cookies von Fremdseiten blockieren</b><small>Cookies gehen nur an die Seite in der Adressleiste, nicht an eingebettete Fremddienste. Ausgenommen: Dienste desselben Anbieters und Seiten, auf denen der Blocker aus ist</small></div>
               <button class="switch" role="switch" aria-checked="false" aria-label="Drittanbieter-Cookies blockieren" data-set="privacy.block_third_party_cookies" data-bool></button></div>
             <div class="row"><div class="lbl"><b>Immer https</b><small>Macht aus http:// in der Adressleiste automatisch https://. Gilt nicht für Links auf Seiten und nicht für lokale Adressen</small></div>
               <button class="switch" role="switch" aria-checked="false" aria-label="http zu https aufwerten" data-set="privacy.https_upgrade" data-bool></button></div>
@@ -701,7 +704,7 @@
     <div class="cmd" role="dialog" aria-modal="true" aria-label="Adresse oder Suche">
       <div class="cmd-field">
         <svg class="ico"><use href="#i-search"/></svg>
-        <input id="cmd-input" type="text" role="combobox" aria-expanded="true" aria-controls="cmd-list" aria-autocomplete="list" placeholder="Suchen oder Adresse eingeben" autocomplete="off" spellcheck="false">
+        <input id="cmd-input" type="text" role="combobox" aria-expanded="true" aria-controls="cmd-list" aria-autocomplete="list" aria-label="Suchen oder Adresse eingeben" autocomplete="off" spellcheck="false">
       </div>
       <div class="cmd-list" id="cmd-list" role="listbox" aria-label="Vorschläge"></div>
       <div class="sr-only" id="cmd-status" role="status"></div>

@@ -746,7 +746,18 @@ export function mountExtras(ctx: Ctx) {
   let tipTimer: number | undefined
   let tipFor: Element | null = null
   let tipGone = -1e9
-  const hideTip = () => { clearTimeout(tipTimer); tipFor = null; if (!tip.hidden) tipGone = performance.now(); tip.hidden = true; float('tip', null) }
+  let tipOut: number | undefined
+  const dropTip = () => { clearTimeout(tipOut); tipOut = undefined; tip.removeAttribute('data-leaving') }
+  const hideTip = () => {
+    clearTimeout(tipTimer)
+    tipFor = null
+    if (tip.hidden || tipOut !== undefined) return
+    tipGone = performance.now()
+    const gone = () => { dropTip(); tip.hidden = true; float('tip', null) }
+    if (document.documentElement.hasAttribute('data-fast')) return gone()
+    tip.setAttribute('data-leaving', '')
+    tipOut = window.setTimeout(gone, 120) // --dur-exit
+  }
   const textOf = (t: HTMLElement): string => {
     if (t.hasAttribute('title')) { t.dataset.tip = t.getAttribute('title') ?? ''; t.removeAttribute('title') } // the native tooltip would double up
     return t.dataset.tip || (t.matches('.lbl') ? t.querySelector(':scope > small.hint')?.textContent ?? '' : '') || (t.matches('.icon-btn, .pill, .new-tab') ? t.getAttribute('aria-label') ?? '' : '')
@@ -765,6 +776,7 @@ export function mountExtras(ctx: Ctx) {
       const act: ActionName | undefined = TIP_KEYS[t.id] ?? (t.classList.contains('new-tab') ? 'new_tab' : undefined)
       tip.replaceChildren(text)
       if (act && c?.config.appearance.shortcut_hints) tip.append(el('kbd', { textContent: label(c.config.keys[act] ?? ACTIONS[act]) }))
+      dropTip()
       tip.hidden = false
       const r = t.getBoundingClientRect()
       const w = tip.offsetWidth

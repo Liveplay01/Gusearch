@@ -92,7 +92,7 @@ test('qr code modal, site info inspector, and notes drawer work', async () => {
   await h.ui.click('#qr-close')
   await until(() => h.ui.evaluate(() => document.getElementById('qr-overlay').hidden), 'qr closed')
 
-  await h.ui.click('#btn-notes')
+  await h.ui.evaluate(() => document.getElementById('btn-notes').click()) // not in the bar by default
   await until(() => h.ui.evaluate(() => !document.getElementById('notes-drawer').hidden), 'notes drawer open')
   await h.ui.fill('#notes-page', 'Wichtige Erkenntnis')
   await until(() => {

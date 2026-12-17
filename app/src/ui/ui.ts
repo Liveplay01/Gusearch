@@ -29,7 +29,7 @@ const root = document.documentElement
 // ───── motion helpers: every JS-driven animation asks motionOn() first, so fast mode and reduced motion cost nothing ─────
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const motionOn = () => !root.hasAttribute('data-fast') && !reducedMotion.matches
-const EXIT_MS = 140 // same as --dur-exit in tokens.css
+const EXIT_MS = 120 // same as --dur-exit in tokens.css
 // Liquid mode (appearance.liquid): html[data-liquid] is set from the config and never together with fast mode; reduced motion also switches it off.
 const liquidOn = () => root.hasAttribute('data-liquid') && !reducedMotion.matches
 // A marker that moves is two pills that the goo filter fuses; the filter only runs while data-flow is set, at rest the pill is crisp.
@@ -453,6 +453,7 @@ const folderKey = (path: string[]): string => JSON.stringify([tabsState.space, .
 function setFolderOpen(path: string[], open: boolean): void {
   if (open) for (let i = 1; i <= path.length; i++) openFolders.add(folderKey(path.slice(0, i)))
   else openFolders.delete(folderKey(path))
+  folderFolded = true
   localStorage.setItem(OPEN_FOLDERS, JSON.stringify([...openFolders]))
 }
 function folderEl(path: string[]): HTMLElement {
@@ -567,6 +568,23 @@ function retire(el: HTMLElement, animate: boolean): void {
   el.draggable = false
   window.setTimeout(() => el.remove(), EXIT_MS + 60)
 }
+// Rows of a tab group fold shut and open again instead of jumping. `hidden` is only set once the row is flat.
+const foldingRows = new WeakMap<HTMLElement, { hide: boolean; anim: Animation }>()
+function fold(el: HTMLElement, hide: boolean, animate: boolean): void {
+  const run = foldingRows.get(el)
+  if ((run ? run.hide : el.hidden) === hide) return
+  run?.anim.cancel()
+  foldingRows.delete(el)
+  if (!animate || !el.isConnected) { el.hidden = hide; return }
+  el.hidden = false
+  const flat = body.dataset.layout === 'top'
+  const open = flat ? { opacity: 1 } : { height: `${el.offsetHeight}px`, opacity: 1, marginBottom: '0px', overflow: 'hidden' }
+  const shut = flat ? { opacity: 0 } : { height: '0px', opacity: 0, marginBottom: '-2px', overflow: 'hidden' }
+  const anim = el.animate(hide ? [open, shut] : [shut, open], { duration: 180, easing: 'cubic-bezier(.22, 1, .36, 1)', fill: 'forwards' })
+  foldingRows.set(el, { hide, anim })
+  anim.onfinish = () => { foldingRows.delete(el); el.hidden = hide; anim.cancel() }
+}
+let folderFolded = false // a folder was just opened or closed: rows that leave the list now fold away
 let lastSpace: string | null = null
 let lastActive: number | null = null
 let enterNew = false
@@ -630,7 +648,7 @@ function renderTabs(): void {
     let el = tabEls.get(t.id)
     if (!el) { el = rowEl(); tabEls.set(t.id, el) }
     if (g) { el.dataset.group = g.id; el.style.setProperty('--gc', groupColor(g.color)) } else { delete el.dataset.group; el.style.removeProperty('--gc') }
-    el.hidden = !!g?.collapsed && t.id !== tabsState.active
+    fold(el, !!g?.collapsed && t.id !== tabsState.active, animate)
     paintRow(el, t)
     list.push(el)
   }
@@ -638,7 +656,9 @@ function renderTabs(): void {
   newTabBtn.toggleAttribute('data-active', tabsState.active === null) // no tab yet: only "New tab" is highlighted
 
   const keep = new Set<Element>(list)
-  for (const child of [...tabList.children]) if (!keep.has(child) && !child.hasAttribute('data-closing')) child.remove()
+  const foldAway = folderFolded && animate
+  folderFolded = false
+  for (const child of [...tabList.children] as HTMLElement[]) if (!keep.has(child) && !child.hasAttribute('data-closing')) retire(child, foldAway && child.matches('.tab, .tab-group'))
   for (const map of [pinRows, folderEls, groupEls]) for (const [id, el] of map) if (!keep.has(el)) map.delete(id)
   let cursor: Element | null = tabList.firstElementChild // moving only what is out of order keeps running animations and focus intact
   for (const el of list) {
@@ -661,7 +681,14 @@ function markClaude(el: HTMLElement, mark: TabInfo['claude']): void { if (mark) 
 // ───── tab card: rest the pointer on a tab, see a small picture, the address and the memory it uses ─────
 let cardTimer: number | undefined
 let cardEl: HTMLElement | null = null
-function hideCard(): void { clearTimeout(cardTimer); cardEl?.remove(); cardEl = null; float('card', null) }
+function hideCard(): void {
+  clearTimeout(cardTimer)
+  const card = cardEl
+  cardEl = null
+  if (!card || !motionOn()) { card?.remove(); float('card', null); return }
+  card.setAttribute('data-leaving', '')
+  window.setTimeout(() => { card.remove(); if (!cardEl) float('card', null) }, EXIT_MS)
+}
 function scheduleCard(tabEl: HTMLElement, id: number): void {
   clearTimeout(cardTimer)
   if (!cardShows()) return
@@ -733,6 +760,7 @@ function renderSpaces(): void {
       b.prepend(dot)
     }
     b.title = s.isolated ? `${s.name} (eigene Cookies und Logins)` : s.name
+    if (s.color) b.style.setProperty('--sc', isHex(s.color) ? s.color : PRESETS[s.color] ?? '')
     b.setAttribute('aria-pressed', String(s.id === space))
     b.addEventListener('click', () => void gus.invoke('space:set', s.id))
     return b
@@ -929,15 +957,15 @@ let hoverTimer: number | null = null
 
 function openSidebarByHover(): void {
   if (hoverTimer) { window.clearTimeout(hoverTimer); hoverTimer = null }
-  if (body.dataset.sidebar === 'hidden' && !body.hasAttribute('data-reveal')) {
-    delete body.dataset.sidebar
+  if ((body.dataset.sidebar === 'hidden' || sideTimer !== undefined) && !body.hasAttribute('data-reveal')) {
+    setSideHidden(false)
     hoverOpen = true
   }
 }
 function closeSidebarByHover(): void {
   if (!hoverOpen || body.hasAttribute('data-reveal')) return
   hoverTimer = window.setTimeout(() => {
-    body.dataset.sidebar = 'hidden'
+    setSideHidden(true)
     hoverOpen = false
     hoverTimer = null
   }, 150)
@@ -1056,8 +1084,18 @@ pill.addEventListener('paste', (e) => {
 gus.on('arm-bar', () => { if (screen === 'browse') pill.focus() })
 function toggleSidebar(): void {
   if (body.hasAttribute('data-reveal')) { body.removeAttribute('data-reveal'); return } // came out at the edge: the button keeps it
-  if (body.dataset.sidebar === 'hidden') delete body.dataset.sidebar
-  else body.dataset.sidebar = 'hidden'
+  setSideHidden(!(body.dataset.sidebar === 'hidden' || sideTimer !== undefined))
+}
+// The sidebar slides out before the layout snaps: moving the page view frame by frame would stutter.
+let sideTimer: number | undefined
+function setSideHidden(hidden: boolean, done?: () => void): void {
+  clearTimeout(sideTimer)
+  sideTimer = undefined
+  body.removeAttribute('data-side-leaving')
+  const finish = () => { sideTimer = undefined; body.removeAttribute('data-side-leaving'); body.dataset.sidebar = 'hidden'; done?.() }
+  if (!hidden) { delete body.dataset.sidebar; done?.() }
+  else if (!motionOn() || body.dataset.sidebar === 'hidden') finish()
+  else { body.setAttribute('data-side-leaving', ''); sideTimer = window.setTimeout(finish, EXIT_MS) }
 }
 
 // ───── start page: background, clock, search and quick links (extras.ts) ─────
@@ -1126,7 +1164,8 @@ $('perm').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preve
 function renderTopRow(): void {
   $('perm').hidden = permId === 0
   pill.parentElement!.hidden = permId !== 0 || findState.open
-  findForm.hidden = permId !== 0 || !findState.open
+  if (permId !== 0) findForm.hidden = true // the prompt takes its place at once
+  else setShown(findForm, findState.open) // leaving, it floats over the address bar that is already back
 }
 const answer = (allow: boolean) => { const id = permId; permId = 0; renderTopRow(); void gus.invoke('permission:answer', id, allow) }
 $('perm-allow').addEventListener('click', () => answer(true))
@@ -1292,6 +1331,7 @@ window.addEventListener('keydown', (e) => {
 })
 
 // The command bar is the address bar itself: its field opens exactly where the pill sits and the suggestions drop from there.
+const FIELD = 52 // height of the command field (.cmd-field)
 function placeCommand(): void {
   const EDGE = 16 // the field never touches the window edge
   const r = $('site').getBoundingClientRect()
@@ -1302,12 +1342,12 @@ function placeCommand(): void {
   const cmd = overlay.querySelector<HTMLElement>('.cmd')!
   const mid = at.y + at.height / 2
   const up = mid > window.innerHeight * 0.55 // the address bar was dragged to the bottom: the suggestions open upwards
-  const top = Math.min(Math.max(mid - 20, 2), window.innerHeight - 40 - EDGE) // the field is 40px high, centred on the bar row
+  const top = Math.min(Math.max(mid - FIELD / 2, 6), window.innerHeight - FIELD - EDGE) // centred on the bar row, never touching the edge
   cmd.toggleAttribute('data-up', up)
   cmd.style.setProperty('--cmd-x', `${cx}px`)
   cmd.style.setProperty('--cmd-y', `${top}px`)
-  cmd.style.setProperty('--cmd-b', `${window.innerHeight - (top + 40)}px`)
-  cmd.style.setProperty('--cmd-room', `${Math.max(160, up ? top - EDGE : window.innerHeight - top - 40 - EDGE - 24)}px`)
+  cmd.style.setProperty('--cmd-b', `${window.innerHeight - (top + FIELD)}px`)
+  cmd.style.setProperty('--cmd-room', `${Math.max(160, up ? top - EDGE : window.innerHeight - top - FIELD - EDGE - 24)}px`)
   cmd.style.setProperty('--cmd-w', `${w}px`)
 }
 function growCommand(): void {
@@ -1315,7 +1355,7 @@ function growCommand(): void {
   if (!pill.width || !motionOn()) return
   const timing = { duration: 220, easing: 'cubic-bezier(.23, 1, .32, 1)' }
   overlay.querySelector('.cmd')!.animate([{ width: `${pill.width}px` }, {}], timing)
-  overlay.querySelector('.cmd-field')!.animate([{ height: `${pill.height}px`, translate: `0 ${(40 - pill.height) / 2}px` }, {}], timing)
+  overlay.querySelector('.cmd-field')!.animate([{ height: `${pill.height}px`, translate: `0 ${(FIELD - pill.height) / 2}px` }, {}], timing)
 }
 window.addEventListener('resize', () => { if (screen === 'command') placeCommand() })
 
@@ -1614,15 +1654,14 @@ body.append(park)
 const xBtn = $('layout-x')
 let dragItem: string | null = null
 let xFor: HTMLElement | null = null
-// Quick move: double click an element (or press again right after the first press) and drag it away. Only that element is grabbable,
-// every zone shows where it can land, and the mode ends with the drop, Escape or a click elsewhere. No library window involved.
+// Quick move: drag an element further than DRAG_THRESHOLD and it comes along. Every zone shows where it can land, and the mode
+// ends with the release or Escape. A double click does nothing special. No library window involved.
 let lifted: HTMLElement | null = null
 const arranging = () => screen === 'layout' || lifted !== null
 function liftItem(item: HTMLElement): void {
   if (lifted === item) return
   endMove()
   lifted = item
-  item.draggable = true
   item.setAttribute('data-lifted', '')
   body.setAttribute('data-moving', '')
   extras.hideTip()
@@ -1694,14 +1733,14 @@ gus.on('drag', (d: { id: string | null; src: 'ui' | 'lib' }) => {
 })
 const wired = new WeakSet<HTMLElement>()
 function wireItem(el: HTMLElement): void {
-  el.draggable = screen === 'layout' || el === lifted
+  el.draggable = screen === 'layout'
   if (wired.has(el)) return
   wired.add(el)
   el.addEventListener('dragstart', (e) => { if (arranging() && e.target === el) startDrag(e, el.dataset.item!, el) })
 }
 
 // Where would the dragged item land? The nearest item decides, before or after it; the others keep their order.
-function dropAt(zone: HTMLElement, e: DragEvent): { index: number; el: HTMLElement | null; after: boolean; axis: 'x' | 'y' } {
+function dropAt(zone: HTMLElement, e: MouseEvent): { index: number; el: HTMLElement | null; after: boolean; axis: 'x' | 'y' } {
   const els = [...zone.querySelectorAll<HTMLElement>('[data-item]')].filter((x) => x.dataset.item !== dragItem)
   let best = -1
   let bestD = Infinity
@@ -1743,23 +1782,52 @@ Object.values(zones).forEach((zone) => {
 document.addEventListener('click', (e) => { if (arranging() && (e.target as Element).closest?.('[data-item]')) { e.preventDefault(); e.stopPropagation() } }, true)
 document.addEventListener('submit', (e) => { if (arranging()) e.preventDefault() }, true)
 const MOVE_SKIP = '.tab, .tab-group, .pin, .new-tab, #tabs, #spaces button, input, textarea, #site, .toast, .find' // these keep their own double click
-const DRAG_THRESHOLD = 10 // pixels before the quick-move editor opens on a drag
+// A click often wobbles by a few pixels: only a clear pull starts the move.
+const DRAG_THRESHOLD = 24
 let dragStart: { x: number; y: number; el: HTMLElement } | null = null
+// The zone under the pointer that accepts the item being moved.
+function zoneAt(e: MouseEvent): HTMLElement | undefined {
+  const t = document.elementFromPoint(e.clientX, e.clientY)
+  const zone = t ? Object.values(zones).find((z) => z.contains(t)) : undefined
+  return zone && dragItem && allowedIn(dragItem, zone.dataset.slot!) ? zone : undefined
+}
+const stopQuickMove = () => { dragStart = null; if (lifted) endDrag(false) }
 document.addEventListener('mousedown', (e) => {
+  stopQuickMove() // a release that never arrived
   if (screen !== 'browse' || e.button !== 0 || !(e.target instanceof Element)) return
   const item = e.target.closest<HTMLElement>('[data-item]')
-  if (lifted && item !== lifted && !e.target.closest('.zone')) endMove() // a click elsewhere cancels
-  if (!item || e.target.closest(MOVE_SKIP) || partById(item.dataset.item!)?.locked) { dragStart = null; return }
+  if (!item || e.target.closest(MOVE_SKIP) || partById(item.dataset.item!)?.locked) return
   dragStart = { x: e.clientX, y: e.clientY, el: item }
 }, true)
+// Mouse events, not HTML drag and drop: that only starts if the element was already draggable at the press.
 document.addEventListener('mousemove', (e) => {
-  if (!dragStart || e.buttons === 0) { dragStart = null; return }
-  const dx = Math.abs(e.clientX - dragStart.x)
-  const dy = Math.abs(e.clientY - dragStart.y)
-  if (dx * dx + dy * dy >= DRAG_THRESHOLD * DRAG_THRESHOLD) { liftItem(dragStart.el); dragStart = null }
+  if (!dragStart) return
+  if (!(e.buttons & 1)) { stopQuickMove(); return }
+  if (!lifted) {
+    const dx = e.clientX - dragStart.x
+    const dy = e.clientY - dragStart.y
+    if (dx * dx + dy * dy < DRAG_THRESHOLD * DRAG_THRESHOLD) return
+    liftItem(dragStart.el)
+    dragItem = dragStart.el.dataset.item!
+    getSelection()?.removeAllRanges()
+    hideX()
+  }
+  clearBlockDrop()
+  const zone = zoneAt(e)
+  if (!zone) return
+  zone.dataset.over = ''
+  const d = dropAt(zone, e)
+  if (d.el) { d.el.dataset.drop = d.after ? 'after' : 'before'; d.el.dataset.axis = d.axis }
 })
-document.addEventListener('mouseup', () => { dragStart = null })
-window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && lifted) { e.preventDefault(); endMove() } })
+document.addEventListener('mouseup', (e) => {
+  dragStart = null
+  if (!lifted) return
+  const zone = zoneAt(e)
+  if (zone) void gus.invoke('block:place', dragItem, zone.dataset.slot, dropAt(zone, e).index)
+  setTimeout(() => endDrag(false)) // after the click of this release, which must not press the moved button
+}, true)
+document.addEventListener('dragstart', (e) => { if (screen === 'browse' && dragStart) e.preventDefault() }, true) // a link or picture inside the element
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && lifted) { e.preventDefault(); stopQuickMove() } })
 document.addEventListener('mouseover', (e) => {
   if (screen !== 'layout' || !(e.target instanceof Element) || e.target.closest('#layout-x')) return
   const it = e.target.closest<HTMLElement>('[data-item]')
@@ -1849,12 +1917,30 @@ function renderBlocks(): void {
   }
   if (cfg) {
     const placed = new Set<string>()
+    const layout = cfg.config.appearance.layout
+    const noSideTop = layout !== 'left' // compact and top have no strip there; on the right the window buttons sit in it
+    // In its default place the star sits inside the address bar. Moved by the user, or while arranging, it is a button of its own.
+    const starDef = partById('ui-bookmark')!
+    const star = list.find((b) => b.id === starDef.id)
+    const address = list.find((b) => b.id === 'ui-address')
+    const starInPill = !editing && !!star?.enabled && star.slot === starDef.slot && star.order === starDef.order && address?.slot === star.slot
+    const starEl = partEl.get(starDef.id)!
+    starEl.classList.toggle('sm', starInPill)
     for (const zone of Object.keys(zones) as Zone[]) {
       const items: { el: HTMLElement; inline: boolean }[] = []
       for (const b of list) {
-        if (!b.enabled || b.error || b.type === 'style' || b.slot !== zone) continue
+        const slot = b.id === 'ui-profile' && b.slot === 'sidetop' && noSideTop ? 'sidebar' : b.slot
+        if (!b.enabled || b.error || b.type === 'style' || slot !== zone) continue
+        if (b.id === starDef.id && starInPill) {
+          starEl.dataset.item = b.id
+          starEl.dataset.zone = zone
+          wireItem(starEl)
+          $('pill').after(starEl)
+          placed.add(b.id)
+          continue
+        }
         const def = b.type === 'part' ? partById(b.id) : undefined
-        if (b.type === 'part' && (!def || !def.slots.includes(zone))) continue
+        if (b.type === 'part' && (!def || !def.slots.includes(b.slot as Zone))) continue
         const el = def ? partEl.get(def.id) : made.get(b.id)
         if (!el) continue
         el.dataset.item = b.id
@@ -2338,17 +2424,26 @@ $('toast-reveal').addEventListener('click', () => {
 // ───── page rect: tells main where the page view goes ─────
 const stage = $('stage')
 let lastRect = ''
+// A corner of the page is round only if both of its edges border the frame, not the window's end: then it holds in every arrangement.
+const frameEl = document.querySelector<HTMLElement>('.window')!
+function roundCorners(r: DOMRect): string {
+  const w = frameEl.getBoundingClientRect()
+  const top = r.top - w.top > 1, bottom = w.bottom - r.bottom > 1, left = r.left - w.left > 1, right = w.right - r.right > 1
+  const round = { tl: top && left, tr: top && right, br: bottom && right, bl: bottom && left }
+  body.style.setProperty('--page-radius', Object.values(round).map((on) => on ? 'var(--radius-md)' : '0').join(' ')) // the shell's own screens
+  return Object.entries(round).filter(([, on]) => on).map(([name]) => name).join(' ')
+}
 function reportRect(): void {
   const r = stage.getBoundingClientRect()
   const nw = $('notes-drawer').hidden ? 0 : $('notes-drawer').offsetWidth + 8
   const k = (cfg?.config.appearance.ui_scale ?? 100) / 100 // the shell is zoomed; the page view is placed in real window pixels
   const w = Math.max(0, r.width - nw)
-  const side = body.dataset.sidebar === 'hidden' || body.hasAttribute('data-focus') ? null : body.dataset.layout === 'right' ? 'right' : body.dataset.layout === 'top' ? 'top' : 'left' // the two round corners face the tabs
+  const corners = roundCorners(r)
   const color = getComputedStyle(document.documentElement).getPropertyValue('--chrome').trim()
-  const s = `${r.x * k},${r.y * k},${w * k},${r.height * k},${side},${color}`
+  const s = `${r.x * k},${r.y * k},${w * k},${r.height * k},${corners},${color}`
   if (s === lastRect) return
   lastRect = s
-  void gus.invoke('page:rect', { x: r.x * k, y: r.y * k, width: w * k, height: r.height * k, side, color })
+  void gus.invoke('page:rect', { x: r.x * k, y: r.y * k, width: w * k, height: r.height * k, corners, color })
 }
 const onMove = (): void => { reportRect(); paintToast() } // the message follows the address bar wherever it goes
 const moved = new ResizeObserver(onMove)
@@ -2534,8 +2629,8 @@ function reportHiddenSide(): void {
 }
 new MutationObserver(reportHiddenSide).observe(body, { attributes: true, attributeFilter: ['data-sidebar', 'data-reveal', 'data-layout'] })
 gus.on('reveal', (on: boolean) => {
-  if (on && body.dataset.sidebar === 'hidden') { body.setAttribute('data-reveal', ''); delete body.dataset.sidebar }
-  else if (!on && body.hasAttribute('data-reveal')) { body.dataset.sidebar = 'hidden'; body.removeAttribute('data-reveal') }
+  if (on && (body.dataset.sidebar === 'hidden' || sideTimer !== undefined)) { body.setAttribute('data-reveal', ''); setSideHidden(false) }
+  else if (!on && body.hasAttribute('data-reveal')) setSideHidden(true, () => body.removeAttribute('data-reveal'))
 })
 gus.on('focus-set', (on: boolean) => body.toggleAttribute('data-focus', !!on))
 gus.on('near', (on: boolean) => body.toggleAttribute('data-near', on))

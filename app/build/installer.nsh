@@ -72,6 +72,25 @@
   ${endIf}
 !macroend
 
+; electron-builder leaves these two out as soon as customCheckAppRunning exists, but _CHECK_APP_RUNNING needs them.
+!include "getProcessInfo.nsh"
+Var pid
+
+; Updating over an older version: electron-builder would copy that version's uninstaller to %TEMP% as
+; old-uninstaller.exe and run it there, which antivirus programs report. Without UninstallString it skips that step,
+; the new files replace the old ones in place and this installer writes the entry again. Shortcuts, registry entries
+; and the profile stay. This hook runs right before that step, so a cancelled wizard changes nothing.
+!macro customCheckAppRunning
+  !insertmacro IS_POWERSHELL_AVAILABLE
+  !insertmacro _CHECK_APP_RUNNING
+  !ifndef BUILD_UNINSTALLER
+    DeleteRegValue SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" "UninstallString"
+    !ifdef UNINSTALL_REGISTRY_KEY_2
+      DeleteRegValue SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY_2}" "UninstallString"
+    !endif
+  !endif
+!macroend
+
 ; A browser is a per-user program: no "all users / only me" question, no administrator prompt.
 !macro customInstallMode
   StrCpy $isForceCurrentInstall "1"

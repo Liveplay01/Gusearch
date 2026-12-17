@@ -1,7 +1,7 @@
 // Sleeping tabs: clock skewed by 30 minutes, so the 20-minute default applies at once to every inactive tab.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { launch, until } from './harness.mjs'
+import { launch, until, wait } from './harness.mjs'
 
 let h
 before(async () => { h = await launch({ port: 9334, env: { GUS_TEST_SKEW_MIN: '30' }, pages: { '/a': '<title>Seite A</title>', '/b': '<title>Seite B</title>' } }) })
@@ -23,10 +23,13 @@ test('inactive tabs fall asleep, the active one stays awake, a sleeping tab wake
   await until(async () => (await h.tabs())[1].state === 'sleeping', 'second tab now asleep')
 })
 
-test('a pointer that rests on a sleeping tab loads its page before the click', async () => {
+test('a pointer that rests on a sleeping tab loads nothing; the press loads its page before the click', async () => {
   await until(async () => (await h.tabs())[1].state === 'sleeping', 'second tab asleep')
   assert.equal(h.page(`${h.origin}/b`), undefined, 'asleep: no renderer page')
   await h.ui.locator('.tab').nth(1).hover()
-  await until(() => h.page(`${h.origin}/b`), 'page B loads without a click', 3000) // the test clock puts it back to sleep within 500 ms, so the check is quick
+  await wait(400) // longer than the 120 ms after which the connection is opened
+  assert.equal(h.page(`${h.origin}/b`), undefined, 'resting on it costs no renderer')
+  await h.ui.locator('.tab').nth(1).dispatchEvent('pointerdown', { button: 0 }) // the press alone, no click
+  await until(() => h.page(`${h.origin}/b`), 'page B loads with the press', 3000) // the test clock puts it back to sleep within 500 ms, so the check is quick
   assert.equal((await h.tabs())[1].selected, false, 'warmed in the background, not selected')
 })

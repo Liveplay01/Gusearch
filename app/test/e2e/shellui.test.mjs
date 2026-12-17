@@ -165,32 +165,42 @@ test('tooltip: appears after a pause with the shortcut; the switch removes the s
   await set('appearance', 'shortcut_hints', true)
 })
 
-test('quick move: press twice on an element, drag it into the sidebar, the mode ends with the drop', async () => {
-  const el = h.ui.locator('#btn-reload')
-  await el.click()
-  const b = await el.boundingBox()
+test('quick move: a short wobble or a double click moves nothing', async () => {
+  const b = await h.ui.locator('#btn-reload').boundingBox()
   await h.ui.mouse.move(b.x + 5, b.y + 5)
   await h.ui.mouse.down()
+  await h.ui.mouse.move(b.x + 17, b.y + 5)
+  assert.equal(await h.ui.evaluate(() => document.body.hasAttribute('data-moving')), false, '12 px is still a click')
   await h.ui.mouse.up()
-  await h.ui.mouse.down() // the second press lifts it
-  await until(() => h.ui.evaluate(() => document.body.hasAttribute('data-moving') && document.getElementById('btn-reload').draggable), 'moving mode on')
-  assert.equal(await h.ui.evaluate(() => document.getElementById('btn-back').draggable), false, 'only the lifted element is grabbable')
+  await h.ui.locator('#btn-reload').dblclick()
+  assert.equal(await h.ui.evaluate(() => document.body.hasAttribute('data-moving')), false, 'double click')
+})
+
+test('quick move: one pull drags an element into the sidebar, the mode ends with the drop', async () => {
+  const b = await h.ui.locator('#btn-reload').boundingBox()
+  await h.ui.mouse.move(b.x + 5, b.y + 5)
+  await h.ui.mouse.down()
+  await h.ui.mouse.move(b.x + 45, b.y + 5)
+  await until(() => h.ui.evaluate(() => document.body.hasAttribute('data-moving')), 'moving mode on')
+  const to = await h.ui.locator('#blocks-sidebar').boundingBox()
+  await h.ui.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 5 })
   await h.ui.mouse.up()
-  await el.dragTo(h.ui.locator('#blocks-sidebar'))
   await until(() => h.ui.evaluate(() => !!document.querySelector('#blocks-sidebar #btn-reload')), 'moved into the sidebar')
-  assert.equal(await h.ui.evaluate(() => document.body.hasAttribute('data-moving')), false, 'mode ended')
-  assert.equal(await h.ui.evaluate(() => (document.getElementById('lib-win') ?? null) === null), true)
+  await until(() => h.ui.evaluate(() => !document.body.hasAttribute('data-moving')), 'mode ended')
   assert.equal(await h.ui.evaluate(() => window.gus.invoke('test:lib')), false, 'no library window opened')
   await h.ui.evaluate(() => window.gus.invoke('layout:reset'))
 })
 
-test('Escape and an outside click cancel quick move', async () => {
+test('Escape cancels quick move', async () => {
+  await until(() => h.ui.evaluate(() => !document.querySelector('#blocks-sidebar #btn-reload')), 'layout reset')
   const b = await h.ui.locator('#btn-reload').boundingBox()
   await h.ui.mouse.move(b.x + 5, b.y + 5)
-  await h.ui.mouse.down(); await h.ui.mouse.up(); await h.ui.mouse.down(); await h.ui.mouse.up()
+  await h.ui.mouse.down()
+  await h.ui.mouse.move(b.x + 45, b.y + 5)
   await until(() => h.ui.evaluate(() => document.body.hasAttribute('data-moving')), 'moving')
   await h.ui.keyboard.press('Escape')
   await until(() => h.ui.evaluate(() => !document.body.hasAttribute('data-moving')), 'Escape ends it')
+  await h.ui.mouse.up()
 })
 
 test('glass style sets the attribute; the menu button exists', async () => {

@@ -34,6 +34,17 @@ test('default: every part sits where it always did, the bottom bar does not exis
   assert.equal(await h.ui.evaluate(() => getComputedStyle(document.querySelector('.bottombar')).display), 'none')
 })
 
+test('default: the quiet shell: star in the address bar, notes off until added', async () => {
+  assert.equal(await h.ui.evaluate(() => document.getElementById('btn-star').parentElement.classList.contains('pill-wrap')), true)
+  assert.equal(await parent('#btn-notes'), 'park')
+  assert.equal(await parent('#btn-new-note'), 'park')
+  assert.equal(await h.ui.locator('#btn-fwd').isVisible(), false, 'nothing to go forward to')
+  await h.ui.evaluate(() => window.gus.invoke('block:toggle', 'ui-notes', true))
+  await until(async () => (await parent('#btn-notes')) === 'blocks-topbar', 'a part that is off by default can be switched on')
+  await h.ui.evaluate(() => window.gus.invoke('layout:reset'))
+  await until(async () => (await parent('#btn-notes')) === 'park', 'reset hides it again')
+})
+
 test('drag the address bar to the bottom: the bar appears, the page shrinks, the choice persists', async () => {
   const before = await h.ui.evaluate(() => document.getElementById('stage').getBoundingClientRect().height)
   await enterLayout()
@@ -59,20 +70,20 @@ test('the command bar opens where the address bar is, and its suggestions open u
 test('the library is its own window with an icon per row; it closes with the layout mode', async () => {
   await enterLayout()
   const l = await lib()
-  await until(() => l.evaluate(() => document.querySelectorAll('#block-list .row').length >= 12), 'rows listed')
-  assert.equal(await l.evaluate(() => [...document.querySelectorAll('#block-list .row')].every((r) => r.querySelector('.lib-ico svg use')?.getAttribute('href')?.startsWith('#i-'))), true, 'every row has an icon')
-  assert.equal(await l.evaluate(() => [...document.querySelectorAll('#block-list .row .lib-ico use')].every((u) => document.querySelector(u.getAttribute('href')))), true, 'every icon exists in the sprite')
-  assert.equal(await l.locator('#block-list .switch[data-id="ui-address"]').isDisabled(), true, 'address bar cannot be switched off')
+  await until(() => l.evaluate(() => document.querySelectorAll('#block-list .tile').length >= 12), 'tiles listed')
+  assert.equal(await l.evaluate(() => [...document.querySelectorAll('#block-list .tile[data-cat="buttons"]')].every((r) => r.querySelector('.lib-ico svg use')?.getAttribute('href')?.startsWith('#i-'))), true, 'every button has an icon')
+  assert.equal(await l.evaluate(() => [...document.querySelectorAll('#block-list .tile .lib-ico use')].every((u) => document.querySelector(u.getAttribute('href')))), true, 'every icon exists in the sprite')
+  assert.equal(await l.locator('#block-list .tile[data-id="ui-address"]').isDisabled(), true, 'address bar cannot be switched off')
   await l.fill('#block-q', 'Adress')
-  await until(() => l.evaluate(() => [...document.querySelectorAll('#block-list .grp')].some((g) => g.textContent.startsWith('Oberfläche'))), 'a search shows the group')
+  await until(() => l.evaluate(() => !!document.querySelector('#block-list section[data-cat="areas"] .tile[data-id="ui-address"]')), 'a search shows the category')
   await l.fill('#block-q', '')
   assert.equal(await h.ui.evaluate(() => !!document.getElementById('layout-lib')), false, 'no panel inside the shell')
 })
 
-test('hiding: switch in the library, the cross on the item, or drop on the library; bringing back by drop', async () => {
+test('hiding: a click in the library, the cross on the item, or drop on the library; bringing back by drop', async () => {
   const l = await lib()
-  await l.locator('#block-list .switch[data-id="ui-back"]').click()
-  await until(async () => (await parent('#btn-back')) === 'park', 'back button hidden by the switch')
+  await l.locator('#block-list .tile[data-id="ui-back"]').click()
+  await until(async () => (await parent('#btn-back')) === 'park', 'back button hidden by the click')
   assert.ok(saved().hidden.includes('ui-back'))
   await dropFromLibrary('ui-back', 'blocks-sidebar')
   await until(async () => (await parent('#btn-back')) === 'blocks-sidebar', 'back button dropped into the sidebar')

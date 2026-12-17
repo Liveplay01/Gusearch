@@ -43,9 +43,8 @@ test('a tab added to the group moves behind its last member', async () => {
 test('collapsing hides the members except the selected one; clicking the header again shows them', async () => {
   await h.ui.locator('.tab-group').click()
   await until(async () => (await rows()).find((r) => r.n)?.collapsed === true, 'collapsed')
-  const members = (await rows()).filter((r) => r.tab && r.group)
   const selected = (await h.tabs()).find((t) => t.selected)
-  for (const m of members) assert.equal(m.hidden, m.tab !== selected?.title, `${m.tab} hidden`)
+  await until(async () => (await rows()).filter((r) => r.tab && r.group).every((r) => r.hidden === (r.tab !== selected?.title)), 'members folded away') // rows fold shut, then hide
   await h.ui.locator('.tab-group').click()
   await until(async () => (await rows()).filter((r) => r.tab && r.group).every((r) => !r.hidden), 'expanded')
 })

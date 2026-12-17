@@ -4,6 +4,24 @@ Alle Installer liegen auf der [Release-Seite](https://github.com/Liveplay01/Guse
 
 ## Nächste Version
 
+- **Bibliothek neu sortiert:** fünf Kategorien nach dem, was ein Teil macht: Knöpfe, Bereiche, Widgets, Links, Aussehen. Statt Schaltern trägt ein benutztes Teil einen Rahmen in der Akzentfarbe und sagt, wo es sitzt. Eigenes legst du mit dem Plus neben der Suche an.
+- **Links in neuem Tab schlafen nie:** sie laden sofort und du wechselst direkt hin. Nur mit dem Mausrad (oder Strg+Klick) bleibst du, wo du bist.
+- **Runde Ecken nur innen:** abgerundet ist nur noch die Ecke der Seite, die von der Oberfläche umschlossen ist, in jeder Anordnung.
+- **Leere Suchleiste:** ohne Text, die Lupe links in der Ecke.
+
+- Seiten, die per Eingabefenster nach etwas fragen (`prompt()`), funktionieren.
+- Seiten wie Videokonferenzen oder Karten fragen wieder nach Kamera, Mikrofon und Standort, statt „blockiert“ zu melden.
+- Web-Apps können in Dateien speichern. Vorher fragt Gusearch einmal je Website, bis zum Beenden.
+- Weniger Speicher im Hintergrund: Ist Gusearch 5 Minuten nicht im Vordergrund, legen sich die Hintergrund-Tabs schlafen. Der offene Tab bleibt wach. Einstellbar unter Tabs → „Im Hintergrund schlafen nach“ (`tabs.background_sleep_minutes`, 0 = aus). Beim Zurückwechseln laden schlafende Tabs neu, nicht abgeschickte Eingaben darin gehen verloren.
+- Dunkles Design eine Stufe heller.
+- Highlights halten überall Abstand zum Fensterrand: die Leiste ist 40 px hoch.
+- Ruhigere Bewegung: nichts hüpft mehr beim Zeigen. Menüs, Seitenleiste, Suchfeld, Tooltips, Tab-Vorschau und Ordner gehen weich statt hart. Die Auswahl in Menüs und Befehlsleiste gleitet.
+- Aufgeräumte Leisten: Der Stern sitzt in der Adressleiste, „Vor“ erscheint nur, wenn es etwas gibt, VPN und Werbeblocker nur außerhalb des Normalzustands (sonst im Menü), Spaces sind Punkte neben dem Zahnrad. „Notizen“ und „Neue Notiz“ sind standardmäßig ausgeblendet und über „Layout anpassen“ zurückzuholen. Wer die Leisten selbst angeordnet hat, behält seine Anordnung; „Standard wiederherstellen“ übernimmt die neue.
+- Befehlsleiste: Feld und Vorschläge sind eine Karte.
+- Claude-Artefakte öffnen sich wieder. Der Schutz vor Fremd-Cookies lässt Dienste desselben Anbieters durch (Claude, ChatGPT, Google, Microsoft, GitHub, Atlassian, Apple). Er ruht auch auf Seiten, für die du den Blocker ausschaltest.
+- Bitwarden zeigt wieder Ausfüll-Vorschläge direkt in den Feldern der Seite. Wer sie in Bitwarden abgeschaltet hat, behält das so.
+- Elemente verschieben: einfach ziehen (ab 24 Pixeln), ohne Doppelklick.
+- Beim Update über den Installer läuft der Deinstaller der alten Version nicht mehr, den Virenscanner gemeldet haben.
 - Suchen fühlt sich schneller an: Öffnest du die Befehlsleiste, steht die Verbindung zur Suchmaschine schon (ohne Suchbegriff, abschaltbar mit `privacy.preconnect`).
 - Nach dem Laden einer Seite wartet der Tab-Index auf einen ruhigen Moment, statt den ersten Klick auszubremsen.
 - Schlafende Tabs laden schneller: Ruht der Zeiger 300 ms auf einem, oder drückst du ihn, beginnt die Seite schon vor dem Klick zu laden.
