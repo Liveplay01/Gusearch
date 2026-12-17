@@ -161,8 +161,7 @@ Var pid
     ${endif}
     gus_keep_data:
   ${endIf}
-  ; No versioned update payloads anymore: updates are applied in place beside the stable executable.
-  ; Pending-update leftovers and the icons folder are cleaned by the app itself on start.
+  ; Icons live outside the installation folder; an update keeps them, an uninstall removes them.
   ${ifNot} ${isUpdated}
     RMDir /r "$LOCALAPPDATA\Gusearch\icons"
   ${endIf}
