@@ -123,7 +123,7 @@ export function mountNotes({ gus, setShown, reportRect, svg, confirm, activeNote
     rm.setAttribute('aria-label', 'Notiz löschen')
     rm.append(svg('i-trash'))
     quote.addEventListener('click', () => void gus.invoke('notes:scroll', id))
-    confirm(rm, 'Wirklich löschen?', () => void gus.invoke('notes:remove', id).then(() => { cards.get(id)?.root.remove(); cards.delete(id); refreshDrawer() }))
+    confirm(rm, 'Wirklich löschen?', () => void gus.invoke('notes:remove', id).then(() => { cards.get(id)?.root.remove(); cards.delete(id); refreshDrawer(); refreshBook() }))
     sizes.observe(root)
     const actions = el('div', { className: 'note-actions' })
     for (const [ch, icon, label] of [['notes:copy', 'i-copy', 'Notiz kopieren'], ['notes:export', 'i-download', 'Als .md exportieren']] as const) {
@@ -136,7 +136,7 @@ export function mountNotes({ gus, setShown, reportRect, svg, confirm, activeNote
     actions.append(rm)
     area.addEventListener('focus', () => { lastId = id })
     root.append(quote, area, actions)
-    return { root, ed: editor(area, id, url, { label: t('Notiz zu dieser Seite …') }), quote, actions }
+    return { root, ed: editor(area, id, url, { label: t('Notiz zu dieser Seite …'), onSaved: () => refreshBook() }), quote, actions }
   }
 
   function renderDrawer(p: NotesPayload): void {
@@ -204,6 +204,9 @@ export function mountNotes({ gus, setShown, reportRect, svg, confirm, activeNote
   const folderSelect = $<HTMLSelectElement>('sheet-folder')
   const formatSelect = $<HTMLSelectElement>('tool-format')
   let onScreen = false
+  let own = false // the note tab itself is in front
+  let beside = false // a PDF is: the notebook on its left, its notes on the right
+  let openedDrawer = false
   let sheet: Editor | undefined
   let open: Note | null = null // the stored note on the sheet
   let filter: Filter = { kind: 'all', value: '' }
@@ -298,7 +301,7 @@ export function mountNotes({ gus, setShown, reportRect, svg, confirm, activeNote
     )
   }
 
-  const siteOf = (r: NoteRow): string => (r.url ? displayUrl(r.url).split('/')[0]!.replace(/^www\./, '') : '')
+  const siteOf = (r: NoteRow): string => (r.url?.startsWith('file:') ? t('Dateien') : r.url ? displayUrl(r.url).split('/')[0]!.replace(/^www\./, '') : '')
 
   function whenOf(updated: number): string {
     const date = new Date(updated)
@@ -330,14 +333,14 @@ export function mountNotes({ gus, setShown, reportRect, svg, confirm, activeNote
       if (r instanceof HTMLElement) { out.push(r); continue }
       const row = el('button', { type: 'button', className: 'nb-row' })
       row.dataset.id = r.id
-      if (r.id === sheet?.id) row.setAttribute('aria-current', 'true')
+      if (beside ? r.url === pageUrl : r.id === sheet?.id) row.setAttribute('aria-current', 'true')
       const text = el('span', { className: 'nb-text' })
       const sub = el('small')
       sub.append(el('time', { textContent: whenOf(r.updated) }), ` ${r.preview}`)
       text.append(el('b', { textContent: r.title || (r.image ? 'Bild' : 'Notiz') }), sub)
       row.append(text)
       if (r.image) void picture(r.image).then((src) => { if (src) row.append(el('img', { alt: '', src })) })
-      row.addEventListener('click', () => void gus.invoke('notes:open', r.id, true))
+      row.addEventListener('click', () => void (beside && r.url === pageUrl ? gus.invoke('notes:scroll', r.id) : gus.invoke('notes:open', r.id, true)))
       out.push(row)
     }
     box.replaceChildren(...out)
@@ -361,8 +364,8 @@ export function mountNotes({ gus, setShown, reportRect, svg, confirm, activeNote
 
   function follow(): void {
     const id = activeNote()
-    if (!onScreen || !id) return
-    if (sheet?.id !== id) bindSheet(id)
+    if (!onScreen) return
+    if (id && sheet?.id !== id) bindSheet(id)
     refreshBook()
   }
 
@@ -454,9 +457,31 @@ export function mountNotes({ gus, setShown, reportRect, svg, confirm, activeNote
     refresh(): void { refreshDrawer(); follow() },
     screen(on: boolean): void {
       if (!on) sheet?.flush()
-      onScreen = on
+      onScreen = own = on
       setShown($('note-screen'), on)
       if (on) { if (!drawer.hidden) toggleDrawer(false); follow(); window.setTimeout(() => sheet?.rich.focus(), 0) }
+    },
+    /** Called after screen() and on every change of tabs, so it only acts on what differs. */
+    beside(on: boolean): void {
+      const box = $('note-screen')
+      const changed = beside !== on
+      beside = on
+      box.toggleAttribute('data-beside', on)
+      if (on) {
+        onScreen = true
+        setShown(box, true)
+        if (!changed) return
+        openedDrawer = !!drawer.hidden
+        if (openedDrawer) toggleDrawer(true)
+        follow()
+        reportRect()
+      } else if (changed) {
+        onScreen = own
+        if (!own) setShown(box, false)
+        if (openedDrawer && !drawer.hidden) toggleDrawer(false)
+        openedDrawer = false
+        reportRect()
+      }
     },
   }
 }

@@ -1,6 +1,7 @@
 // Gusearch UI, part two: settings pages, search engine picker, start page, interface (API) panel, pinned extensions,
 // tooltips, sidebar resizing and the three-dot menu. ui.ts owns the state and hands it over through `Ctx`.
 import { ENGINE_ICONS } from './engine-icons.ts'
+import { twoStep } from './twostep.ts'
 import { ACTIONS, type ActionName } from '../core/actions.ts'
 import { label } from '../core/keys.ts'
 import { displayUrl } from '../core/address.ts'
@@ -130,8 +131,16 @@ export function mountExtras(ctx: Ctx) {
     const a = (e.target as HTMLElement).closest<HTMLElement>('[data-page-go]')
     if (!a) return
     e.preventDefault()
+    if (a.dataset.pageGo !== page) trail.push(page)
     showPage(a.dataset.pageGo!)
   })
+  // The pages clicked through, for Alt+Left and the mouse back button.
+  const trail: Page[] = []
+  const back = (): boolean => {
+    const to = trail.pop()
+    if (to) showPage(to)
+    return !!to
+  }
 
   // ───── import & export: one button per browser found on this PC, the rest runs the same commands as the menu ─────
   async function renderImport(): Promise<void> {
@@ -506,7 +515,6 @@ export function mountExtras(ctx: Ctx) {
 
   // ───── interface (API) panel ─────
   let apiInfo: ApiInfo | null = null
-  let armed: number | undefined
   async function renderApi(): Promise<void> {
     const c = cfg()
     if (!c) return
@@ -531,20 +539,7 @@ export function mountExtras(ctx: Ctx) {
   }
   $('api-copy-mcp').addEventListener('click', () => { if (apiInfo) void copyWithFeedback(apiInfo.mcp, $('api-copy-mcp')) })
   $('api-copy-token').addEventListener('click', () => { if (apiInfo?.token) void copyWithFeedback(apiInfo.token, $('api-copy-token')) })
-  $('api-rotate').addEventListener('click', async () => {
-    const btn = $('api-rotate')
-    btn.dataset.label ??= btn.textContent ?? ''
-    if (armed === undefined) {
-      btn.textContent = 'Wirklich? Alte Schlüssel enden'
-      armed = window.setTimeout(() => { armed = undefined; btn.textContent = btn.dataset.label ?? '' }, 4000)
-      return
-    }
-    clearTimeout(armed)
-    armed = undefined
-    btn.textContent = btn.dataset.label ?? ''
-    apiInfo = await gus.invoke<ApiInfo>('api:rotate')
-    void renderApi()
-  })
+  twoStep($('api-rotate'), 'Wirklich? Alte Schlüssel enden', () => void gus.invoke<ApiInfo>('api:rotate').then((i) => { apiInfo = i; void renderApi() }))
 
   // ───── profiles: each one is its own browser, so the list stays plain and explains the restart ─────
   let profileInfo: ProfileState | null = null
@@ -902,6 +897,8 @@ export function mountExtras(ctx: Ctx) {
 
   return {
     showPage,
+    back,
+    forget: (): void => { trail.length = 0 },
     startCookieGuide,
     extensionEl,
     pinSwitch,

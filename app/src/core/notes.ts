@@ -19,6 +19,7 @@ export type Passage = { quote: string; prefix?: string; suffix?: string }
 const ID = /^[a-z0-9~-]{2,80}$/i
 const IMAGE = /!\[[^\]]*\]\(gusimg:([a-z0-9~-]{2,80}\.png)\)/gi
 const TEXT_MAX = 50_000
+const QUOTE_MAX = 4000 // a few paragraphs: a shorter cut would mark only the start of what was selected
 
 export const emptyNotes = (): NotesStore => ({ notes: [] })
 export const newNoteId = (now: number): string => `n${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`
@@ -35,6 +36,7 @@ function upgradeText(text: string, shot: unknown): string {
 export function normalizePageKey(url: string): string {
   try {
     const u = new URL(url)
+    if (u.protocol === 'file:') return `file://${u.host}${u.pathname}` // a PDF from the disk
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return ''
     return `${u.origin}${u.pathname}${u.search}`
   } catch {
@@ -49,7 +51,7 @@ export function cleanNote(raw: unknown): Note | null {
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
   const str = (v: unknown, max: number) => (typeof v === 'string' && v ? v.slice(0, max) : undefined)
   const url = typeof o.url === 'string' ? normalizePageKey(o.url) : ''
-  const quote = str(o.quote, 600)
+  const quote = str(o.quote, QUOTE_MAX)
   const extra = {
     url: url || undefined,
     title: str(o.title, 300),
@@ -57,7 +59,7 @@ export function cleanNote(raw: unknown): Note | null {
     prefix: quote ? str(o.prefix, 40) : undefined,
     suffix: quote ? str(o.suffix, 40) : undefined,
     folder: str(typeof o.folder === 'string' ? o.folder.trim() : '', 60),
-    local: o.local === true || undefined,
+    local: o.local === true || url.startsWith('file:') || undefined, // a path on this disk means nothing elsewhere, and says a lot
   }
   return { id: o.id, text: upgradeText(o.text, o.shot).slice(0, TEXT_MAX), ts: num(o.ts), updated: num(o.updated), ...Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined)) }
 }
@@ -81,7 +83,7 @@ export function putNote(s: NotesStore, input: Partial<Note> & { id: string; text
 
 export function addQuote(s: NotesStore, url: string, title: string, p: Passage, now: number, local = false): { store: NotesStore; note: Note } | null {
   const key = normalizePageKey(url)
-  const quote = p.quote.trim().replace(/\s+/g, ' ').slice(0, 600)
+  const quote = p.quote.trim().replace(/\s+/g, ' ').slice(0, QUOTE_MAX)
   if (!key || quote.length < 2) return null
   const same = s.notes.find((n) => n.url === key && n.quote === quote)
   if (same) return { store: s, note: same }

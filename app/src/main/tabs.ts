@@ -38,6 +38,7 @@ type Tab = {
   groupId?: string
   priv: boolean
   keepAwake?: boolean
+  pdf?: boolean // shows our PDF view
   fromLink?: boolean // opened from a link: it loads at once and never falls asleep by itself
   trimmedFor?: number // lastActive at the time its caches were dropped (once per stay in the background)
   themeColor?: string // <meta name="theme-color"> of the page, for accent_from_page
@@ -80,6 +81,8 @@ export type TabHost = {
   panelWidth?: () => number
   onSidePanel?: (width: number | null) => void
   say?: (text: string) => void // a short confirmation in the toast: copying says so
+  print?: (wc: WebContents) => void
+  confirmLeave?: () => Promise<boolean> // "leave this page?" drawn by the shell
   autoSleep?: () => boolean
   sleepPinned?: () => boolean // pinned tabs and essentials sleep on their own only when asked for
   priv?: boolean // a private window: every tab of it is private
@@ -103,7 +106,7 @@ export type TabHost = {
   notePage?: (id: string) => WebContentsView | undefined // a note tab as a page of its own; undefined: the shell draws it
   onMainNavigation?: (wcId: number) => void
   onFavicon?: (wc: WebContents, urls: string[], priv: boolean) => void
-  onPageReady?: (wc: WebContents) => void
+  onPageReady?: (wc: WebContents) => Promise<boolean> | void // true: the page is now our PDF view
   onViewCreated?: (wc: WebContents) => void
   onActivated?: (wc: WebContents) => void
   onLeave?: (id: number, wc: WebContents) => void // the tab in front is about to be left: a moment to take its picture
@@ -148,7 +151,7 @@ export class TabManager {
   // ───── state ─────
   private info(t: Tab): TabInfo {
     const wc = t.view?.webContents, claude = wc && this.h.claudeMark?.(wc.id)
-    return { ...(claude ? { claude } : {}), ...(t.view && noteIdOf(t.url) !== null ? { paged: true as const } : {}), id: t.id, url: t.url, title: t.title, ...(t.customTitle ? { customTitle: t.customTitle } : {}), sleeping: !t.view && hasPage(t.url), audible: t.audible, muted: t.muted, loading: t.loading, spaceId: t.spaceId, pinId: t.pinId, ...(t.groupId ? { groupId: t.groupId } : {}), priv: t.priv, keepAwake: t.keepAwake, ...(t.themeColor ? { themeColor: t.themeColor } : {}), error: t.error }
+    return { ...(claude ? { claude } : {}), ...(t.view && noteIdOf(t.url) !== null ? { paged: true as const } : {}), ...(t.view && t.pdf ? { pdf: true as const } : {}), id: t.id, url: t.url, title: t.title, ...(t.customTitle ? { customTitle: t.customTitle } : {}), sleeping: !t.view && hasPage(t.url), audible: t.audible, muted: t.muted, loading: t.loading, spaceId: t.spaceId, pinId: t.pinId, ...(t.groupId ? { groupId: t.groupId } : {}), priv: t.priv, keepAwake: t.keepAwake, ...(t.themeColor ? { themeColor: t.themeColor } : {}), error: t.error }
   }
 
   state(): Omit<TabsState, 'spaces' | 'pins' | 'space' | 'priv'> {
@@ -463,7 +466,11 @@ export class TabManager {
     wc.on('did-change-theme-color', (_e, color) => { t.themeColor = typeof color === 'string' && color.length < 40 ? color : undefined; sync() })
     wc.on('page-favicon-updated', (_e, urls) => this.h.onFavicon?.(wc, urls, t.priv))
     wc.on('focus', () => { if (this.pair?.includes(t.id) && this.active !== t.id) { this.active = t.id; this.lastBySpace.set(t.spaceId, t.id); this.h.onChange() } })
-    wc.on('dom-ready', () => { this.h.onPageReady?.(wc); this.maybeAutoTranslate(wc) })
+    wc.on('dom-ready', () => {
+      if (t.pdf) { t.pdf = undefined; sync() }
+      void this.h.onPageReady?.(wc)?.then((pdf) => { if (pdf && t.view === view) { t.pdf = true; sync() } })
+      this.maybeAutoTranslate(wc)
+    })
     wc.on('did-start-loading', () => { t.loading = true; sync() })
     wc.on('did-stop-loading', () => {
       t.loading = false
@@ -481,7 +488,7 @@ export class TabManager {
       this.h.onUrl?.(url, wc)
       if (!t.priv) this.h.onVisit(url, t.title, typed)
       sync() })
-    wc.on('did-navigate-in-page', (_e, url) => { t.url = url; this.h.onUrl?.(url, wc); sync() })
+    wc.on('did-navigate-in-page', (_e, url) => { this.leave = null; t.url = url; this.h.onUrl?.(url, wc); sync() })
     wc.on('audio-state-changed', () => { t.audible = wc.isCurrentlyAudible(); sync() })
     wc.on('zoom-changed', (_e, dir) => this.zoomOf(wc, dir === 'in' ? 1 : -1)) // Ctrl + mouse wheel; the engine leaves the zooming to us
     wc.on('update-target-url', (_e, url) => { if (url && !t.priv) this.h.onLinkHover?.(this.clean(url), wc.session); void wc.executeJavaScript(linkStatusScript(url)).catch(() => {}) }) // the address under the mouse, like in every browser
@@ -494,13 +501,27 @@ export class TabManager {
     })
     // A page that asks "leave this page?" would otherwise block the navigation without a word.
     wc.on('will-prevent-unload', (e) => {
+      const leave = this.leave?.wc === wc ? this.leave : null
+      this.leave = null
+      if (leave?.agreed) { e.preventDefault(); return } // preventDefault = ignore the page's objection
+      if (leave && this.h.confirmLeave) { // the page stays for now; after a yes the same step is taken again
+        void this.h.confirmLeave().then((ok) => {
+          if (!ok || wc.isDestroyed()) return
+          this.leave = { ...leave, agreed: true }
+          leave.again()
+        })
+        return
+      }
+      // Started by the page itself (a link, a form): only a box that waits can still let it through.
       const r = dialog.showMessageBoxSync(this.h.win as never, { type: 'question', buttons: ['Seite verlassen', 'Bleiben'], defaultId: 1, cancelId: 1, title: 'Seite verlassen?', message: 'Diese Seite fragt, ob du sie verlassen willst.', detail: 'Nicht gespeicherte Änderungen können verloren gehen.' })
       if (r === 0) e.preventDefault() // preventDefault = ignore the page's objection
     })
     wc.on('found-in-page', (_e, r) => this.h.onFind({ active: r.activeMatchOrdinal, total: r.matches }))
-    wc.on('before-mouse-event', (_e, m) => { if (m.type === 'mouseDown' && m.button === 'left') this.h.onPageClick?.(wc, m.x, m.y) })
+    wc.on('before-mouse-event', (_e, m) => { if (m.type === 'mouseDown' && m.button === 'left') { this.leave = null; this.h.onPageClick?.(wc, m.x, m.y) } })
     wc.on('before-input-event', (e, input) => {
-      if (input.type === 'keyDown' && this.h.onKey(input, wc)) e.preventDefault()
+      if (input.type !== 'keyDown') return
+      this.leave = null // what the page does from here is its own doing; our own shortcuts set it again
+      if (this.h.onKey(input, wc)) e.preventDefault()
     })
     wc.on('enter-html-full-screen', () => this.h.onFullscreen(true))
     wc.on('leave-html-full-screen', () => this.h.onFullscreen(false))
@@ -570,7 +591,9 @@ export class TabManager {
           out.push({ label: `"${short}" suchen`, click: () => this.create(this.h.engine(searchSpace).template.replace('%s', encodeURIComponent(sel)), false, '', { afterTabId: parentId, priv }) })
           if (!priv) out.push({ label: `"${short}" privat suchen`, click: () => this.create(this.h.engine(searchSpace).template.replace('%s', encodeURIComponent(sel)), false, '', { priv: true }) })
         }
-        if (page) out.push(sep, { label: 'Textstelle markieren', click: () => this.h.onContextHighlight?.(wc, sel, false) }, { label: 'Notiz zur Textstelle', click: () => this.h.onContextHighlight?.(wc, sel, true) }, { label: 'Link zu dieser Textstelle kopieren', click: () => { const l = textFragmentUrl(url, sel); if (l) copy(l, 'Link zur Textstelle kopiert')(); else this.h.say?.('Für diese Stelle lässt sich kein Link bilden') } })
+        // notes also work in local files; a link to a passage only on the web
+        if (page || /^file:/i.test(url)) out.push(sep, { label: 'Textstelle markieren', click: () => this.h.onContextHighlight?.(wc, sel, false) }, { label: 'Notiz zur Textstelle', click: () => this.h.onContextHighlight?.(wc, sel, true) })
+        if (page) out.push({ label: 'Link zu dieser Textstelle kopieren', click: () => { const l = textFragmentUrl(url, sel); if (l) copy(l, 'Link zur Textstelle kopiert')(); else this.h.say?.('Für diese Stelle lässt sich kein Link bilden') } })
         return out
       },
       link: () => [
@@ -597,15 +620,15 @@ export class TabManager {
       ],
       frame: () => [{ label: 'Eingebetteten Rahmen in neuem Tab öffnen', click: () => this.create(p.frameURL, true, '', { afterTabId: parentId, link: true }) }],
       nav: () => [
-        { label: 'Zurück', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() },
-        { label: 'Vor', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() },
-        { label: 'Neu laden', click: () => wc.reload() },
+        { label: 'Zurück', enabled: wc.navigationHistory.canGoBack(), click: () => this.leaving(wc, () => wc.navigationHistory.goBack()) },
+        { label: 'Vor', enabled: wc.navigationHistory.canGoForward(), click: () => this.leaving(wc, () => wc.navigationHistory.goForward()) },
+        { label: 'Neu laden', click: () => this.leaving(wc, () => wc.reload()) },
       ],
       page: () => [
         { label: this.h.isBookmarked(url) ? 'Lesezeichen entfernen' : 'Lesezeichen setzen', enabled: page, click: () => this.h.runAction?.('bookmark') },
         { label: 'Adresse kopieren', click: copy(url, 'Adresse kopiert') },
         { label: 'Seite speichern unter …', enabled: page, click: () => this.h.runAction?.('save_page') },
-        { label: 'Drucken …', click: () => wc.print() },
+        { label: 'Drucken …', click: () => (this.h.print ? this.h.print(wc) : wc.print()) },
       ],
       'page-more': () => [
         { label: 'Element auf dieser Website ausblenden …', click: cmd('hide_element') },
@@ -908,7 +931,8 @@ export class TabManager {
     t.lastActive = Date.now()
     const woken = !t.view
     if (woken) this.makeView(t)
-    t.view!.webContents.loadURL(url).catch(() => {})
+    const wc = t.view!.webContents
+    this.leaving(wc, () => { wc.loadURL(url).catch(() => {}) })
     if (id === this.active) this.syncVisibility()
     // The tab in front is now a page others can ask for.
     if (woken && id === this.active) this.h.onActivated?.(t.view!.webContents)
@@ -1250,9 +1274,15 @@ export class TabManager {
   }
 
   // ───── page commands ─────
-  back(): void { this.currentWc()?.navigationHistory.goBack() }
-  forward(): void { this.currentWc()?.navigationHistory.goForward() }
-  reload(): void { this.currentWc()?.reload() }
+  back(): void { const wc = this.currentWc(); if (wc?.navigationHistory.canGoBack()) this.leaving(wc, () => wc.navigationHistory.goBack()) }
+  forward(): void { const wc = this.currentWc(); if (wc?.navigationHistory.canGoForward()) this.leaving(wc, () => wc.navigationHistory.goForward()) }
+  reload(): void { const wc = this.currentWc(); if (wc) this.leaving(wc, () => wc.reload()) }
+  // A page may object to being left. What the browser itself started can be asked about in our own words and then repeated.
+  private leave: { wc: WebContents; again: () => void; agreed?: boolean } | null = null
+  private leaving(wc: WebContents, go: () => void): void {
+    this.leave = { wc, again: go }
+    go()
+  }
   stop(): void { this.currentWc()?.stop() }
   zoom(dir: 1 | -1 | 0): void {
     const wc = this.currentWc()

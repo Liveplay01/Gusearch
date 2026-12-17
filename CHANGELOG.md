@@ -4,6 +4,11 @@ Alle Installer liegen auf der [Release-Seite](https://github.com/Liveplay01/Guse
 
 ## Nächste Version
 
+- **Feinschliff bei Bedienung und Rückmeldung:** In der Ablage und in den Einstellungen kommst du mit der Tastatur weiter: Pfeiltasten und Entf in Listen, Alt+← (oder die Zurück-Taste der Maus) eine Einstellungsseite zurück, und nach Esc liegt der Fokus wieder dort, wo du herkamst.
+- Gelöschtes aus der Ablage lässt sich ein paar Sekunden lang rückgängig machen. Der Verlauf ist nach Tagen gruppiert und zeigt die Uhrzeit. Fertige Downloads wie PDF, Bilder oder Texte öffnest du mit einem Klick auf den Namen.
+- Neu laden, Zurück und eine neue Adresse fragen im Gusearch-Design nach, bevor Eingaben auf der Seite verloren gehen. Links und Formulare der Seite selbst zeigen weiter die Windows-Abfrage.
+- Behoben: Der Ladebalken beginnt nicht mehr in der runden Ecke der Seite. Außerdem: schmales Filterfeld und falsch sitzende Markierung in der Ablage, verschwindendes Löschen-Symbol in Notizen, „Erneut versuchen“ bei Doppelklick.
+- **Eigener PDF-Reader im Notiz-Screen:** ein PDF steht zwischen Notizbuch und Randnotizen. Textstellen markieren und Notizen dazu schreiben geht wie auf Webseiten, auch bei Dateien von der Festplatte. Seite und Zoom werden gemerkt. Drucktasten, Formulare und Zeichnen des bisherigen Viewers liegen hinter „Original“.
 - **Bibliothek neu sortiert:** fünf Kategorien nach dem, was ein Teil macht: Knöpfe, Bereiche, Widgets, Links, Aussehen. Statt Schaltern trägt ein benutztes Teil einen Rahmen in der Akzentfarbe und sagt, wo es sitzt. Eigenes legst du mit dem Plus neben der Suche an.
 - **Links in neuem Tab schlafen nie:** sie laden sofort und du wechselst direkt hin. Nur mit dem Mausrad (oder Strg+Klick) bleibst du, wo du bist.
 - **Runde Ecken nur innen:** abgerundet ist nur noch die Ecke der Seite, die von der Oberfläche umschlossen ist, in jeder Anordnung.
