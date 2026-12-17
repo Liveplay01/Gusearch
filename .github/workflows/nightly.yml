@@ -92,11 +92,6 @@ jobs:
         if: ${{ env.VT_API_KEY != '' }}
         continue-on-error: true
         run: npm run scan
-      - name: Build the versioned update manifest
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          RELEASE_TAG: v${{ env.RELEASE_VERSION }}
-        run: npm run update:manifest
       - uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ env.RELEASE_VERSION }}
@@ -105,10 +100,7 @@ jobs:
           make_latest: legacy # the highest version wins, also when an older run finishes last
           files: |
             app/release/*.exe
-            app/release/*.zip
             app/release/latest.yml
             app/release/*.blockmap
-            app/release/update-manifest.json
-            app/release/update-assets/*
           body_path: app/release/release-notes.md
           generate_release_notes: true

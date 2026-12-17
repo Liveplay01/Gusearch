@@ -1,5 +1,5 @@
 // E2E: app starts with the flat layout, window opens, and the repair scan reports the installation as intact.
-// This exercises applyPending() at start (no-op when nothing is pending) and the repair panel's files check.
+// This covers the start of the flat layout and the repair panel's files check.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { launch } from './harness.mjs'

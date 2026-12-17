@@ -85,10 +85,6 @@ jobs:
         if: ${{ env.VT_API_KEY != '' }}
         continue-on-error: true
         run: npm run scan
-      - name: Build the versioned update manifest
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: npm run update:manifest
       - uses: softprops/action-gh-release@v3
         with:
           # Exactly what installing and updating need: the setup, the update installer with its updater
@@ -96,10 +92,7 @@ jobs:
           # manifest is generated locally with `npm run winget` instead of being attached here.
           files: |
             app/release/*.exe
-            app/release/*.zip
             app/release/latest.yml
             app/release/*.blockmap
-            app/release/update-manifest.json
-            app/release/update-assets/*
           body_path: app/release/release-notes.md
           generate_release_notes: true

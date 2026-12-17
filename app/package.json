@@ -24,7 +24,6 @@
     "installer:art": "electron scripts/make-installer-art.cjs",
     "installer": "npm run build && node scripts/build-installer.cjs",
     "installer:azure": "npm run build && node scripts/build-installer.cjs --azure",
-    "update:manifest": "node scripts/make-update-manifest.mjs",
     "checksums": "node scripts/sha256sums.mjs",
     "scan": "node scripts/scan-release.mjs",
     "winget": "node scripts/winget-manifest.mjs",
@@ -34,6 +33,7 @@
     "@ghostery/adblocker-electron": "^2.20.3",
     "electron-chrome-extensions": "^4.10.0",
     "electron-chrome-web-store": "^0.13.0",
+    "electron-updater": "^6.8.11",
     "smol-toml": "^1.9.1"
   },
   "devDependencies": {

@@ -10,7 +10,7 @@ const common = { bundle: true, sourcemap: false, logLevel: 'warning', target: 'n
 // Some dependencies are ESM and call createRequire(import.meta.url); in a CJS bundle that is undefined unless we define it.
 const importMeta = { banner: { js: "const __importMetaUrl = require('node:url').pathToFileURL(__filename).href;" }, define: { 'import.meta.url': '__importMetaUrl' } }
 const electronAlias = { 'electron': './electron-shim.js' }
-await build({ ...common, ...importMeta, entryPoints: ['src/main/main.ts'], outfile: 'dist/main.js', platform: 'node', format: 'cjs', alias: electronAlias, external: ['electron-chrome-extensions', 'electron-chrome-web-store'] }) // they locate their own preload files next to themselves, so they stay in node_modules
+await build({ ...common, ...importMeta, entryPoints: ['src/main/main.ts'], outfile: 'dist/main.js', platform: 'node', format: 'cjs', alias: electronAlias, external: ['electron-chrome-extensions', 'electron-chrome-web-store', 'electron-updater'] }) // they locate their own preload files next to themselves, so they stay in node_modules
 await build({ ...common, entryPoints: ['src/main/listworker.ts'], outfile: 'dist/listworker.js', platform: 'node', format: 'cjs' })
 await build({ ...common, entryPoints: ['src/preload/preload.ts'], outfile: 'dist/preload.js', platform: 'node', format: 'cjs', external: ['electron'] })
 await build({ ...common, entryPoints: ['src/preload/compat.ts'], outfile: 'dist/compat.js', platform: 'node', format: 'cjs', external: ['electron'] })

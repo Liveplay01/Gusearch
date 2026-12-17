@@ -65,7 +65,7 @@ import { isSynced, readParts, writeParts, type FileHost } from './syncfiles.ts'
 import { applySettings, hasSettings, readSettings, type SyncGroup } from '../core/syncsettings.ts'
 import { Favicons } from './favicons.ts'
 import { packLook, unpackLook } from '../core/lookpack.ts'
-import { Updater } from './versioned-updater.ts'
+import { Updater } from './updater.ts'
 import { runRepair, scanRepair, installedLauncher, type RepairContext } from './repair.ts'
 import { ensureShortcutIcon, refreshShellIcons, shortcutsIconPath, writeShortcuts } from './shortcuts.ts'
 import { isRepairId } from '../core/repair.ts'
@@ -824,19 +824,16 @@ const copied = (text: string, done = 'Adresse kopiert') => { clipboard.writeText
 const sure = async (message: string, detail: string, yes: string): Promise<boolean> =>
   (await askBox({ buttons: [yes, 'Abbrechen'], defaultId: 1, cancelId: 1, message, detail })).response === 0
 
-// Auto-update: stage changed files in %LOCALAPPDATA%\Gusearch\pending\<version>\ and apply them in place on the next start.
-// No versioned folders, no new .exe per version: shortcuts keep pointing at the same stable Gusearch.exe.
+// Auto-update: electron-updater downloads the next installer in the background and runs it silently on exit.
 const updater = new Updater({
   enabled: () => config?.update.check !== false,
   allowPrerelease: () => config?.update.nightly === true,
   onState: (s) => send('update', s),
   onReady: (version) => {
-    toast({ id: 'upd' + version, text: `Version ${version} wird beim nächsten Start verwendet`, done: true, ok: false })
+    toast({ id: 'upd' + version, text: `Version ${version} wird beim Beenden installiert`, done: true, ok: false })
   },
   onManual: (text) => toast({ id: 'upd' + Date.now(), text, done: true, ok: false }),
 })
-// Apply any update staged by a previous run before the window opens.
-void updater.applyPending().catch(() => {})
 
 // ───── profiles: each one is a process of its own. Switching starts the other one and closes this one once that window stands ─────
 // Where the window was. The process that takes over deletes it, which is the sign to leave.
@@ -914,7 +911,7 @@ async function leave(): Promise<void> {
   saveForExit()
   try { saveUsage() } catch { /* usage may not exist yet */ }
   vpn?.stop()
-  updater.holdInstall() // no-op in flat layout: updates are applied on next start, not by an installer
+  updater.holdInstall() // an installer started now would close the window that just opened
   await session.fromPartition('persist:main').cookies.flushStore().catch(() => {})
   app.exit(0)
 }

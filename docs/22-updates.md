@@ -1,14 +1,11 @@
-# Versionierte Updates
+# Updates
 
-Windows-Updates verwenden weiter GitHub Releases als Quelle, installieren aber nicht mehr bei jedem Update das komplette NSIS-Setup:
+Windows-Updates laufen über `electron-updater` und GitHub Releases (`app/src/main/updater.ts`):
 
-- `Gusearch.exe` im Installationsordner ist ein stabiler Launcher. Taskleisten- und Startmenü-Verknüpfungen zeigen dauerhaft auf diesen Pfad.
-- Die Electron-Anwendung liegt pro Version in einem eigenen Ordner. Der erste Stand wird mit dem NSIS-Setup installiert; spätere Stände liegen unter `%LOCALAPPDATA%\Gusearch\versions`.
-- Die Release-Pipeline veröffentlicht `update-manifest.json` und geänderte Nutzdateien als einzelne Release-Artefakte. Unveränderte Dateien verweisen weiter auf das Artefakt ihrer vorherigen Release.
-- Der Updater lädt nur Dateien herunter, deren SHA-512-Prüfsumme sich gegenüber der laufenden Version unterscheidet. Unveränderte Dateien werden, wenn möglich, per Hardlink in den neuen Versionsordner übernommen. Erst nach vollständiger Prüfung wird die Version aktiviert; die bisherige Version bleibt unangetastet, falls das Update fehlschlägt.
+- Die App liest `latest.yml` aus dem neuesten Release und lädt `Gusearch-Update.exe` im Hintergrund, mit Blockmap nur die geänderten Teile.
+- Das Setup läuft still beim Beenden oder nach einem Klick auf „Installieren“. Der Pfad zu `Gusearch.exe` bleibt gleich, Verknüpfungen bleiben gültig.
+- Die Pipelines (`release.yml`, `nightly.yml`) veröffentlichen dafür Setup, `latest.yml` und Blockmap.
 
-Für neue stabile Releases muss `app/package.json` vor dem Tag auf dieselbe Versionsnummer gesetzt werden. Sowohl `.github/workflows/release.yml` als auch der automatische Release-Workflow erzeugen Manifest und Nutzdateien vor dem Veröffentlichen. Das bisherige `latest.yml` und Setup bleiben für die Erstinstallation und für bereits installierte ältere Versionen als Migrationspfad erhalten.
+## Versionen 0.1.32 bis 0.1.37
 
-Der Umstieg benötigt einmalig das normale Setup: Es installiert den stabilen Launcher und die erste versionierte Anwendung. Danach erfolgen automatische Updates über das Manifest und die GitHub-Release-Dateien, ohne das Setup erneut auszuführen.
-
-Der Windows-Build benötigt Rust/Cargo zum Erstellen des Launchers. Die normale CI-Prüfung führt auch dessen Unit-Tests aus.
+Diese Versionen hatten einen eigenen Updater, der nicht funktioniert (Meldung „Update-Manifest enthält keine vollständige Gusearch-Anwendung“). Sie brauchen einmal `Gusearch-Setup.exe` von Hand. Profil und Einstellungen bleiben erhalten.
