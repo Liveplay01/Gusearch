@@ -12,7 +12,7 @@ after(() => h?.close())
 test('a fresh profile shows the tour, then import and look; a look applies, finishing writes the marker', async () => {
   await until(() => h.ui.evaluate(() => !document.getElementById('welcome').hidden), 'welcome shown')
   assert.equal(await h.ui.evaluate(() => document.querySelectorAll('#w-dots i').length), 7)
-  assert.equal(await h.ui.evaluate(() => document.querySelectorAll('#w-looks button').length), 5)
+  assert.equal(await h.ui.evaluate(() => document.querySelectorAll('#w-roll, #w-original').length), 2)
   // a station answers a touch: the scene switches state and the button says so
   await h.ui.click('[data-step="1"] .t-try')
   const pressed = await h.ui.evaluate(() => document.querySelector('[data-step="1"] .t-try').getAttribute('aria-pressed'))
@@ -27,8 +27,8 @@ test('a fresh profile shows the tour, then import and look; a look applies, fini
   assert.equal(await h.ui.evaluate(() => document.getElementById('w-skip').textContent), 'Überspringen')
   await h.ui.click('#w-next')
   await until(() => h.ui.evaluate(() => !document.querySelector('[data-step="7"]').hidden), 'look step')
-  await h.ui.click('#w-looks button:nth-child(3)') // Glas: violet
-  await until(() => h.ui.evaluate(() => document.documentElement.dataset.accent === 'violet'), 'accent violet')
+  await h.ui.click('#w-roll') // a random design: the accent is a colour of its own
+  await until(() => h.ui.evaluate(() => document.documentElement.dataset.accent === 'custom'), 'rolled accent')
   await h.ui.click('#w-next') // last step: "Los geht's"
   await until(() => h.ui.evaluate(() => document.getElementById('welcome').hidden), 'welcome closed')
   await until(() => existsSync(join(h.profile, 'welcome.done')), 'marker file')

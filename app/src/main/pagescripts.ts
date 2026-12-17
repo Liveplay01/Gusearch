@@ -211,13 +211,26 @@ export const markPassagesScript = (marks: Mark[]) => `(() => {
       range.setEnd(n, b)
       const mark = document.createElement('mark')
       mark.dataset.gusHl = p.id
-      mark.style.cssText = 'background:rgba(232,101,26,0.28);color:inherit;border-radius:3px;padding:0;cursor:pointer'
+      mark.style.cssText = 'background:rgba(232,101,26,0.16);color:inherit;border-bottom:4px double #E8651A;padding:0;cursor:pointer'
       range.surroundContents(mark)
     }
     count++
   }
   return count
 })()`
+
+// Where the marked passages are, so the shell can set each note beside its own. With wait: after the next scroll.
+export const markTopsScript = (wait: boolean) => `new Promise((done) => {
+  const read = () => {
+    const out = {}
+    for (const m of document.querySelectorAll('mark[data-gus-hl]')) out[m.dataset.gusHl] ??= m.getBoundingClientRect().top
+    done(out)
+  }
+  if (!${wait}) return read()
+  const go = () => { removeEventListener('scroll', go, true); removeEventListener('resize', go); requestAnimationFrame(read) }
+  addEventListener('scroll', go, { capture: true, passive: true })
+  addEventListener('resize', go)
+})`
 
 export const unmarkScript = (id: string) => `(() => {
   for (const m of document.querySelectorAll('mark[data-gus-hl="' + ${JSON.stringify(id)} + '"]')) { const p = m.parentNode; m.replaceWith(...m.childNodes); p.normalize() }

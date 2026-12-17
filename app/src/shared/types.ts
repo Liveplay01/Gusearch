@@ -64,7 +64,7 @@ export type ConfigState = { config: Config; issues: Issue[]; text: string; path:
 export type { StartLink }
 export type StartData = { links: StartLink[]; bg: string | null } // bg: data URL of the chosen background picture
 /** One row of a menu the shell draws (see main/menus.ts and ui/menu.ts). `id` is 0 for separators. */
-export type MenuNode = { id: number; type: 'normal' | 'checkbox' | 'radio' | 'separator' | 'submenu'; label: string; enabled: boolean; checked: boolean; accel?: string; submenu?: MenuNode[] }
+export type MenuNode = { id: number; type: 'normal' | 'checkbox' | 'radio' | 'separator' | 'submenu'; label: string; enabled: boolean; checked: boolean; accel?: string; submenu?: MenuNode[]; tile?: string; sub?: string }
 export type ShelfItem = { title: string; url: string; note: string }
 export type Shelf = { later: ShelfItem[]; closed: ShelfItem[] }
 export type ApiInfo = { enabled: boolean; url: string; token: string; mcp: string; debugUrl: string }
@@ -97,7 +97,7 @@ export type DefaultBrowserState = {
   canSet: boolean
 }
 
-export type PermissionPrompt = { id: number; origin: string; text: string; install?: boolean } // install: an extension offer; text is then the whole question
+export type PermissionPrompt = { id: number; origin: string; text: string; install?: boolean; perm?: string } // install: an extension offer; text is then the whole question
 
 export type FindState = { open: boolean; active: number; total: number; focus?: boolean } // focus: asked for again (Ctrl+F), take the field
 
@@ -136,7 +136,7 @@ export type NotesPayload = {
 
 // Everything the UI may ask main to do. Anything else is rejected in the preload and in main.
 export const INVOKE_CHANNELS = [
-  'tab:new', 'tab:new-private', 'tab:hint', 'tab:warm', 'tab:activate', 'tab:close', 'tab:unload', 'folder:look', 'notes:menu', 'notes:edit', 'tab:reopen', 'tab:mute', 'tab:rename', 'tab:split-with', 'win:min', 'win:max', 'win:close', 'win:new',
+  'tab:new', 'tab:new-private', 'tab:hint', 'tab:warm', 'tab:activate', 'tab:close', 'tab:unload', 'folder:look', 'notes:menu', 'notes:edit', 'notes:tops', 'tab:reopen', 'tab:mute', 'tab:rename', 'tab:split-with', 'win:min', 'win:max', 'win:close', 'win:new',
   'space:set', 'space:menu', 'space:add', 'space:rename', 'space:remove', 'space:isolate', 'space:color', 'space:search-engine', 'space:sleep-after', 'pin:toggle', 'pin:open', 'pin:remove', 'pin:rename', 'folder:rename', 'menu:folder', 'item:move',
   'nav:go', 'nav:back', 'nav:forward', 'nav:reload', 'nav:stop',
   'screen:set', 'page:rect', 'suggest', 'split:ratio', 'peek:keep', 'peek:close', 'clipboard:copy', 'ui:top', 'ui:float', 'shield:menu', 'toast:paint',

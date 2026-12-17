@@ -28,6 +28,17 @@ test('schedule theme: dark inside the window, light outside', async () => {
   assert.equal((await set('appearance', 'theme', 'light')).ok, true)
 })
 
+test('a square shape reaches pills, boxes and dots, not only the tabs', async () => {
+  const radiusOf = (sel) => h.ui.evaluate((s) => getComputedStyle(document.querySelector(s)).borderTopLeftRadius, sel)
+  assert.equal((await set('appearance', 'tab_radius', 0)).ok, true)
+  await until(async () => (await radiusOf('.pill')) === '0px', 'address bar square')
+  assert.equal(await radiusOf('.icon-btn'), '0px', 'buttons')
+  assert.equal(await radiusOf('.swatch'), '0px', 'colour dots')
+  assert.equal(await radiusOf('.switch'), '0px', 'switches')
+  assert.equal((await set('appearance', 'tab_radius', 'round')).ok, true)
+  await until(async () => (await radiusOf('.pill')) === '999px', 'original again')
+})
+
 test('tab radius takes any pixel value, the slider writes a number', async () => {
   assert.equal((await set('appearance', 'tab_radius', 14)).ok, true)
   await until(() => root(() => document.documentElement.style.getPropertyValue('--radius-tab') === '14px'), '14px')

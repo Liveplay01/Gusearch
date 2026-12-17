@@ -22,7 +22,7 @@ const EDGE = 8 // a menu keeps this far from the window edge
 export function mountMenus(gus: Gus): void {
   let cur: Session | null = null
 
-  const itemsOf = (panel: HTMLElement): HTMLButtonElement[] => [...panel.querySelectorAll<HTMLButtonElement>(':scope > .ctx-item:not(:disabled)')]
+  const itemsOf = (panel: HTMLElement): HTMLButtonElement[] => [...panel.querySelectorAll<HTMLButtonElement>(':scope > .ctx-item:not(:disabled), :scope > .ctx-tiles > .ctx-item:not(:disabled)')]
   const activePanel = (s: Session): HTMLElement => s.panels.find((p) => p.contains(document.activeElement)) ?? s.panels[s.panels.length - 1]!
 
   function close(id: number | null): void {
@@ -75,7 +75,8 @@ export function mountMenus(gus: Gus): void {
     panel.setAttribute('role', 'menu')
     panel.tabIndex = -1
     if (minWidth) panel.style.minWidth = `${minWidth}px`
-    if (nodes.some((n) => n.type === 'checkbox' || n.type === 'radio')) panel.dataset.marks = ''
+    if (nodes.some((n) => !n.tile && (n.type === 'checkbox' || n.type === 'radio'))) panel.dataset.marks = ''
+    let tiles: HTMLElement | null = null
     for (const n of nodes) {
       if (n.type === 'separator') {
         const sep = document.createElement('div')
@@ -93,11 +94,21 @@ export function mountMenus(gus: Gus): void {
       if (n.type === 'checkbox' || n.type === 'radio') b.setAttribute('aria-checked', String(n.checked))
       const mark = document.createElement('span')
       mark.className = 'ctx-mark'
-      if (n.type === 'checkbox' && n.checked) mark.append(icon('check', 'ctx-check'))
+      if (!n.tile && n.type === 'checkbox' && n.checked) mark.append(icon('check', 'ctx-check'))
       const label = document.createElement('span')
       label.className = 'ctx-label'
       label.textContent = translateCurrent(n.label)
-      b.append(mark, label)
+      if (n.tile) {
+        // large buttons side by side: a round symbol, the name, the state
+        b.classList.add('ctx-tile')
+        const dot = document.createElement('span')
+        dot.className = 'ctx-dot'
+        dot.append(icon(n.tile, ''))
+        const state = document.createElement('span')
+        state.className = 'ctx-state'
+        state.textContent = translateCurrent(n.sub ?? '')
+        b.append(dot, label, state)
+      } else b.append(mark, label)
       if (n.accel) { const a = document.createElement('span'); a.className = 'ctx-accel'; a.textContent = n.accel; b.append(a) }
       if (n.submenu) {
         b.setAttribute('aria-haspopup', 'menu')
@@ -112,7 +123,9 @@ export function mountMenus(gus: Gus): void {
         if (n.submenu) { openSub(s, b, n.submenu, depth + 1); itemsOf(s.panels[depth + 1]!)[0]?.focus(); return }
         close(n.id)
       })
-      panel.append(b)
+      if (!n.tile) { panel.append(b); continue }
+      if (!tiles) { tiles = document.createElement('div'); tiles.className = 'ctx-tiles'; tiles.setAttribute('role', 'group'); panel.append(tiles) }
+      tiles.append(b)
     }
     return panel
   }
@@ -133,10 +146,11 @@ export function mountMenus(gus: Gus): void {
       case 'End': go(-1); break
       case 'ArrowRight': {
         const f = document.activeElement as HTMLElement | null
-        if (f?.getAttribute('aria-haspopup')) f.click()
+        if (f?.classList.contains('ctx-tile')) go(at + 1)
+        else if (f?.getAttribute('aria-haspopup')) f.click()
         break
       }
-      case 'ArrowLeft': if (s.panels.length > 1) { const op = s.openers[s.panels.length - 2]; closeFrom(s, s.panels.length - 1); op?.focus() } break
+      case 'ArrowLeft': if (document.activeElement?.classList.contains('ctx-tile')) go(at - 1); else if (s.panels.length > 1) { const op = s.openers[s.panels.length - 2]; closeFrom(s, s.panels.length - 1); op?.focus() } break
       case 'Tab': close(null); break
       case 'Enter': case ' ': { const f = document.activeElement; if (f instanceof HTMLElement && f.classList.contains('ctx-item')) f.click(); break }
       default: handled = false

@@ -11,7 +11,7 @@ export type PreviewInput = Pick<BlockInfo, 'id' | 'type' | 'command' | 'slot' | 
 
 const PART_AT: Record<string, [At, Scene]> = {
   'ui-sidebar-toggle': ['sidebtn', 'sidebar'], 'ui-back': ['back', 'back'], 'ui-forward': ['fwd', 'forward'], 'ui-reload': ['reload', 'reload'], 'ui-address': ['address', 'address'],
-  'ui-notes': ['notes', 'panel'], 'ui-bookmark': ['star', 'star'], 'ui-menu': ['menu', 'panel'], 'ui-spaces': ['spaces', 'spaces'], 'ui-profile': ['profile', 'spaces'],
+  'ui-notes': ['notes', 'panel'], 'ui-bookmark': ['star', 'star'], 'ui-menu': ['menu', 'panel'], 'ui-downloads': ['menu', 'panel'], 'ui-spaces': ['spaces', 'spaces'], 'ui-profile': ['profile', 'spaces'],
   'ui-pins': ['pins', 'pin'], 'ui-tabs': ['tabs', 'tabadd'], 'ui-new-note': ['newnote', 'panel'], 'ui-status': ['stretch', 'press'], 'ui-settings': ['settings', 'panel'],
 }
 const COMMAND_SCENE: Record<string, Scene> = {
@@ -30,6 +30,7 @@ const TEXTS: Record<string, [string, string]> = {
   'ui-address': ['Hier tippst du Adressen und Suchbegriffe. Auch Seitensuche und Fragen nach Berechtigungen erscheinen hier.', 'Type addresses and searches here. Find in page and permission questions appear here too.'],
   'ui-notes': ['Öffnet deine Notizen zu dieser Seite und die markierten Textstellen.', 'Opens your notes for this page and the passages you marked.'],
   'ui-bookmark': ['Speichert die Seite als Lesezeichen. Ein gefüllter Stern heißt: schon gespeichert.', 'Saves the page as a bookmark. A filled star means it is saved already.'],
+  'ui-downloads': ['Erscheint, sobald etwas lädt. Ein Ring zeigt den Fortschritt; ein Klick zeigt die Downloads.', 'Appears once something downloads. A ring shows the progress; a click lists the downloads.'],
   'ui-menu': ['Das Drei-Punkte-Menü mit neuem Tab, Verlauf, Zoom, Drucken und Einstellungen.', 'The three-dot menu with new tab, history, zoom, print and settings.'],
   'ui-spaces': ['Wechselt zwischen Spaces: getrennte Sätze von Tabs, etwa für Arbeit und Privates.', 'Switches between spaces: separate sets of tabs, say for work and private things.'],
   'ui-profile': ['Zeigt, in welchem Space du bist, und wechselt ihn ohne Neustart.', 'Shows which space you are in and switches it without a restart.'],

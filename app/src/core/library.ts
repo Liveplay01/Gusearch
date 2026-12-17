@@ -24,7 +24,7 @@ const TABLES: Record<Cat, Table> = {
     ['Tabs & Spaces', [['new-tab-button', 'Neuer Tab'], ['reopen-button', 'Tab zurück'], ['pin-button', 'Anpinnen'], ['private-button', 'Privater Tab'],
       ['prev-space-button', 'Space davor'], ['next-space-button', 'Space danach'], ['sidebar-button', 'Seitenleiste'], ['ui-sidebar-toggle', 'Leiste zurückholen']]],
     ['Notizen & Schutz', [['ui-notes'], ['ui-new-note'], ['vpn-button', 'VPN'], ['clear-history-button', 'Verlauf löschen']]],
-    ['Gusearch selbst', [['ui-menu'], ['ui-settings', 'Einstellungen'], ['settings-button', 'Einstellungen-Knopf'], ['command-bar-button', 'Befehle'],
+    ['Gusearch selbst', [['ui-menu'], ['ui-downloads'], ['ui-settings', 'Einstellungen'], ['settings-button', 'Einstellungen-Knopf'], ['command-bar-button', 'Befehle'],
       ['layout-button', 'Layout'], ['import-button', 'Importieren'], ['config-button', 'Konfig-Datei'], ['profile-button', 'Profilordner']]],
   ],
   areas: [['', [['ui-address'], ['ui-tabs', 'Tab-Liste'], ['ui-pins', 'Pins'], ['ui-profile'], ['ui-spaces'], ['ui-status']]]],

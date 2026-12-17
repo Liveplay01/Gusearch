@@ -14,6 +14,9 @@ function run(args) {
 // One executable does everything: fresh install, update of an older version, uninstall.
 // There is no second wrapper around it: a download that unpacks a copy of itself and starts another
 // setup from %TEMP% looks exactly like a dropper to antivirus heuristics, and it doubled the download.
+// The pictures of the installer pages are drawn fresh (they are not in git).
+execFileSync(require('electron'), [join(root, 'scripts/make-installer-art.cjs')], { cwd: root, stdio: 'inherit' })
+
 run(['--win', 'nsis', '--publish', 'never', ...(azure ? ['--config', 'build/electron-builder.azure.cjs'] : [])])
 
 const manifest = readFileSync(join(release, 'latest.yml'), 'utf8')

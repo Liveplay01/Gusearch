@@ -100,6 +100,7 @@ test('Ctrl+Z takes back a table, a row and a picture', async () => {
 
 test('folder, then delete: asks once, and is final', async () => {
   const id = await h.ui.evaluate(() => document.querySelector('.nb-row[aria-current]').dataset.id)
+  await h.ui.click('#nb-filter')
   await h.ui.click('.nf-add')
   await h.ui.fill('.nf-name', 'Arbeit')
   await h.ui.keyboard.press('Enter')
@@ -116,6 +117,7 @@ test('folder, then delete: asks once, and is final', async () => {
 })
 
 test('a second note, search, and back to the first in the same tab', async () => {
+  await h.ui.click('#nb-filter')
   await h.ui.locator('.nf-item', { hasText: 'Alle Notizen' }).click()
   const before = (await h.tabs()).length
   await h.ui.click('#nb-new')
@@ -159,6 +161,23 @@ test('a passage across a link is marked again after reload; clicking it opens it
   const at = await page().evaluate(() => { const r = document.querySelector('mark').getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } })
   await h.ui.evaluate((p) => window.gus.invoke('test:page-click', p.x, p.y), at)
   await until(() => h.ui.evaluate(() => !document.getElementById('notes-drawer').hidden && document.activeElement?.closest('.note-card')?.querySelector('.note-quote:not([hidden])') !== undefined && document.activeElement?.closest('.note-card') !== null), 'note of the passage opened')
+})
+
+test('a margin note stands beside its passage', async () => {
+  const gap = async () => {
+    const markTop = await page().evaluate(() => document.querySelector('mark').getBoundingClientRect().top)
+    const cardTop = await h.ui.evaluate(() => document.querySelector('.margin-notes .note-card').getBoundingClientRect().top - document.getElementById('stage').getBoundingClientRect().top)
+    const zoom = await h.ui.evaluate(() => devicePixelRatio) / await page().evaluate(() => devicePixelRatio) // the shell is drawn smaller than the page
+    return Math.abs((cardTop + 16) * zoom - markTop)
+  }
+  await page().evaluate(() => { document.body.style.paddingTop = '260px'; document.body.style.paddingBottom = '2000px' })
+  await h.ui.evaluate(() => { document.getElementById('notes-close').click() })
+  await wait(300)
+  await h.ui.evaluate(() => document.getElementById('btn-notes').click())
+  await until(async () => await gap() < 3, 'beside the passage')
+  await page().evaluate(() => scrollTo(0, 60))
+  await until(async () => await gap() < 3, 'follows the scroll')
+  await page().evaluate(() => { scrollTo(0, 0); document.body.style.padding = '' })
 })
 
 test('deleting from the drawer removes the mark', async () => {

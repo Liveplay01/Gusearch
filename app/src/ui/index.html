@@ -16,7 +16,8 @@
 <svg width="0" height="0" class="sprite" aria-hidden="true" focusable="false">
   <!-- liquid mode: blur, then cut the alpha hard. Two pills that overlap fuse into one drop (see "liquid" in shell.css) -->
   <filter id="goo-ui" x="-10%" y="-45%" width="120%" height="190%" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceGraphic" stdDeviation="3"/><feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -8"/></filter>
-  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 7h16M7 12h10M10 17h4"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
   <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
   <symbol id="i-minus" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
@@ -85,6 +86,9 @@
   <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></symbol>
   <symbol id="i-reader" viewBox="0 0 24 24"><path d="M4 5h5a3 3 0 0 1 3 3v12a3 3 0 0 0-3-3H4zM20 5h-5a3 3 0 0 0-3 3v12a3 3 0 0 1 3-3h5z"/></symbol>
   <symbol id="i-archive" viewBox="0 0 24 24"><path d="M4 5h16v4H4zM6 9v10h12V9M10 13h4"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 17v-6a6 6 0 0 1 12 0v6M4 17h16M10 20h4"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="3"/><path d="M16 11l5-3v8l-5-3"/></symbol>
+  <symbol id="i-location" viewBox="0 0 24 24"><path d="M12 21s7-6 7-11a7 7 0 0 0-14 0c0 5 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></symbol>
   <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></symbol>
   <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.500 2.500 3.500 5 3.500 8s-1 5.500-3.500 8c-2.500-2.500-3.500-5-3.500-8s1-5.500 3.500-8z"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3"/></symbol>
@@ -160,12 +164,6 @@
           <button class="ghost" id="peek-keep" title="Diese Vorschau als normalen Tab behalten (Strg+Enter)">Als Tab behalten</button>
           <button class="icon-btn sm" id="peek-close" aria-label="Vorschau schließen"><svg class="ico"><use href="#i-x"/></svg></button>
         </div>
-        <div class="perm" id="perm" hidden role="alertdialog" aria-label="Berechtigung angefragt">
-          <svg class="ico" id="perm-ico" aria-hidden="true" hidden><use href="#i-puzzle"/></svg>
-          <span class="perm-text" id="perm-text"></span>
-          <button class="ghost solid" id="perm-allow">Erlauben</button>
-          <button class="ghost" id="perm-deny">Blockieren</button>
-        </div>
         <form class="find" id="find" hidden role="search" aria-label="Auf der Seite suchen">
           <svg class="ico"><use href="#i-search"/></svg>
           <input id="find-input" type="text" maxlength="512" placeholder="Auf der Seite suchen" aria-label="Suchbegriff" autocomplete="off" spellcheck="false">
@@ -180,6 +178,7 @@
 
       <button class="icon-btn" id="btn-notes" aria-label="Notizen zu dieser Seite" aria-pressed="false"><svg class="ico"><use href="#i-note"/></svg></button>
       <button class="icon-btn" id="btn-star" aria-label="Lesezeichen setzen" aria-pressed="false"><svg class="ico"><use href="#i-star"/></svg></button>
+      <button class="icon-btn dl-btn" id="btn-downloads" aria-label="Downloads" aria-haspopup="dialog" aria-expanded="false" data-state="idle" hidden><svg class="dl-ring" viewBox="0 0 28 28" aria-hidden="true"><circle class="dl-track" cx="14" cy="14" r="12.5"/><circle id="dl-level" cx="14" cy="14" r="12.5" pathLength="1"/></svg><svg class="ico dl-ico" viewBox="0 0 24 24" aria-hidden="true"><path class="dl-arrow" d="M12 4v11M7 11l5 5 5-5"/><path d="M5 20h14"/></svg><svg class="ico dl-ok" aria-hidden="true"><use href="#i-check"/></svg><span class="dl-count" id="dl-count"></span></button>
       <button class="icon-btn" id="btn-menu" aria-label="Menü: Verlauf, Downloads und weitere Aktionen" aria-haspopup="menu"><svg class="ico"><use href="#i-more"/></svg></button>
       </div>
       <span class="caption-gap" aria-hidden="true"></span>
@@ -200,15 +199,40 @@
         </footer>
       </aside>
       <div class="note-screen" id="note-screen" data-hook="note-screen" hidden>
-        <nav class="nf" id="nb-folders" aria-label="Ordner" data-hook="note-folders"></nav>
         <aside class="nb" aria-label="Notizbuch" data-hook="notebook">
           <div class="nb-head">
             <input class="field" id="nb-q" type="search" maxlength="200" placeholder="Suchen" aria-label="Notizbuch durchsuchen" autocomplete="off" spellcheck="false">
-            <button type="button" class="icon-btn" id="nb-new" aria-label="Neue Notiz" title="Neue Notiz"><svg class="ico lg"><use href="#i-note-new"/></svg></button>
+            <button type="button" class="note-round" id="nb-filter" popovertarget="nb-folders" aria-label="Nach Ordner filtern" title="Nach Ordner filtern" aria-pressed="false"><svg class="ico"><use href="#i-filter"/></svg></button>
+            <button type="button" class="note-round" id="nb-new" aria-label="Neue Notiz" title="Neue Notiz"><svg class="ico"><use href="#i-plus"/></svg></button>
           </div>
+          <nav class="nf" id="nb-folders" popover aria-label="Ordner" data-hook="note-folders"></nav>
+          <button type="button" class="nb-chip" id="nb-chip" hidden><span></span><svg class="ico"><use href="#i-x"/></svg></button>
           <div class="nb-list" id="nb-list"></div>
         </aside>
         <section class="sheet" aria-label="Notiz" data-hook="sheet">
+          <div class="sheet-top">
+            <select class="field" id="sheet-folder" aria-label="Ordner"></select>
+            <button type="button" class="icon-btn sm" id="sheet-copy" aria-label="Notiz kopieren" title="Notiz kopieren" hidden><svg class="ico"><use href="#i-copy"/></svg></button>
+            <button type="button" class="icon-btn sm" id="sheet-export" aria-label="Als .md exportieren" title="Als .md exportieren" hidden><svg class="ico"><use href="#i-download"/></svg></button>
+            <button type="button" class="ghost" id="sheet-delete" hidden>Löschen</button>
+          </div>
+          <div class="sheet-scroll">
+            <div class="sheet-source" id="sheet-source" hidden>
+              <q class="ff" id="sheet-quote"></q>
+              <div class="sheet-from"><span id="sheet-page"></span><button type="button" class="note-jump" id="sheet-jump">Zur Seite</button></div>
+            </div>
+            <div class="sheet-area" id="sheet-area"></div>
+          </div>
+          <div class="sheet-foot">
+            <span class="tool-group" id="tools-table" role="group" aria-label="Tabelle" hidden>
+              <button type="button" class="ghost" data-tool="table:row">+ Zeile</button>
+              <button type="button" class="ghost" data-tool="table:column">+ Spalte</button>
+              <button type="button" class="ghost" data-tool="table:delete-row">− Zeile</button>
+              <button type="button" class="ghost" data-tool="table:delete-column">− Spalte</button>
+            </span>
+            <time class="sheet-date" id="sheet-date"></time>
+            <output class="sheet-state" id="sheet-state"></output>
+          </div>
           <div class="sheet-tools" id="sheet-tools" role="toolbar" aria-label="Formatierung">
             <select class="field" id="tool-format" aria-label="Absatzformat">
               <option value="p">Text</option><option value="h1">Titel</option><option value="h2">Überschrift</option><option value="blockquote">Zitat</option><option value="pre">Code</option>
@@ -229,29 +253,6 @@
               <button type="button" class="icon-btn sm" data-tool="image:" aria-label="Bild einfügen" title="Bild einfügen"><svg class="ico"><use href="#i-image"/></svg></button>
             </span>
             <input type="file" id="tool-file" accept="image/*" aria-label="Bild einfügen" hidden>
-            <span class="tool-end">
-              <select class="field" id="sheet-folder" aria-label="Ordner"></select>
-              <button type="button" class="icon-btn sm" id="sheet-copy" aria-label="Notiz kopieren" title="Notiz kopieren" hidden><svg class="ico"><use href="#i-copy"/></svg></button>
-              <button type="button" class="icon-btn sm" id="sheet-export" aria-label="Als .md exportieren" title="Als .md exportieren" hidden><svg class="ico"><use href="#i-download"/></svg></button>
-            </span>
-          </div>
-          <div class="sheet-scroll">
-            <time class="sheet-date" id="sheet-date"></time>
-            <div class="sheet-source" id="sheet-source" hidden>
-              <q id="sheet-quote"></q>
-              <button type="button" class="ghost" id="sheet-jump">Zur Seite</button>
-            </div>
-            <div class="sheet-area" id="sheet-area"></div>
-          </div>
-          <div class="sheet-foot">
-            <span class="tool-group" id="tools-table" role="group" aria-label="Tabelle" hidden>
-              <button type="button" class="ghost" data-tool="table:row">+ Zeile</button>
-              <button type="button" class="ghost" data-tool="table:column">+ Spalte</button>
-              <button type="button" class="ghost" data-tool="table:delete-row">− Zeile</button>
-              <button type="button" class="ghost" data-tool="table:delete-column">− Spalte</button>
-            </span>
-            <output class="sheet-state" id="sheet-state"></output>
-            <button type="button" class="ghost" id="sheet-delete" hidden>Löschen</button>
           </div>
         </section>
       </div>
@@ -286,26 +287,26 @@
         <nav class="s-nav" aria-label="Einstellungen">
           <h2><svg class="logo" viewBox="0 0 100 100" aria-hidden="true"><circle class="logo-bg" cx="50" cy="50" r="48"/><circle class="logo-fg" cx="47" cy="45" r="16.2" fill="none" stroke-width="5.2"/><path class="logo-fg" d="M58.6 56.5 71 68" fill="none" stroke-width="5.2" stroke-linecap="round"/></svg>Einstellungen</h2>
           <!-- One page at a time: only the sections of the chosen page are shown (ui.ts reads data-page). -->
-          <label class="s-search"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg><input id="s-search" type="search" placeholder="Einstellung suchen" aria-label="Einstellung suchen" autocomplete="off" spellcheck="false"></label>
-          <a href="#p-allgemein" data-page-go="allgemein"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg>Suche</a>
-          <a href="#p-start" data-page-go="start"><svg class="ico" aria-hidden="true"><use href="#i-home"/></svg>Startseite</a>
-          <a href="#p-tabs" data-page-go="tabs"><svg class="ico" aria-hidden="true"><use href="#i-tabs"/></svg>Tabs</a>
+          <div class="s-find">
+            <label class="s-search"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg><input id="s-search" type="search" placeholder="Suchen" aria-label="Einstellung suchen" autocomplete="off" spellcheck="false"></label>
+            <button class="s-round" id="s-changed" type="button" aria-pressed="false" aria-label="Nur geänderte" title="Nur geänderte"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg></button>
+          </div>
+          <a href="#p-allgemein" data-page-go="allgemein"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg>Suche &amp; Start</a>
+          <a href="#p-tabs" data-page-go="tabs"><svg class="ico" aria-hidden="true"><use href="#i-tabs"/></svg>Tabs &amp; Spaces</a>
           <a href="#p-aussehen" data-page-go="aussehen"><svg class="ico" aria-hidden="true"><use href="#i-brush"/></svg>Aussehen</a>
           <a href="#p-tasten" data-page-go="tasten"><svg class="ico" aria-hidden="true"><use href="#i-keyboard"/></svg>Kürzel</a>
           <hr class="s-sep">
           <a href="#p-datenschutz" data-page-go="datenschutz"><svg class="ico" aria-hidden="true"><use href="#i-shield"/></svg>Datenschutz</a>
           <a href="#p-daten" data-page-go="daten"><svg class="ico" aria-hidden="true"><use href="#i-bookmark"/></svg>Ablage</a>
-          <a href="#p-import" data-page-go="import"><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg>Import &amp; Export</a>
-          <a href="#p-profil" data-page-go="profil"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg>Profile</a>
-          <a href="#p-sync" data-page-go="sync"><svg class="ico" aria-hidden="true"><use href="#i-sync"/></svg>Sync</a>
+          <a href="#p-import" data-page-go="import"><svg class="ico" aria-hidden="true"><use href="#i-sync"/></svg>Import &amp; Sync</a>
           <hr class="s-sep">
-          <a href="#p-erweiterungen" data-page-go="erweiterungen"><svg class="ico" aria-hidden="true"><use href="#i-puzzle"/></svg>Erweiterungen</a>
-          <a href="#p-api" data-page-go="api"><svg class="ico" aria-hidden="true"><use href="#i-code"/></svg>KI</a>
-          <a href="#p-erweitert" data-page-go="erweitert"><svg class="ico" aria-hidden="true"><use href="#i-sliders"/></svg>Erweitert</a>
-          <a href="#p-ueber" data-page-go="ueber"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg>Über</a>
+          <a href="#p-erweiterungen" data-page-go="erweiterungen"><svg class="ico" aria-hidden="true"><use href="#i-puzzle"/></svg>Erweiterungen &amp; KI</a>
+          <a href="#p-ueber" data-page-go="ueber"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg>Über &amp; Erweitert</a>
         </nav>
         <div class="s-main" id="s-main">
-          <!-- Hints live in <small> and show as a tooltip on hover (extras.ts marks them .hint). Rarely used rows sit in <details class="more">. -->
+          <!-- Picture of the shell beside "Aussehen" (extras.ts draws it). Decoration: every value it shows also stands in the cards. -->
+          <div class="s-preview" id="s-preview" aria-hidden="true"></div>
+          <!-- Every section is one card. Hints live in <small> under the label. Rarely used rows sit in <details class="more">. -->
           <section id="s-suche" data-page="allgemein">
             <h3>Suche</h3>
             <div class="row stack"><div class="lbl"><b>Suchmaschine <span class="cur" id="engine-name"></span></b><small id="engine-msg"></small></div>
@@ -323,7 +324,7 @@
               <button class="switch" role="switch" aria-checked="false" aria-label="Seiten automatisch übersetzen" data-set="search.auto_translate" data-bool></button></div>
           </section>
 
-          <section id="s-start" data-page="start">
+          <section id="s-start" data-page="allgemein">
             <h3>Startseite</h3>
             <div class="row stack"><div class="lbl"><b>Hintergrund</b><small id="start-msg"></small></div>
               <div class="inline"><div class="chips" id="start-bg" role="group" aria-label="Hintergrund"></div>
@@ -383,7 +384,7 @@
               <div class="inline"><input class="field" id="space-new" type="text" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Name" aria-label="Name des neuen Space"><button class="icon-btn sm" id="space-add" aria-label="Space anlegen" title="Space anlegen"><svg class="ico"><use href="#i-plus"/></svg></button></div></div>
           </section>
 
-          <section id="s-profil" data-page="profil">
+          <section id="s-profil" data-page="import">
             <h3>Profile</h3>
             <p class="lede">Eigene Cookies, Erweiterungen und Verlauf je Profil. Beim Wechseln übernimmt das andere Profil das Fenster, laufende Downloads brechen ab.</p>
             <div id="profile-list"></div>
@@ -435,15 +436,17 @@
           </section>
 
           <section id="s-aussehen" data-page="aussehen">
-            <h3>Aussehen</h3>
-            <div class="row stack"><div class="lbl"><b>Look</b><small>Ändert mehrere Werte auf einmal. Danach lässt sich alles einzeln anpassen</small></div>
-              <div class="w-looks" id="looks-pick" role="group" aria-label="Look"></div></div>
+            <h3>Farbe</h3>
+            <div class="row"><div class="lbl"><b>Design würfeln</b><small>Mischt Farben, Ecken, Material und Anordnung zufällig. „Zurück“ holt das Design davor zurück</small></div>
+              <div class="inline"><button class="ghost" id="look-roll">Würfeln</button><button class="ghost" id="look-undo" disabled>Zurück</button><button class="ghost" id="look-reset">Original</button></div></div>
+            <div class="row"><div class="lbl"><b>Design teilen</b><small>Speichert dein Design als Datei, die andere importieren können</small></div>
+              <div class="inline"><button class="ghost" id="look-export">Exportieren</button><button class="ghost" id="look-import">Importieren</button></div></div>
             <div class="row"><div class="lbl"><b>Farbschema</b></div>
-              <div class="seg icons" role="group" aria-label="Farbschema" data-set="appearance.theme">
-                <button data-v="light" aria-label="Hell" title="Hell"><svg class="ico"><use href="#i-sun"/></svg></button>
-                <button data-v="dark" aria-label="Dunkel" title="Dunkel"><svg class="ico"><use href="#i-moon"/></svg></button>
-                <button data-v="system" aria-label="System" title="System: folgt Windows"><svg class="ico"><use href="#i-monitor"/></svg></button>
-                <button data-v="schedule" aria-label="Zeitplan" title="Zeitplan: dunkel nur zu bestimmten Zeiten"><svg class="ico"><use href="#i-clock"/></svg></button></div></div>
+              <div class="seg" role="group" aria-label="Farbschema" data-set="appearance.theme">
+                <button data-v="light" aria-label="Hell">Hell</button>
+                <button data-v="dark" aria-label="Dunkel">Dunkel</button>
+                <button data-v="system" aria-label="System" title="System: folgt Windows">System</button>
+                <button data-v="schedule" aria-label="Zeitplan" title="Zeitplan: dunkel nur zu bestimmten Zeiten">Zeitplan</button></div></div>
             <div class="row" id="sched-row"><div class="lbl"><b>Dunkel von … bis</b><small id="sched-msg"></small></div>
               <div class="inline"><input class="field time" type="time" aria-label="Dunkel ab" data-set="appearance.dark_from" data-msg="sched-msg"><span aria-hidden="true">bis</span><input class="field time" type="time" aria-label="Dunkel bis" data-set="appearance.dark_until" data-msg="sched-msg"></div></div>
             <div class="row"><div class="lbl"><b>Akzentfarbe</b><small>Die Oberfläche bleibt schwarz und weiß. Der Akzent färbt nur Besonderes: Logo, Ladebalken, Lesezeichen</small></div>
@@ -465,12 +468,16 @@
                 <button class="ghost" id="accent-pop-close">Fertig</button>
               </div>
             </div>
+          </section>
+
+          <section id="s-fenster" data-page="aussehen">
+            <h3>Fenster</h3>
             <div class="row"><div class="lbl"><b>Tabs und Seitenleiste</b><small>Links, rechts, kompakt oder oben als Tableiste. Ein- und ausblenden mit <kbd data-key="toggle_sidebar"></kbd></small></div>
-              <div class="seg icons" role="group" aria-label="Seitenleiste" data-set="appearance.layout">
-                <button data-v="left" aria-label="Links" title="Links"><svg class="ico"><use href="#i-panel"/></svg></button>
-                <button data-v="right" aria-label="Rechts" title="Rechts"><svg class="ico flip"><use href="#i-panel"/></svg></button>
-                <button data-v="compact" aria-label="Kompakt" title="Kompakt: nur Symbole"><svg class="ico"><use href="#i-side-compact"/></svg></button>
-                <button data-v="top" aria-label="Oben" title="Oben: Tabs nebeneinander"><svg class="ico"><use href="#i-side-top"/></svg></button></div></div>
+              <div class="seg" role="group" aria-label="Seitenleiste" data-set="appearance.layout">
+                <button data-v="left" aria-label="Links">Links</button>
+                <button data-v="right" aria-label="Rechts">Rechts</button>
+                <button data-v="compact" aria-label="Kompakt" title="Kompakt: nur Symbole">Kompakt</button>
+                <button data-v="top" aria-label="Oben" title="Oben: Tabs nebeneinander">Oben</button></div></div>
             <div class="row"><div class="lbl"><b>Fenstermaterial</b><small>Aero: milchig-glasig. Mica: ruhige Systemfarbe. Acrylic: stärkere Tiefe</small></div>
               <div class="seg" role="group" aria-label="Fenstermaterial" data-set="appearance.style">
                 <button data-v="solid">Fest</button><button data-v="aero">Aero</button><button data-v="mica">Mica</button><button data-v="acrylic">Acrylic</button></div></div>
@@ -479,17 +486,20 @@
             <div class="row"><div class="lbl"><b>Größe</b><small>Skaliert die ganze Oberfläche, nicht die Webseiten</small></div>
               <div class="seg" role="group" aria-label="Größe" data-set="appearance.ui_scale" data-num>
                 <button data-v="80">80</button><button data-v="90">90</button><button data-v="100">100</button><button data-v="115">115</button><button data-v="130">130</button></div></div>
-            <details class="more"><summary>Mehr</summary>
+          </section>
+
+          <section id="s-form" data-page="aussehen">
+              <h3>Form und Verhalten</h3>
               <div class="row"><div class="lbl"><b>Höhe</b><small>Höhe von Leisten, Tabs und Feldern</small></div>
                 <div class="seg" role="group" aria-label="Höhe" data-set="appearance.density">
                   <button data-v="compact">Niedrig</button><button data-v="normal">Normal</button><button data-v="roomy">Hoch</button></div></div>
-              <div class="row"><div class="lbl"><b>Tab-Form</b><small>Wie stark Tabs und Felder abgerundet sind. Stufenlos mit dem Regler darunter</small></div>
-                <div class="seg icons" role="group" aria-label="Tab-Form" data-set="appearance.tab_radius">
+              <div class="row"><div class="lbl"><b>Eckenform</b><small>Gilt für alles: Tabs, Knöpfe, Felder, Fenster. Stufenlos mit dem Regler darunter</small></div>
+                <div class="seg icons" role="group" aria-label="Eckenform" data-set="appearance.tab_radius">
                   <button data-v="pill" aria-label="Pille" title="Pille"><i class="shape"></i></button>
                   <button data-v="round" aria-label="Rund" title="Rund"><i class="shape"></i></button>
                   <button data-v="square" aria-label="Eckig" title="Eckig"><i class="shape"></i></button></div></div>
               <div class="row"><div class="lbl"><label for="radius-range"><b>Rundung</b></label><small data-live><span id="radius-val">10 px</span></small></div>
-                <input type="range" class="range" id="radius-range" min="0" max="24" step="1" aria-label="Rundung der Tabs in Pixel"></div>
+                <input type="range" class="range" id="radius-range" min="0" max="24" step="1" aria-label="Rundung aller Ecken"></div>
               <div class="row"><div class="lbl"><b>Akzent von der Seite</b><small>Folgt der Farbe, die eine Webseite für sich angibt (theme-color). Ohne Angabe gilt deine Akzentfarbe</small></div>
                 <button class="switch" role="switch" aria-checked="false" aria-label="Akzent von der Seite" data-set="appearance.accent_from_page" data-bool></button></div>
               <div class="row"><div class="lbl"><b>Verlauf in der Seitenleiste</b><small>Färbt die Seitenleiste sanft mit dem Akzent. Folgt dem Space</small></div>
@@ -510,7 +520,6 @@
                 <button class="switch" role="switch" aria-checked="false" aria-label="Adressleiste beim Scrollen ausblenden" data-set="appearance.scroll_hide_bar" data-bool></button></div>
               <div class="row"><div class="lbl"><b>Immersive Modus</b><small>Die gesamte UI (Leisten, Seitenleiste, Fensterknöpfe) blendet sich aus. Am Fensterrand mit der Maus holt man sie wieder zurück</small></div>
                 <button class="switch" role="switch" aria-checked="false" aria-label="Immersive Modus" data-set="appearance.immersive" data-bool></button></div>
-            </details>
           </section>
 
           <section id="s-bausteine" data-page="aussehen">
@@ -563,12 +572,16 @@
               <div class="row stack"><label class="lbl" for="proxy-url"><b>Proxy</b><small id="proxy-msg">Leer: System-Proxy</small></label>
                 <input class="field" id="proxy-url" type="text" spellcheck="false" autocomplete="off" placeholder="socks5://127.0.0.1:9050" data-set="privacy.proxy" data-msg="proxy-msg"></div>
             </details>
+          </section>
+
+          <section id="s-spuren" data-page="datenschutz">
+            <h3>Rechte und Verlauf</h3>
             <div id="perm-list"></div>
             <div class="row"><div class="lbl"><b>Verlauf</b><small id="hist-msg"></small></div>
               <button class="ghost" id="hist-clear"><svg class="ico"><use href="#i-trash"/></svg>Löschen</button></div>
           </section>
 
-          <section id="s-sync" data-page="sync">
+          <section id="s-sync" data-page="import">
             <h3>Sync</h3>
             <p class="lede">Ende-zu-Ende verschlüsselt. Braucht einen eigenen Server (<code>docs/11-sync.md</code>).</p>
             <div id="sync-off">
@@ -621,7 +634,7 @@
             <div class="row"><div class="lbl"><b>Updates</b><small id="ext-update-msg">Sucht jetzt einmal nach neuen Versionen</small></div><button class="ghost" type="button" id="ext-update">Nach Updates suchen</button></div>
           </section>
 
-          <section id="s-api" data-page="api">
+          <section id="s-api" data-page="erweiterungen">
             <h3>KI und Skripte</h3>
             <div class="row"><div class="lbl"><b>Lokale Schnittstelle</b><small>REST und MCP, nur auf 127.0.0.1 und mit Schlüssel. Private Tabs bleiben unsichtbar</small></div>
               <button class="switch" role="switch" aria-checked="false" aria-label="Lokale Schnittstelle" data-set="api.enabled" data-bool></button></div>
@@ -636,7 +649,7 @@
             </div>
           </section>
 
-          <section id="s-anpassen" data-page="erweitert">
+          <section id="s-anpassen" data-page="ueber">
             <h3>Erweitert</h3>
             <div class="row"><div class="lbl"><b>custom.css</b><small>Eigenes CSS, wird nach dem Theme geladen und überschreibt alles. Regeln pro Website stehen in <code>config.toml</code> unter <code>[[sites]]</code></small></div>
               <button class="ghost" id="css-open">Bearbeiten</button></div>
@@ -691,13 +704,29 @@
   <!-- Drag to change the width of the sidebar; double click resets it. -->
   <div class="side-resize panel-resize" id="panel-resize" role="separator" aria-orientation="vertical" aria-label="Breite der Erweiterungsleiste ändern" tabindex="0" hidden></div>
   <div class="side-resize" id="side-resize" role="separator" aria-orientation="vertical" aria-label="Breite der Seitenleiste ändern" tabindex="0"></div>
-      <div class="toast" id="toast" hidden role="status">
-  <span class="toast-text" id="toast-text"></span>
-  <span class="toast-bar" id="toast-bar" hidden><span id="toast-fill"></span></span>
-  <button class="ghost" id="toast-pause" hidden>Pausieren</button>
-          <button class="ghost" id="toast-cancel" hidden>Abbrechen</button>
-  <button class="ghost" id="toast-reveal" hidden>Im Ordner zeigen</button>
-</div>
+  <div class="card-float toast" id="toast" hidden role="status">
+    <span class="msg-tile" aria-hidden="true"><svg class="ico lg"><use id="toast-ico" href="#i-info"/></svg></span>
+    <span class="toast-text" id="toast-text"></span>
+    <span class="msg-actions">
+      <button class="ghost" id="toast-pause" hidden>Pausieren</button>
+      <button class="ghost" id="toast-cancel" hidden>Abbrechen</button>
+      <button class="ghost solid" id="toast-reveal" hidden>Im Ordner zeigen</button>
+    </span>
+    <span class="toast-bar" id="toast-bar" hidden><span id="toast-fill" data-fill></span></span>
+  </div>
+  <div class="card-float perm" id="perm" hidden role="alertdialog" aria-label="Berechtigung angefragt">
+    <span class="msg-tile" aria-hidden="true"><svg class="ico lg"><use id="perm-ico" href="#i-info"/></svg></span>
+    <span class="perm-main"><span class="perm-origin" id="perm-origin"></span><span class="perm-text" id="perm-text"></span></span>
+    <span class="msg-actions">
+      <button class="ghost" id="perm-deny">Blockieren</button>
+      <button class="ghost solid" id="perm-allow">Erlauben</button>
+    </span>
+  </div>
+  <div class="card-float dl-panel" id="dl-panel" hidden role="dialog" aria-label="Downloads">
+    <b>Downloads</b>
+    <ul id="dl-list"></ul>
+    <button type="button" class="ghost" id="dl-all">Alle Downloads</button>
+  </div>
   <div class="tip" id="tip" role="tooltip" hidden></div>
 
   <div class="overlay" id="overlay" hidden>
@@ -725,8 +754,8 @@
       </section>
       <section class="w-step" data-step="7" hidden>
         <h2>Wie soll es aussehen?</h2>
-        <p class="w-lede">Ein Klick ändert alles auf einmal. Feinheiten findest du später unter Einstellungen, Aussehen.</p>
-        <div class="w-looks" id="w-looks" role="group" aria-label="Look"></div>
+        <p class="w-lede">Würfle, um zu sehen, was alles geht. Feinheiten findest du später unter Einstellungen, Aussehen.</p>
+        <div class="w-looks" role="group" aria-label="Design"><button type="button" id="w-roll"><b>Würfeln</b><small>Ein zufälliges Design</small></button><button type="button" id="w-original"><b>Original</b><small>Hell, warm, rund</small></button></div>
       </section>
       <div class="pop-foot w-foot">
         <button class="ghost" id="w-skip">Überspringen</button>

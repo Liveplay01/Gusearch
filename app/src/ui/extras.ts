@@ -7,13 +7,14 @@ import { displayUrl } from '../core/address.ts'
 import { copyToClipboard } from '../core/clipboard.ts'
 import { ENGINES, engineByUrl } from '../core/engines.ts'
 import { MAX_START_LINKS, normalizeLinkUrl } from '../core/start.ts'
-import { LOOKS } from '../core/looks.ts'
+import { ORIGINAL_LOOK, randomLook, type LookSet } from '../core/looks.ts'
 import { mountTour, STATIONS } from './tour.ts'
 import { isHex, PRESETS } from '../core/color.ts'
 import { repairHasWork, repairNeedsFix } from '../core/repair.ts'
 import type { ApiInfo, ConfigState, DefaultBrowserState, ProfileState, RepairId, RepairState, Shelf, ShelfItem, StartData, StartLink, UpdateState } from '../shared/types.ts'
 import { float } from './float.ts'
 import { translateCurrent } from './i18n.ts'
+import { drawBrowser } from './preview.ts'
 import { PANEL_SNAPS, SIDEBAR_SNAPS, snap } from '../core/geometry.ts'
 
 export type Ctx = {
@@ -46,30 +47,6 @@ export function mountExtras(ctx: Ctx) {
   const dateLocale = () => cfg()?.config.appearance.language === 'en' ? 'en-US' : 'de-DE'
   const accentHex = (): string => { const a = cfg()?.config.appearance.accent; return a && isHex(a) ? a : PRESETS[a ?? ''] ?? PRESETS.orange! }
 
-  // ───── Look-Vorschau beim Überfahren ─────
-  let previewSeq = 0
-  let previewBase: Record<string, unknown> | null = null
-
-  function cfgPath(path: string): unknown {
-    const c = cfg()
-    if (!c) return undefined
-    const [s, k] = path.split('.') as [string, string]
-    return (c.config as unknown as Record<string, Record<string, unknown>>)[s]?.[k]
-  }
-  function applyLookTmp(look: (typeof LOOKS)[number]): void {
-    const seq = ++previewSeq
-    previewBase = {}
-    for (const [sec, key] of look.set) previewBase![`${sec}.${key}`] = cfgPath(`${sec}.${key}`)
-    for (const [sec, key, val] of look.set) { if (seq !== previewSeq) return; void gus.invoke('config:set', sec, key, val) }
-  }
-  function revertLookTmp(): void {
-    const base = previewBase
-    previewBase = null
-    if (!base) return
-    const seq = ++previewSeq
-    for (const [path, val] of Object.entries(base)) { if (seq !== previewSeq) return; const [s, k] = path.split('.') as [string, string]; void gus.invoke('config:set', s, k, val) }
-  }
-
   const linkTo = (node: HTMLElement, url: string, always = false): void => {
     node.addEventListener('click', (e) => void gus.invoke('nav:go', url, always || e.ctrlKey || e.metaKey))
     node.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault() }) // no autoscroll cursor
@@ -79,17 +56,15 @@ export function mountExtras(ctx: Ctx) {
   // ───── settings: one page at a time ─────
   let page: Page = 'allgemein'
   let hintN = 0
-  // ───── hints: the grey line under a label shows only on hover (or focus of the row's control), live status lines (with an id) stay visible ─────
+  // ───── hints: the grey line under a label; live status lines (with an id) already are tied to their control ─────
   document.querySelectorAll<HTMLElement>('#settings .row .lbl > small:not([id]):not([data-live]):not(.bad)').forEach((sm) => {
-    sm.classList.add('hint')
-    sm.id ||= `hint-${hintN++}`
+    sm.id = `hint-${hintN++}`
     sm.closest('.row')?.querySelector<HTMLElement>('[data-set], button, input, select')?.setAttribute('aria-describedby', sm.id) // screen readers and keyboard users get the hint with the control
-    const ic = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-    ic.setAttribute('class', 'ico hint-ico')
-    ic.setAttribute('aria-hidden', 'true')
-    ic.innerHTML = '<use href="#i-info"/>'
-    sm.parentElement!.querySelector('b')?.append(ic)
   })
+  // ───── the drawn browser beside "Aussehen": shell.css reshapes it from the same attributes the shell itself carries ─────
+  const preview = drawBrowser()
+  preview.dataset.scene = 'style'
+  $('s-preview').append(preview)
   // ───── settings search: typing shows every matching row of every page, so nobody has to know which page holds it ─────
   const sq = $<HTMLInputElement>('s-search')
   const sections = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('#s-main > section')]
@@ -99,10 +74,13 @@ export function mountExtras(ctx: Ctx) {
     $('settings').removeAttribute('data-searching')
     $('s-none').hidden = true
   }
+  const changed = $('s-changed') // "Nur geänderte": the same filter, fed by the data-changed marks of ui.ts renderSettings
+  const onlyChanged = (): boolean => changed.getAttribute('aria-pressed') === 'true'
   function filterSettings(): void {
     const q = sq.value.trim().toLowerCase()
+    const only = onlyChanged()
     clearFilter()
-    if (!q) { showPage(page); return }
+    if (!q && !only) { showPage(page); return }
     $('settings').setAttribute('data-searching', '')
     document.querySelectorAll<HTMLDetailsElement>('#s-main details:not([open])').forEach((d) => { d.open = true; d.setAttribute('data-auto', '') }) // rows in a closed "Mehr" would count as hidden
     document.querySelectorAll('#settings [data-page-go]').forEach((a) => a.removeAttribute('aria-current'))
@@ -115,7 +93,7 @@ export function mountExtras(ctx: Ctx) {
       let hit = false
       for (const r of rows) {
         const t = text(r)
-        const ok = words.every((w) => t.includes(w) || (s.querySelector('h3')?.textContent ?? '').toLowerCase().includes(w))
+        const ok = (!only || r.hasAttribute('data-changed')) && words.every((w) => t.includes(w) || (s.querySelector('h3')?.textContent ?? '').toLowerCase().includes(w))
         if (ok) hit = true; else r.setAttribute('data-nomatch', '')
       }
       if (!hit) s.setAttribute('data-nomatch', '')
@@ -127,18 +105,26 @@ export function mountExtras(ctx: Ctx) {
   sq.addEventListener('input', filterSettings)
   sq.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (sq.value) { sq.value = ''; filterSettings() } else sq.blur() } }) // first Escape clears, second leaves the field, the next one closes the settings
 
+  changed.addEventListener('click', () => { changed.setAttribute('aria-pressed', String(!onlyChanged())); filterSettings() })
+
+  // Former pages that now are a card on another one: menus and commands still ask for them by name.
+  const CARD: Partial<Record<Page, [Page, string]>> = { start: ['allgemein', 's-start'], profil: ['import', 's-profil'], sync: ['import', 's-sync'], api: ['erweiterungen', 's-api'], erweitert: ['ueber', 's-anpassen'] }
+
   function showPage(p: string): void {
-    if (sq.value) { sq.value = ''; clearFilter() }
-    page = (PAGES as readonly string[]).includes(p) ? (p as Page) : 'allgemein'
+    if (sq.value || onlyChanged()) { sq.value = ''; changed.setAttribute('aria-pressed', 'false'); clearFilter() }
+    const asked = (PAGES as readonly string[]).includes(p) ? (p as Page) : 'allgemein'
+    const [to, card] = CARD[asked] ?? [asked]
+    page = to
+    $('settings').dataset.at = page
     document.querySelectorAll<HTMLElement>('#s-main > section').forEach((s) => { s.hidden = s.dataset.page !== page })
     document.querySelectorAll<HTMLElement>('#settings [data-page-go]').forEach((a) => { if (a.dataset.pageGo === page) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current') })
     $('s-main').scrollTop = 0
     ctx.syncSegs()
-    if (page === 'api') void renderApi()
-    if (page === 'import') void renderImport()
-    if (page === 'start') void renderStartSettings()
-    if (page === 'profil') renderProfiles()
+    if (page === 'erweiterungen') void renderApi()
+    if (page === 'import') { void renderImport(); renderProfiles() }
+    if (page === 'allgemein') void renderStartSettings()
     if (page === 'ueber') void loadAbout()
+    if (card) $(card).scrollIntoView({ behavior: 'instant', block: 'start' })
   }
   $('settings').addEventListener('click', (e) => {
     const a = (e.target as HTMLElement).closest<HTMLElement>('[data-page-go]')
@@ -428,7 +414,6 @@ export function mountExtras(ctx: Ctx) {
   const LAST = TOUR + 2
   const wStep = { n: 1 }
   const wPicked = new Set<string>()
-  let wLook = ''
   let wBusy = false
   let tour: ReturnType<typeof mountTour> | null = null
   function wShow(n: number): void {
@@ -467,19 +452,6 @@ export function mountExtras(ctx: Ctx) {
       })
       return b
     }))
-    $('w-looks').replaceChildren(...LOOKS.map((l) => {
-      const b = el('button', { type: 'button' })
-      b.append(el('b', { textContent: l.name }), el('small', { textContent: l.hint }))
-      b.setAttribute('aria-pressed', String(wLook === l.id))
-      b.addEventListener('mouseenter', () => applyLookTmp(l))
-      b.addEventListener('mouseleave', revertLookTmp)
-      b.addEventListener('click', async () => {
-        wLook = l.id
-        $('w-looks').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)))
-        for (const [sec, key, val] of l.set) await gus.invoke('config:set', sec, key, val)
-      })
-      return b
-    }))
     ctx.setShown(welcome, true)
     void gus.invoke('ui:top', true)
     wShow(1)
@@ -508,14 +480,23 @@ export function mountExtras(ctx: Ctx) {
     }
     wShow(wStep.n + 1)
   }
-  $('looks-pick').replaceChildren(...LOOKS.map((l) => {
-    const b = el('button', { type: 'button', title: l.hint })
-    b.append(el('b', { textContent: l.name }))
-    b.addEventListener('mouseenter', () => applyLookTmp(l))
-    b.addEventListener('mouseleave', revertLookTmp)
-    b.addEventListener('click', async () => { for (const [sec, key, val] of l.set) await gus.invoke('config:set', sec, key, val) })
-    return b
-  }))
+  // ───── Design würfeln, zurück, teilen ─────
+  const undoLooks: LookSet[] = []
+  let looking = false // one look at a time: two half-applied ones would mix
+  async function applyLook(set: LookSet, remember = true): Promise<void> {
+    const c = cfg()
+    if (!c || looking) return
+    looking = true
+    if (remember) undoLooks.push(set.map(([s, k]) => [s, k, (c.config as unknown as Record<string, Record<string, string | number | boolean>>)[s]![k]!]))
+    $<HTMLButtonElement>('look-undo').disabled = !undoLooks.length
+    for (const [s, k, v] of set) await gus.invoke('config:set', s, k, v)
+    looking = false
+  }
+  for (const id of ['look-roll', 'w-roll']) $(id).addEventListener('click', () => void applyLook(randomLook()))
+  for (const id of ['look-reset', 'w-original']) $(id).addEventListener('click', () => void applyLook(ORIGINAL_LOOK))
+  $('look-undo').addEventListener('click', () => { const last = looking ? undefined : undoLooks.pop(); if (last) void applyLook(last, false) })
+  $('look-export').addEventListener('click', () => void gus.invoke('cmd:run', 'export_look'))
+  $('look-import').addEventListener('click', () => void gus.invoke('cmd:run', 'import_look'))
   $('w-next').addEventListener('click', () => void wNext())
   $('w-back').addEventListener('click', () => wShow(Math.max(1, wStep.n - 1)))
   $('w-skip').addEventListener('click', () => wShow(wStep.n <= TOUR ? IMPORT : LAST))
@@ -568,7 +549,7 @@ export function mountExtras(ctx: Ctx) {
   // ───── profiles: each one is its own browser, so the list stays plain and explains the restart ─────
   let profileInfo: ProfileState | null = null
   function renderProfiles(): void {
-    if (!profileInfo) { void gus.invoke<ProfileState>('profile:state').then((s) => { profileInfo = s; if (page === 'profil') renderProfiles() }); return }
+    if (!profileInfo) { void gus.invoke<ProfileState>('profile:state').then((s) => { profileInfo = s; if (page === 'import') renderProfiles() }); return }
     const list = $('profile-list')
     if (list.contains(document.activeElement) && document.activeElement instanceof HTMLInputElement) return // do not rebuild under the cursor
     list.replaceChildren(...profileInfo.list.map((p) => {
@@ -608,7 +589,7 @@ export function mountExtras(ctx: Ctx) {
     renderProfiles()
   })
   void gus.invoke<ProfileState>('profile:state').then((s) => { profileInfo = s })
-  gus.on('profile', (s: ProfileState) => { profileInfo = s; if (page === 'profil') renderProfiles() })
+  gus.on('profile', (s: ProfileState) => { profileInfo = s; if (page === 'import') renderProfiles() })
 
   // ───── about: version, updates, default browser ─────
   let updateInfo: UpdateState | null = null
@@ -760,9 +741,9 @@ export function mountExtras(ctx: Ctx) {
   }
   const textOf = (t: HTMLElement): string => {
     if (t.hasAttribute('title')) { t.dataset.tip = t.getAttribute('title') ?? ''; t.removeAttribute('title') } // the native tooltip would double up
-    return t.dataset.tip || (t.matches('.lbl') ? t.querySelector(':scope > small.hint')?.textContent ?? '' : '') || (t.matches('.icon-btn, .pill, .new-tab') ? t.getAttribute('aria-label') ?? '' : '')
+    return t.dataset.tip || (t.matches('.icon-btn, .pill, .new-tab') ? t.getAttribute('aria-label') ?? '' : '')
   }
-  const TIP_SEL = '[title], [data-tip], .icon-btn, .pill, .new-tab, .lbl:has(> small.hint)'
+  const TIP_SEL = '[title], [data-tip], .icon-btn, .pill, .new-tab'
   const TIP_DELAY = 350 // a label that appears only after a long pause is no label: icons are the thing people hover to learn
   function arm(t: HTMLElement | null, delay: number): void {
     if (t === tipFor) return
@@ -787,7 +768,7 @@ export function mountExtras(ctx: Ctx) {
     }, delay)
   }
   document.addEventListener('mouseover', (e) => { if (e.target instanceof Element) arm(e.target.closest<HTMLElement>(TIP_SEL), performance.now() - tipGone < 500 ? 0 : TIP_DELAY) })
-  document.addEventListener('focusin', (e) => { if (e.target instanceof HTMLElement && e.target.matches(':focus-visible')) arm(e.target.closest<HTMLElement>(TIP_SEL) ?? e.target.closest('.row')?.querySelector<HTMLElement>(':scope > .lbl:has(> small.hint)') ?? null, 0) }) // keyboard users get the name at once
+  document.addEventListener('focusin', (e) => { if (e.target instanceof HTMLElement && e.target.matches(':focus-visible')) arm(e.target.closest<HTMLElement>(TIP_SEL), 0) }) // keyboard users get the name at once
   for (const ev of ['mousedown', 'wheel', 'blur']) window.addEventListener(ev, hideTip, true)
   window.addEventListener('keydown', (e) => { if (e.key !== 'Tab' && e.key !== 'Shift') hideTip() }, true) // Tab moves focus, which shows the next label; any other key dismisses it
   document.addEventListener('mouseleave', hideTip)
@@ -938,8 +919,8 @@ export function mountExtras(ctx: Ctx) {
       if (!dragging) setWidth(c.config.appearance.sidebar_width)
       renderEngines()
       if (ctx.getScreen() === 'settings') {
-        if (page === 'start') void renderStartSettings()
-        if (page === 'api') void renderApi()
+        if (page === 'allgemein') void renderStartSettings()
+        if (page === 'erweiterungen') void renderApi()
         if (sq.value) filterSettings() // rows that were rebuilt keep their filter
       }
     },

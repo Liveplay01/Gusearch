@@ -2,7 +2,7 @@
 .start:has(.widget) { justify-content: safe center; overflow-y: auto; }
 .start:has(.widget) > * { flex-shrink: 0; }
 .start .zone:has(> .widget) { align-items: stretch; width: min(100%, 680px); gap: var(--s3); }
-.widget { display: flex; flex-direction: column; gap: var(--s3); flex: 1 1 calc(50% - var(--s3)); min-width: min(100%, 260px); max-width: 100%; padding: var(--s4); border-radius: 16px; background: var(--soft); text-align: left; }
+.widget { display: flex; flex-direction: column; gap: var(--s3); flex: 1 1 calc(50% - var(--s3)); min-width: min(100%, 260px); max-width: 100%; padding: var(--s4); border-radius: calc(16px * var(--round)); background: var(--soft); text-align: left; }
 .start[data-bg]:not([data-bg='none']) .widget { background: color-mix(in srgb, var(--surface) 90%, transparent); }
 [data-priv] .widget:not([data-w='calendar'], [data-w='countdown']) { display: none; }
 .widget h3 { margin: 0; font-size: var(--t-sm); font-weight: 600; color: var(--text-secondary); }

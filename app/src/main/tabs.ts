@@ -97,6 +97,7 @@ export type TabHost = {
   isBookmarked: (url: string) => boolean
   settingsOpen: () => boolean
   restack?: () => void // views that float above the page go back on top
+  cardRadius?: () => number // corners of the floating preview card, from appearance.tab_radius
   blockedCount?: (wcId: number) => number
   claudeMark?: (wcId: number) => TabInfo['claude']
   notePage?: (id: string) => WebContentsView | undefined // a note tab as a page of its own; undefined: the shell draws it
@@ -1357,7 +1358,7 @@ export class TabManager {
       else if (input.key === 'Enter' && input.control) { e.preventDefault(); this.keepPeek() }
     })
     this.h.win.contentView.addChildView(view)
-    view.setBorderRadius(PAGE_RADIUS)
+    view.setBorderRadius(this.h.cardRadius?.() ?? PAGE_RADIUS)
     this.h.restack?.()
     this.layoutPeek()
     wc.loadURL(this.clean(url)).catch(() => {})

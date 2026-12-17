@@ -2,7 +2,7 @@
 // wears an accent frame. Runs in its own window; talks to main only through window.gus.
 import { partById } from '../core/layout.ts'
 import { CATS, libraryOf, partnersOf, type Entry } from '../core/library.ts'
-import { applyAccent } from './accent.ts'
+import { applyAccent, applyShape } from './accent.ts'
 import { setLanguage, translateCurrent } from './i18n.ts'
 import { mountPreview } from './preview.ts'
 import type { BlockInfo, ConfigState } from '../shared/types.ts'
@@ -111,6 +111,7 @@ function apply(c: ConfigState): void {
   setLanguage(c.config.appearance.language, root)
   root.dataset.theme = c.dark ? 'dark' : 'light'
   applyAccent(root, c.config.appearance.accent, c.dark)
+  applyShape(root, c.config.appearance.tab_radius)
   root.toggleAttribute('data-fast', c.config.appearance.fast_mode)
   blocks = c.blocks
   render()

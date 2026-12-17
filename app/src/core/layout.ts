@@ -32,6 +32,7 @@ export const PARTS: readonly PartDef[] = [
   { id: 'ui-address', icon: 'search', name: 'Adressleiste', description: 'Adresse und Suche, Suche auf der Seite, Berechtigungen. Lässt sich verschieben, nicht ausblenden', el: 'site', slot: 'topbar', order: 40, slots: WIDE, inline: false, locked: true },
   { id: 'ui-notes', icon: 'note', name: 'Notizen', description: 'Notizen zur Seite und Markierungen öffnen', el: 'btn-notes', slot: 'topbar', order: 1550, slots: BARS, inline: true, off: true },
   { id: 'ui-bookmark', icon: 'star', name: 'Lesezeichen-Stern', description: 'Aktuelle Seite als Lesezeichen speichern', el: 'btn-star', slot: 'topbar', order: 1600, slots: BARS, inline: true },
+  { id: 'ui-downloads', icon: 'download', name: 'Download-Knopf', description: 'Erscheint, sobald etwas lädt, ein Ring zeigt den Fortschritt', el: 'btn-downloads', slot: 'topbar', order: 1650, slots: BARS, inline: true },
   { id: 'ui-menu', icon: 'more', name: 'Menü', description: 'Das Drei-Punkte-Menü: neuer Tab, Verlauf, Zoom, Drucken, Einstellungen', el: 'btn-menu', slot: 'topbar', order: 1700, slots: BARS, inline: true },
   { id: 'ui-spaces', icon: 'spaces', name: 'Space-Punkte', description: 'Umschalter zwischen den Spaces', el: 'spaces', slot: 'sidebar', order: 4990, slots: SIDE, inline: true },
   { id: 'ui-profile', icon: 'user', name: 'Space-Name', description: 'Aktueller Space und Wechsel ohne Neustart', el: 'profile-switch', slot: 'sidetop', order: -10, slots: ['sidebar', 'sidetop'], inline: false },

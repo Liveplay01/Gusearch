@@ -5,3 +5,4 @@ lists/*.txt
 lists/engine.bin
 lists/resources.json
 release/
+build/installer-art/

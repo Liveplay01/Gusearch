@@ -1,9 +1,11 @@
 // Gusearch UI: sidebar, topbar, command bar, settings. Vanilla TS; talks to main only through window.gus.
 import { ACTION_LABELS, ACTIONS, type ActionName } from '../core/actions.ts'
+import { defaults } from '../core/config.ts'
 import { fromEvent, label } from '../core/keys.ts'
 import { VPN_COUNTRIES } from '../core/vpn.ts'
 import { isHex, pageAccent, PRESETS } from '../core/color.ts'
-import { applyAccent, mountWheel } from './accent.ts'
+import { applyAccent, applyShape, mountWheel } from './accent.ts'
+import { shapeVars } from '../core/looks.ts'
 import { completeDomain, displayUrl, isOwnPage, isSecure, isLocal, noteIdOf, SETTINGS_URL } from '../core/address.ts'
 import { offersArchive } from '../core/errors.ts'
 import { PARTS, allowedIn, partById, type Zone } from '../core/layout.ts'
@@ -12,6 +14,8 @@ import { folderLook, isUnder, pinTree, type PinNode } from '../core/pins.ts'
 import { FOLDER_ICONS, MAX_ESSENTIALS, type FolderLook, type Pin } from '../core/spaces.ts'
 import { mountExtras } from './extras.ts'
 import { float } from './float.ts'
+import { mountCards } from './cards.ts'
+import { isDownload, mountDownloads } from './dlbutton.ts'
 import { mountAsk } from './ask.ts'
 import { mountMenus } from './menu.ts'
 import { mirrorStore, mountWidgets } from './widgets.ts'
@@ -1147,27 +1151,29 @@ $('find-next').addEventListener('click', () => void gus.invoke('find:next', true
 $('find-prev').addEventListener('click', () => void gus.invoke('find:next', false))
 $('find-close').addEventListener('click', () => void gus.invoke('find:stop'))
 
-// ───── permission prompt (in the topbar: the page covers anything below it) ─────
+// ───── permission prompt: a card that hangs into the page (ui/cards.ts) ─────
 let permId = 0
+let permShownAt = 0
+const PERM_ICONS: Record<string, string> = { notifications: 'i-bell', media: 'i-camera', geolocation: 'i-location', 'display-capture': 'i-monitor' }
 function showPermission(p: PermissionPrompt): void {
-  if (!p.origin) { if (p.id === permId) { permId = 0; renderTopRow() } return }
+  if (!p.origin) { if (p.id === permId) { permId = 0; $('perm').hidden = true } return }
   permId = p.id
-  $('perm-text').textContent = p.install ? p.text : `${p.origin.replace(/^https?:\/\//, '')} möchte ${p.text}`
-  $('perm-ico').toggleAttribute('hidden', !p.install)
+  permShownAt = performance.now()
+  $('perm-origin').textContent = p.install ? '' : p.origin.replace(/^https?:\/\//, '')
+  $('perm-text').textContent = p.install ? p.text : `möchte ${p.text}`
+  $('perm-ico').setAttribute('href', p.install ? '#i-puzzle' : (PERM_ICONS[p.perm ?? ''] ? `#${PERM_ICONS[p.perm ?? '']}` : '#i-info'))
   $('perm').setAttribute('aria-label', p.install ? 'Erweiterung installieren' : 'Berechtigung angefragt')
   $('perm-allow').textContent = p.install ? 'Installieren' : 'Erlauben'
   $('perm-deny').textContent = p.install ? 'Nicht jetzt' : 'Blockieren'
-  renderTopRow()
+  $('perm').hidden = false
   $('perm-deny').focus() // the safe answer is the one under a stray Enter or Space; granting takes a deliberate move
 }
 $('perm').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); answer(false) } })
 function renderTopRow(): void {
-  $('perm').hidden = permId === 0
-  pill.parentElement!.hidden = permId !== 0 || findState.open
-  if (permId !== 0) findForm.hidden = true // the prompt takes its place at once
-  else setShown(findForm, findState.open) // leaving, it floats over the address bar that is already back
+  pill.parentElement!.hidden = findState.open
+  setShown(findForm, findState.open) // leaving, it floats over the address bar that is already back
 }
-const answer = (allow: boolean) => { const id = permId; permId = 0; renderTopRow(); void gus.invoke('permission:answer', id, allow) }
+const answer = (allow: boolean) => { const id = permId; permId = 0; $('perm').hidden = true; void gus.invoke('permission:answer', id, allow) }
 $('perm-allow').addEventListener('click', () => answer(true))
 $('perm-deny').addEventListener('click', () => answer(false))
 gus.on('permission', showPermission)
@@ -1395,13 +1401,14 @@ function applyScreen(ev: ScreenEvent): void {
     void refresh()
   }
   reportRect()
-  paintToast() // the command bar takes the place under the address
+  downloads.close(); cards.paint() // the command bar takes the place under the address
 }
 
 // ───── settings ─────
-function getPath(path: string): unknown {
+const factory = defaults() // what a fresh install has: "Nur geänderte" in the settings compares against it
+function getPath(path: string, from: unknown = cfg!.config): unknown {
   const [s, k] = path.split('.') as [string, string]
-  return (cfg!.config as unknown as Record<string, Record<string, unknown>>)[s]![k]
+  return (from as Record<string, Record<string, unknown>>)[s]![k]
 }
 
 function renderSettings(): void {
@@ -1412,6 +1419,10 @@ function renderSettings(): void {
     else if (el instanceof HTMLInputElement) { if (document.activeElement !== el) el.value = String(v) }
     else if (el instanceof HTMLSelectElement) { if (document.activeElement !== el) el.value = String(v) }
     else el.querySelectorAll<HTMLElement>('[data-v]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === String(v))))
+  })
+  document.querySelectorAll('#settings .row[data-changed]').forEach((row) => row.removeAttribute('data-changed'))
+  document.querySelectorAll<HTMLElement>('#settings .row [data-set]').forEach((el) => {
+    if (String(getPath(el.dataset.set!)) !== String(getPath(el.dataset.set!, factory))) el.closest('.row')!.setAttribute('data-changed', '')
   })
   const autoSleep = cfg.config.tabs.auto_sleep
   for (const id of ['sleep-after-options']) {
@@ -1781,7 +1792,7 @@ Object.values(zones).forEach((zone) => {
 // While arranging, nothing acts: a click on the back button must not go back. A small cross hides the item under the pointer.
 document.addEventListener('click', (e) => { if (arranging() && (e.target as Element).closest?.('[data-item]')) { e.preventDefault(); e.stopPropagation() } }, true)
 document.addEventListener('submit', (e) => { if (arranging()) e.preventDefault() }, true)
-const MOVE_SKIP = '.tab, .tab-group, .pin, .new-tab, #tabs, #spaces button, input, textarea, #site, .toast, .find' // these keep their own double click
+const MOVE_SKIP = '.tab, .tab-group, .pin, .new-tab, #tabs, #spaces button, input, textarea, #site, .card-float, .find' // these keep their own double click
 // A click often wobbles by a few pixels: only a clear pull starts the move.
 const DRAG_THRESHOLD = 24
 let dragStart: { x: number; y: number; el: HTMLElement } | null = null
@@ -2256,8 +2267,6 @@ $('code-toggle').addEventListener('click', () => { const on = !$('settings').has
 twoStep($('hist-clear'), 'Wirklich löschen?', () => void gus.invoke('history:clear').then(() => { $('hist-msg').textContent = 'Verlauf gelöscht' }))
 
 // ───── appearance from config ─────
-const RADIUS: Record<string, string> = { pill: '999px', round: '10px', square: '4px' }
-const radiusCss = (v: string | number): string => typeof v === 'number' ? `${v}px` : RADIUS[v] ?? RADIUS.pill!
 let themeSeen = false // the first config only sets the scheme, it does not fade
 let wheelPreview: string | null = null // colour under the wheel, shown until the saved config catches up
 
@@ -2310,14 +2319,15 @@ function applyAppearance(): void {
   body.dataset.density = a.density
   tabList.setAttribute('aria-orientation', a.layout === 'top' ? 'horizontal' : 'vertical')
   body.dataset.platform = cfg.platform
-  root.style.setProperty('--radius-tab', radiusCss(a.tab_radius))
+  applyShape(root, a.tab_radius)
   reportRect()
 }
 
 // ───── tab radius slider ─────
 const radiusRange = $<HTMLInputElement>('radius-range')
 radiusRange.addEventListener('input', () => { // live while dragging, saved on release
-  root.style.setProperty('--radius-tab', `${radiusRange.value}px`)
+  applyShape(root, Number(radiusRange.value))
+  reportRect()
   $('radius-val').textContent = `${radiusRange.value} px`
 })
 radiusRange.addEventListener('change', () => void gus.invoke('config:set', 'appearance', 'tab_radius', Number(radiusRange.value)))
@@ -2348,9 +2358,19 @@ let toastId = ''
 let toastUndo = false
 let toastOpen = false
 let toastDone = false
+const quiet = new Set<string>() // running downloads whose card has left: progress does not bring it back, the button shows it
+const downloads = mountDownloads({
+  invoke: (channel, ...args) => gus.invoke(channel, ...args), setShown: (el, shown) => setShown(el, shown), bump: (el, peak) => bump(el, peak), svg: (icon) => svg(icon),
+  opened: () => { if (isDownload(toastId)) setShown(toastEl, false) },
+})
 function showToast(t: Toast): void {
+  downloads.track(t)
+  const loading = isDownload(t.id) && !t.done
+  if (isDownload(t.id) && (downloads.isOpen() || (loading && quiet.has(t.id)))) return
+  if (t.done) quiet.delete(t.id)
   toastId = t.id
   setShown(toastEl, true)
+  $('toast-ico').setAttribute('href', t.undo ? '#i-undo' : isDownload(t.id) ? (!t.done ? '#i-download' : t.ok ? '#i-check' : '#i-x') : t.saved ? '#i-check' : '#i-info')
   const msg = t.pausable && t.paused ? t.text : t.done ? (t.ok ? `${t.saved ? 'Gespeichert' : 'Geladen'}: ${t.text}` : t.text) : `Lädt: ${t.text}`
   if ($('toast-text').textContent !== msg) $('toast-text').textContent = msg // the toast is a live region: a progress tick must not read the same words again
   const bar = $('toast-bar')
@@ -2365,55 +2385,38 @@ function showToast(t: Toast): void {
   $('toast-cancel').hidden = !t.cancellable || !!t.done
   $('toast-pause').textContent = t.paused ? 'Fortsetzen' : 'Pausieren'
   if (!!t.done !== toastDone) { toastDone = !!t.done; if (toastDone) { slideIn($('toast-text')); bump($('toast-reveal'), 1.12) } } // the result arrives with a little motion
-  clearTimeout(toastTimer)
-  toastEnd = t.done ? { id: t.id, ms: t.undo ? 6000 : t.open ? 30_000 : 10_000 } : null
-  toastRun(toastEnd?.ms ?? 0)
-  paintToast()
+  // A running download shows its card for a moment only. Its progress ticks must not restart that moment.
+  if (!(loading && toastEnd?.id === t.id && toastEnd.loading)) {
+    clearTimeout(toastTimer)
+    toastEnd = loading ? { id: t.id, ms: 6000, loading } : t.done ? { id: t.id, ms: t.undo ? 6000 : t.open ? 30_000 : 10_000 } : null
+    toastRun(toastEnd?.ms ?? 0)
+  }
+  cards.paint()
 }
 // A message that is being read or aimed at does not vanish under the pointer or the keyboard focus; it leaves a moment after both are gone.
-let toastEnd: { id: string; ms: number } | null = null
+let toastEnd: { id: string; ms: number; loading?: boolean } | null = null
 function toastRun(ms: number): void {
   clearTimeout(toastTimer)
   if (!toastEnd || toastEl.matches(':hover, :focus-within') || 'held' in toastEl.dataset) return
-  const { id } = toastEnd
-  toastTimer = window.setTimeout(() => { setShown(toastEl, false); void gus.invoke('toast:dismiss', id) }, ms)
+  const { id, loading } = toastEnd
+  toastTimer = window.setTimeout(() => { if (loading) quiet.add(id); setShown(toastEl, false); void gus.invoke('toast:dismiss', id) }, ms)
 }
 toastEl.addEventListener('mouseenter', () => clearTimeout(toastTimer))
 toastEl.addEventListener('focusin', () => clearTimeout(toastTimer))
 for (const ev of ['mouseleave', 'focusout']) toastEl.addEventListener(ev, () => toastRun(Math.min(toastEnd?.ms ?? 0, 4000)))
 toastEl.addEventListener('keydown', (e) => { if (e.key === 'Escape' && toastEnd) { e.stopPropagation(); setShown(toastEl, false); void gus.invoke('toast:dismiss', toastEnd.id); toastEnd = null } })
-// What is seen floats over the page in a view of its own (main/toastview.ts); this element stays the source of truth.
-let toastSent = 'null'
-function paintToast(): void {
-  let model: Record<string, unknown> | null = null
-  if (!toastEl.hidden && !toastEl.hasAttribute('data-leaving') && screen !== 'command') {
-    const pill = $('pill').getBoundingClientRect()
-    const at = pill.width ? pill : $('site').getBoundingClientRect() // find bar or permission prompt in its place
-    const width = toastEl.offsetWidth
-    const height = toastEl.offsetHeight
-    const x = Math.max(8, Math.min(window.innerWidth - width - 8, (at.width ? at.x + at.width / 2 : window.innerWidth / 2) - width / 2))
-    const below = at.bottom + 8
-    const y = below + height > window.innerHeight - 8 ? at.top - height - 8 : below // address bar at the bottom: above it
-    toastEl.style.left = `${x}px`
-    toastEl.style.top = `${y}px`
-    const copy = toastEl.cloneNode(true) as HTMLElement
-    for (const n of [copy, ...copy.querySelectorAll('[style]')]) n.removeAttribute('style') // the CSP of the copy refuses style attributes
-    model = { x, y, width, height, zoom: (cfg?.config.appearance.ui_scale ?? 100) / 100, html: copy.outerHTML, p: Number($('toast-fill').style.getPropertyValue('--p') || 0),
-      theme: { ...document.documentElement.dataset }, vars: document.documentElement.style.cssText, focus: toastEl.contains(document.activeElement) ? document.activeElement!.id : '' }
-  } else if ('held' in toastEl.dataset) { delete toastEl.dataset.held; toastRun(4000) } // it went away under the pointer
-  const next = JSON.stringify(model)
-  if (next === toastSent) return
-  toastSent = next
-  void gus.invoke('toast:paint', model)
-}
-new MutationObserver(paintToast).observe(toastEl, { attributes: true, attributeFilter: ['hidden', 'data-leaving'], childList: true, characterData: true, subtree: true })
-window.addEventListener('resize', paintToast)
-for (const ev of ['focusin', 'focusout']) toastEl.addEventListener(ev, () => queueMicrotask(paintToast))
-gus.on('toast-act', (act: string) => {
-  if (act === 'enter') { toastEl.dataset.held = ''; clearTimeout(toastTimer) }
-  else if (act === 'leave') { delete toastEl.dataset.held; toastRun(Math.min(toastEnd?.ms ?? 0, 4000)) }
-  else [...toastEl.querySelectorAll('button')].find((b) => b.id === act)?.click()
+// What is seen floats over the page in views of their own (ui/cards.ts); these elements stay the source of truth.
+const cards = mountCards([
+  // A page could ask for a click where "Erlauben" is about to appear: the pointer has to wait a moment.
+  { slot: 'perm', el: $('perm'), accepts: (id) => id !== 'perm-allow' || performance.now() - permShownAt > 600 },
+  { slot: 'dl', el: downloads.panel, anchor: () => downloads.button, enter: downloads.enter, leave: downloads.leave },
+  { slot: 'toast', el: toastEl, enter: () => clearTimeout(toastTimer), leave: () => toastRun(Math.min(toastEnd?.ms ?? 0, 4000)) },
+], {
+  send: (slot, model) => void gus.invoke('toast:paint', slot, model),
+  hidden: () => screen === 'command', // the command bar takes the place under the address
+  zoom: () => (cfg?.config.appearance.ui_scale ?? 100) / 100,
 })
+gus.on('toast-act', (raw: string) => cards.act(raw))
 $('toast-pause').addEventListener('click', () => void gus.invoke('toast:pause', toastId))
 $('toast-cancel').addEventListener('click', () => void gus.invoke('toast:cancel', toastId))
 $('toast-reveal').addEventListener('click', () => {
@@ -2438,14 +2441,16 @@ function reportRect(): void {
   const nw = $('notes-drawer').hidden ? 0 : $('notes-drawer').offsetWidth + 8
   const k = (cfg?.config.appearance.ui_scale ?? 100) / 100 // the shell is zoomed; the page view is placed in real window pixels
   const w = Math.max(0, r.width - nw)
-  const corners = roundCorners(r)
+  const radius = Math.round(12 * shapeVars(cfg?.config.appearance.tab_radius ?? 'round').round) // 12 = --radius-md
+  const corners = radius ? roundCorners(r) : ''
+  if (!radius) roundCorners(r)
   const color = getComputedStyle(document.documentElement).getPropertyValue('--chrome').trim()
-  const s = `${r.x * k},${r.y * k},${w * k},${r.height * k},${corners},${color}`
+  const s = `${r.x * k},${r.y * k},${w * k},${r.height * k},${corners},${color},${radius}`
   if (s === lastRect) return
   lastRect = s
-  void gus.invoke('page:rect', { x: r.x * k, y: r.y * k, width: w * k, height: r.height * k, corners, color })
+  void gus.invoke('page:rect', { x: r.x * k, y: r.y * k, width: w * k, height: r.height * k, corners, color, radius })
 }
-const onMove = (): void => { reportRect(); paintToast() } // the message follows the address bar wherever it goes
+const onMove = (): void => { reportRect(); cards.paint() } // the message follows the address bar wherever it goes
 const moved = new ResizeObserver(onMove)
 moved.observe(stage)
 moved.observe($('site'))
@@ -2596,7 +2601,7 @@ $('qr-copy').addEventListener('click', async () => {
 })
 
 // ───── notes: the drawer beside a page and the note tab (notes.ts) ─────
-const notes = mountNotes({ gus, setShown: (el, shown) => setShown(el, shown), reportRect: () => { reportRect(); window.setTimeout(reportRect, EXIT_MS + 30) }, svg, confirm: twoStep, activeNote: () => noteIdOf(tabsState.tabs.find((t) => t.id === tabsState.active)?.url ?? '') })
+const notes = mountNotes({ gus, setShown: (el, shown) => setShown(el, shown), reportRect: () => { reportRect(); window.setTimeout(reportRect, EXIT_MS + 30) }, svg, confirm: twoStep, activeNote: () => noteIdOf(tabsState.tabs.find((t) => t.id === tabsState.active)?.url ?? ''), scale: () => (cfg?.config.appearance.ui_scale ?? 100) / 100 })
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { closeSiteInfo(); closeQr() }
 })

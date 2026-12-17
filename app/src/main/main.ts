@@ -18,14 +18,14 @@ import { basename, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { hasKey, loadConfig, migrateDefaults, restoreTabsByDefault, patchToml, type Config, type Issue } from '../core/config.ts'
 import { ACTIONS, type ActionName } from '../core/actions.ts'
-import { PRESETS, nearestPreset } from '../core/color.ts'
+import { PRESETS, isHex, nearestPreset } from '../core/color.ts'
 import { msToNextMinute, scheduleDark } from '../core/schedule.ts'
 import { matches, parseAccel, toElectronAccel, type Accel } from '../core/keys.ts'
 import { proxyConfig } from '../core/proxy.ts'
 import { effectiveProxy, VPN_COUNTRIES, VPN_OFF } from '../core/vpn.ts'
 import { Vpn } from './vpn.ts'
 import { SCROLLBAR_CSS } from '../core/scrollbar.ts'
-import { paintToast, restackToast, type ToastPaint } from './toastview.ts'
+import { paintToast, restackToast, CARD_SLOTS, type ToastPaint } from './toastview.ts'
 import { fullscreenCorners, paintCorners, restackCorners } from './corners.ts'
 import { translate } from '../ui/i18n.ts'
 import { DUSK_CSS, PDF_VIEWER, duskOn, pdfDarkScript, toggleDusk } from '../core/dusk.ts'
@@ -48,7 +48,8 @@ import { windowTitle } from '../core/wintitle.ts'
 import { addRead, parseReadLater, removeRead, type ReadItem } from '../core/readlater.ts'
 import { forecastUrl, geoUrl, parseForecast, parseGeo, type Weather, type WidgetData, type WidgetRow } from '../core/widgets.ts'
 import { ALL_COMMANDS } from '../core/commands.ts'
-import { askCredentials, askText, setupHeaders, setupScreenShare } from './webguard.ts'
+import { askCredentials, askText, formLook, setupHeaders, setupScreenShare } from './webguard.ts'
+import { shapeVars } from '../core/looks.ts'
 import { Data } from './data.ts'
 import { TabManager, type TabHost } from './tabs.ts'
 import { askBox, askPicked, installMenus, menuPicked } from './menus.ts'
@@ -72,7 +73,7 @@ import { isRepairId } from '../core/repair.ts'
 import { buildRequest, parseReply } from '../core/summarize.ts'
 import { isBlocked, parseHosts, remainingText } from '../core/focus.ts'
 import { hintLabels } from '../core/hints.ts'
-import { EXTRACT_TEXT, linkHintsScript, OPENSEARCH, PICKER, READER, PIP, READ_ALOUD, REGION, markAtScript, markPassagesScript, scrollPassageScript, SELECTION_CONTEXT, unmarkScript } from './pagescripts.ts'
+import { EXTRACT_TEXT, linkHintsScript, OPENSEARCH, PICKER, READER, PIP, READ_ALOUD, REGION, markAtScript, markPassagesScript, markTopsScript, scrollPassageScript, SELECTION_CONTEXT, unmarkScript } from './pagescripts.ts'
 import { apiCommands, canRunViaApi } from '../core/apicommands.ts'
 import { gestureTarget } from '../core/gestures.ts'
 import { suggestKey, templateFromOpenSearch, withBuiltinKeywords } from '../core/keywords.ts'
@@ -260,6 +261,8 @@ function applyConfigText(text: string): void {
     accels = (Object.keys(ACTIONS) as ActionName[]).flatMap((a) => { const p = parseAccel(config.keys[a]); return p ? [[a, p] as [ActionName, Accel]] : [] })
     syncUsageTimer()
     applyTheme()
+    formLook.accent = isHex(config.appearance.accent) ? config.appearance.accent : PRESETS[config.appearance.accent] ?? PRESETS.orange!
+    formLook.round = shapeVars(config.appearance.tab_radius).round
     if (app.isReady()) paintPdfs()
     syncAdblock()
     applyShield()
@@ -698,7 +701,9 @@ let passageWanted: { id: string; url: string } | null = null // where to scroll 
 const marksOf = (url: string) => pageNotes(notes, url).flatMap((n) => (n.quote ? [{ id: n.id, quote: n.quote, prefix: n.prefix, suffix: n.suffix }] : []))
 async function markPage(wc: Electron.WebContents, url = wc.getURL()): Promise<void> {
   const marks = marksOf(url)
-  if (marks.length && !wc.isDestroyed()) await wc.executeJavaScript(markPassagesScript(marks), true).catch(() => {})
+  if (!marks.length || wc.isDestroyed()) return
+  await wc.executeJavaScript(markPassagesScript(marks), true).catch(() => {})
+  send('notes-changed') // margin notes beside the page find their passages again
 }
 // The selection in a page becomes a note tied to that passage.
 function highlightSelection(wc: Electron.WebContents, text: string, write: boolean): void {
@@ -1876,42 +1881,48 @@ async function runCommand(id: string): Promise<void> {
       const themeName = config.appearance.theme_css
       const files = (() => { try { return readdirSync(data.path('blocks')).filter((f) => f.endsWith('.toml')).slice(0, 40) } catch { return [] as string[] } })()
       const pack = packLook({
-        name: 'Mein Look', appearance: config.appearance as unknown as Record<string, unknown>, startBackground: config.start.background,
+        name: 'Mein Design', styles: blockList.filter((b) => b.enabled && b.type === 'style').map((b) => b.id), appearance: config.appearance as unknown as Record<string, unknown>, startBackground: config.start.background,
         theme: themeName ? { name: themeName, css: data.read(`themes/${themeName}.css`) ?? '' } : undefined,
         customCss: data.read('custom.css') ?? '',
         blocks: files.flatMap((f) => { const t = data.read(`blocks/${f}`); return t ? [{ id: f.slice(0, -5), toml: t }] : [] }),
       })
-      await exportTo('Look exportieren', 'mein-look.gusearch-look.json', 'json', () => JSON.stringify(pack, null, 1))
+      await exportTo('Design exportieren', 'mein-design.gusearch-look.json', 'json', () => JSON.stringify(pack, null, 1))
       return
     }
     case 'import_look': {
-      const r = await dialog.showOpenDialog(win as never, { title: 'Look importieren', properties: ['openFile'], filters: [{ name: 'Gusearch-Look', extensions: ['json'] }] })
+      const r = await dialog.showOpenDialog(win as never, { title: 'Design importieren', properties: ['openFile'], filters: [{ name: 'Gusearch-Design', extensions: ['json'] }] })
       const f = r.filePaths[0]
       if (r.canceled || !f) return
       let text = ''
       try { text = readFileSync(f, 'utf8').slice(0, 2_000_000) } catch { toast({ id: 'lk' + Date.now(), text: 'Datei nicht lesbar', done: true, ok: false }); return }
       const u = unpackLook(text)
       if (!u.ok) { toast({ id: 'lk' + Date.now(), text: u.error, done: true, ok: false }); return }
-      const ask = await askBox({ type: 'question', buttons: ['Übernehmen', 'Abbrechen'], defaultId: 1, cancelId: 1, title: 'Look importieren', message: `Look „${u.pack.name}“ übernehmen?`, detail: `Enthält: ${u.summary}. Deine jetzigen Einstellungen für Aussehen werden überschrieben. Die Datei kann nur Aussehen enthalten, keine Skripte.` })
+      const ask = await askBox({ type: 'question', buttons: ['Übernehmen', 'Abbrechen'], defaultId: 1, cancelId: 1, title: 'Design importieren', message: `Design „${u.pack.name}“ übernehmen?`, detail: `Enthält: ${u.summary}. Deine jetzigen Einstellungen für Aussehen werden überschrieben. Eigenes CSS wird vorher als custom.css.bak-… gesichert. Die Datei kann nur Aussehen enthalten, keine Skripte.` })
       if (ask.response !== 0) return
       let next = configText
       const pack = u.pack
       for (const [k, v] of Object.entries(pack.appearance)) next = patchToml(next, 'appearance', k, v)
       if (pack.startBackground) next = patchToml(next, 'start', 'background', pack.startBackground)
-      if (pack.theme) next = patchToml(next, 'appearance', 'theme_css', pack.theme.name)
+      next = patchToml(next, 'appearance', 'theme_css', pack.theme?.name ?? '') // a design without a theme must not keep yours
       const check = loadConfig(next)
       if (check.syntaxError || check.issues.some((i) => i.level === 'error')) { toast({ id: 'lk' + Date.now(), text: `Die Datei enthält ungültige Werte: ${check.issues.find((i) => i.level === 'error')?.message ?? 'Syntax'}`, done: true, ok: false }); return }
       try {
         if (pack.theme) { mkdirSync(data.path('themes'), { recursive: true }); writeFileSync(data.path(`themes/${pack.theme.name}.css`), pack.theme.css) }
-        if (pack.customCss) writeFileSync(data.path('custom.css'), pack.customCss)
+        const mine = data.read('custom.css') ?? ''
+        if (mine.replace(/\/\*[\s\S]*?\*\//g, '').trim() && mine !== pack.customCss) writeFileSync(data.path(`custom.css.bak-${Date.now()}`), mine)
+        if (pack.customCss || mine) writeFileSync(data.path('custom.css'), pack.customCss ?? '')
         if (pack.blocks.length) { mkdirSync(data.path('blocks'), { recursive: true }); for (const b of pack.blocks) writeFileSync(data.path(`blocks/${b.id}.toml`), b.toml) }
       } catch (e) { toast({ id: 'lk' + Date.now(), text: `Schreiben fehlgeschlagen: ${e instanceof Error ? e.message : 'Datei'}`, done: true, ok: false }); return }
       data.write('config.toml', next)
       applyConfigText(next)
       loadBlocks()
-      if (pack.blocks.length) saveBlocks([...new Set([...enabledBlocks(), ...pack.blocks.map((b) => b.id)])], hiddenParts())
+      // The sender's style blocks replace yours; other blocks stay, and the ones in the file are added.
+      const styles = pack.styles
+      const keep = styles ? enabledBlocks().filter((id) => blockList.find((b) => b.id === id)?.type !== 'style') : enabledBlocks()
+      const add = pack.blocks.map((b) => b.id).filter((id) => !styles || blockList.find((b) => b.id === id)?.type !== 'style')
+      if (pack.blocks.length || styles) saveBlocks([...new Set([...keep, ...add, ...(styles ?? [])])], hiddenParts())
       loadBlocks(); sendConfig(); applyShellCss()
-      toast({ id: 'lk' + Date.now(), text: `Look „${pack.name}“ übernommen`, done: true, ok: false })
+      toast({ id: 'lk' + Date.now(), text: `Design „${pack.name}“ übernommen`, done: true, ok: false })
       return
     }
     case 'summarize': {
@@ -2112,7 +2123,15 @@ function mainMenu(): Menu {
   const web = !!cur && /^https?:/i.test(cur.url)
   const item = (label: string, a: ActionName, enabled = true): Electron.MenuItemConstructorOptions => ({ label, ...accelOf(a), enabled, click: () => run(a) })
   const cmd = (label: string, id: string, enabled = web): Electron.MenuItemConstructorOptions => ({ label, enabled, click: () => void runCommand(id) })
+  // `id: 'tile:<icon>'` makes the shell draw the entry as a large button (main/menus.ts). Both leave the address bar in their normal state.
+  const tile = (icon: string, label: string, key: 'vpn' | 'blocker'): Electron.MenuItemConstructorOptions => {
+    const on = config.privacy[key]
+    return { id: `tile:${icon}`, label, sublabel: on ? 'An' : 'Aus', type: 'checkbox', checked: on, click: () => void setConfigValue('privacy', key, !on) }
+  }
   return Menu.buildFromTemplate([
+    tile('vpn', 'VPN', 'vpn'),
+    tile('shield', 'Werbeblocker', 'blocker'),
+    { type: 'separator' },
     item('Neuer Tab', 'new_tab'),
     item('Privates Fenster', 'private_tab'),
     item('Geschlossenen Tab wiederherstellen', 'reopen_tab'),
@@ -2141,9 +2160,6 @@ function mainMenu(): Menu {
     item('Downloads', 'downloads'),
     item('Neue Notiz', 'new_note'),
     item('Notizen und Markierungen', 'notes', web),
-    // These two left the address bar while they are in their normal state; the menu is where they are switched.
-    { label: 'VPN an', type: 'checkbox', checked: config.privacy.vpn, click: () => void setConfigValue('privacy', 'vpn', !config.privacy.vpn) },
-    { label: 'Werbung blockieren', type: 'checkbox', checked: config.privacy.blocker, click: () => void setConfigValue('privacy', 'blocker', !config.privacy.blocker) },
     { type: 'separator' },
     { label: 'Zoom', submenu: [item('Vergrößern', 'zoom_in', web), item('Verkleinern', 'zoom_out', web), item('Zurücksetzen', 'zoom_reset', web), { type: 'separator' }, item('Vollbild', 'fullscreen')] },
     item('Auf der Seite suchen …', 'find', web),
@@ -2327,7 +2343,7 @@ function askPermission(wc: Electron.WebContents, perm: string, requestingUrl: st
   if (!origin || wc !== tabs.currentWc()) return cb(false) // only the tab in front may ask
   const id = ++permSeq
   pendingPerms.set(id, { cb, wcId: wc.id, origin, perm, priv, shell: here })
-  send('permission', { id, origin, text: ASKABLE[perm] ?? perm } satisfies PermissionPrompt)
+  send('permission', { id, origin, text: ASKABLE[perm] ?? perm, perm } satisfies PermissionPrompt)
 }
 function answerPermission(id: number, allow: boolean): void {
   const p = pendingPerms.get(id)
@@ -2530,7 +2546,7 @@ function registerIpc(): void {
     if (up === true) { win.contentView.addChildView(ui); restackToast(win) }
     else tabs.syncVisibility()
   })
-  on('toast:paint', (m) => paintToast(win, ui.webContents, m as ToastPaint | null))
+  on('toast:paint', (slot, m) => { const s = CARD_SLOTS.find((x) => x === slot); if (s) paintToast(win, ui.webContents, s, m as ToastPaint | null) })
   on('shield:menu', (kind) => shieldMenu(kind === 'vpn' ? 'vpn' : 'blocker'))
   on('pin:toggle', (id) => togglePin(num(id)))
   on('pin:open', (id) => openPin(id))
@@ -2565,7 +2581,7 @@ function registerIpc(): void {
     const o = r as Record<string, unknown>
     const rect = roundRect({ x: num(o.x), y: num(o.y), width: num(o.width), height: num(o.height) })
     tabs.setRect(rect)
-    paintCorners(win, rect, str(o.corners, 20), str(o.color, 60))
+    paintCorners(win, rect, str(o.corners, 20), str(o.color, 60), Math.max(0, Math.min(32, Math.round(num(o.radius)))))
     restackToast(win)
   })
   on('tab:card', (id) => {
@@ -2586,7 +2602,7 @@ function registerIpc(): void {
   on('bookmark:toggle', () => toggleBookmark())
   on('toast:reveal', (id) => { const p = revealable.get(str(id, 20)); if (p) reveal(p) })
   on('toast:cancel', (id) => cancelDownload(str(id, 20)))
-  on('toast:dismiss', (id) => { const key = str(id, 20); revealable.delete(key); toastActions.delete(key) })
+  on('toast:dismiss', (id) => { const key = str(id, 20); if (/^dl\d+$/.test(key)) return; revealable.delete(key); toastActions.delete(key) }) // a download stays reachable in its list
   on('toast:open', (id) => {
     const key = str(id, 20)
     const act = toastActions.get(key)
@@ -3076,6 +3092,15 @@ function registerIpc(): void {
   })
   on('notes:image', (url) => { const s = str(url ?? '', 30_000_000); return /^data:image\/[a-z+]+;base64,/i.test(s) ? storeImage(nativeImage.createFromDataURL(s)) : '' })
   on('notes:typing', (on) => { noteTyping = on === true })
+  // The page only tells positions; whatever it claims is cut down to plain numbers.
+  on('notes:tops', async (wait) => {
+    const wc = tabs.currentWc()
+    if (!wc) return null
+    const got: unknown = await wc.executeJavaScript(markTopsScript(wait === true), true).catch(() => null)
+    if (!got || typeof got !== 'object' || wc.isDestroyed()) return null
+    const zoom = wc.getZoomFactor()
+    return Object.fromEntries(Object.entries(got).slice(0, 500).filter(([, top]) => Number.isFinite(top)).map(([id, top]) => [id.slice(0, 80), Math.round((top as number) * zoom)]))
+  })
   on('notes:scroll', (id) => {
     const n = notes.notes.find((x) => x.id === str(id, 80))
     if (!n?.url) return
@@ -3327,6 +3352,7 @@ function openWindow(state: SavedWindow, first: boolean, priv = false): Shell {
       void privSes.clearStorageData(); void privSes.clearCache()
     },
     blockedCount: (id) => blocker.blocked(id),
+    cardRadius: () => Math.round(12 * shapeVars(config.appearance.tab_radius).round),
     claudeMark: (id) => claude?.mark(id),
     notePage: (id) => {
       const ses = session.fromPartition('persist:main') // the one the extensions are in

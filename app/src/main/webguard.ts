@@ -1,4 +1,5 @@
 // Everything the shell does for a page that the engine does not: header policy, screen-share picker, login dialog.
+import { deriveAccent } from '../core/color.ts'
 import { BaseWindow, Menu, WebContentsView, desktopCapturer, nativeTheme, type DesktopCapturerSource, type Session } from 'electron'
 import { signInUa } from '../core/signin.ts'
 import { isThirdParty } from '../core/urltools.ts'
@@ -67,6 +68,9 @@ export function askText(parent: BaseWindow, heading: string, message: string, va
     .then((q) => q && (q.get('v') ?? ''))
 }
 
+/** The person's accent and corner shape for the dialogs below; main.ts keeps it current. */
+export const formLook = { accent: '#E8651A', round: 1 }
+
 // A small modal window with one form. The answer comes back as a navigation to a .invalid host, which is stopped before any request.
 function formWindow(parent: BaseWindow, title: string, height: number, form: string): Promise<URLSearchParams | null> {
   return new Promise((resolve) => {
@@ -74,9 +78,9 @@ function formWindow(parent: BaseWindow, title: string, height: number, form: str
     const [bg, fg, mut, line, field] = dark ? ['#17140f', '#ede8e0', '#9b948a', '#3a352e', '#221e18'] : ['#f6f6f7', '#1d1d1f', '#6b665e', '#d8d4cc', '#ffffff']
     const html = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action https://gus-auth.invalid">
 <style>html{background:${bg};color:${fg};font:14px system-ui,sans-serif}body{margin:20px}h1{font-size:15px;margin:0 0 4px}p{margin:0 0 14px;color:${mut};font-size:12.5px;overflow-wrap:anywhere}
-label{display:block;font-size:12px;color:${mut};margin:10px 0 4px}input{box-sizing:border-box;width:100%;padding:8px 10px;border:1px solid ${line};border-radius:8px;background:${field};color:${fg};font:inherit}
-input:focus{outline:2px solid #E8651A;outline-offset:-1px}.row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
-button,a{font:inherit;padding:7px 14px;border-radius:999px;border:1px solid ${line};background:transparent;color:${fg};text-decoration:none;cursor:pointer;transition:transform .15s cubic-bezier(.22,1,.36,1),filter .15s}button{background:#E8651A;border-color:#E8651A;color:#fff}button:hover{filter:brightness(1.08)}button:active,a:active{transform:scale(.95)}input{transition:border-color .15s}
+label{display:block;font-size:12px;color:${mut};margin:10px 0 4px}input{box-sizing:border-box;width:100%;padding:8px 10px;border:1px solid ${line};border-radius:${8 * formLook.round}px;background:${field};color:${fg};font:inherit}
+input:focus{outline:2px solid ${formLook.accent};outline-offset:-1px}.row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
+button,a{font:inherit;padding:7px 14px;border-radius:${formLook.round < 1 ? 10 * formLook.round : 999}px;border:1px solid ${line};background:transparent;color:${fg};text-decoration:none;cursor:pointer;transition:transform .15s cubic-bezier(.22,1,.36,1),filter .15s}button{background:${formLook.accent};border-color:${formLook.accent};color:${deriveAccent(formLook.accent, dark).ink}}button:hover{filter:brightness(1.08)}button:active,a:active{transform:scale(.95)}input{transition:border-color .15s}
 .msg{white-space:pre-wrap;max-height:88px;overflow:auto}
 @keyframes in{from{opacity:0;transform:translateY(8px)}}form{animation:in .4s cubic-bezier(.22,1,.36,1)}@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}</style>
 <form action="https://gus-auth.invalid/submit">${form}</form>`

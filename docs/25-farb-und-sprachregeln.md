@@ -23,7 +23,7 @@ Die Farbwerte stehen in `app/src/ui/tokens.css`, ihre Bedeutung steht hier.
 3. **Download ist Laden.** Download, Update und VPN-Download benutzen dieselbe Balkenfarbe und dasselbe Bauteil (`.prog-bar`, Toast: `.toast-bar`) wie das Laden einer Seite.
 4. **An ist Akzent, auch beim Schalter.** Ein Schalter, der an ist, trägt den Akzent, so wie das VPN-Symbol, wenn es verbunden ist. Aus ist grau (`--soft-strong`).
 5. **Auswahl ist Tinte.** Segmente, Chips, Farbfelder, Tabs, Spaces: Auswahl bleibt schwarz/weiß. Ein Segment ist kein Schalter und wird nie orange.
-6. **Akzent nie als Schmuck.** Ein dauerhafter Akzent ohne Zustandsbedeutung (außer Identität) ist ein Fehler. Zahlen, Zwischenüberschriften, Rahmen und Hover bleiben neutral. Ausnahme Bibliothek: dort zeigt ein Akzent-Rahmen „wird benutzt“ (statt eines Schalters), immer zusammen mit einem Wort für den Ort und `aria-pressed`.
+6. **Akzent nie als Schmuck.** Ein dauerhafter Akzent ohne Zustandsbedeutung (außer Identität) ist ein Fehler. Zahlen, Zwischenüberschriften, Rahmen und Hover bleiben neutral. Ausnahme Notizen: der **Doppelstrich** (zwei dünne Akzentlinien, `.ff`, auf der Seite die doppelte Unterstreichung) ist Identität und heißt „stammt von einer Webseite“. Er steht nur an zitierten Stellen. Ausnahme Bibliothek: dort zeigt ein Akzent-Rahmen „wird benutzt“ (statt eines Schalters), immer zusammen mit einem Wort für den Ort und `aria-pressed`.
 7. **Rot nur für Fehler und Gefahr.** Nie für „aus“, nie für Hervorhebung.
 8. **Keine Farbe allein.** Jeder Zustand hat zusätzlich Form, Text oder `aria-*`/`data-state` (Zustand, Fortschritt, Beschriftung). Der Akzent ist wählbar und darf kein Pflichtsignal sein.
 9. **Keine festen Farbwerte.** Nur Tokens aus `tokens.css`. Erlaubt sind nur Vorschau-Farben (Farbfelder, Farbrad) und Texte auf Hintergrundbildern.
@@ -55,7 +55,9 @@ Ton: kurz und direkt. Leere Zustände dürfen witzig sein, Fehler und Sicherheit
 |---|---|---|
 | `.loadbar` | `shell.css` | Seite lädt, Streifen läuft, Abschluss mit Sweep |
 | `.prog-bar` | `shell.css` | Fortschritt mit bekannter Prozentzahl in Einstellungen (Update, VPN) |
-| `.toast-bar` | `shell.css` | Download-Fortschritt im Toast |
+| `.toast-bar` | `shell.css` | Download-Fortschritt im Toast und in der Download-Liste |
+| `.dl-ring` | `shell.css` | Ring um den Download-Knopf, füllt sich mit dem Fortschritt |
+| `.card-float` | `shell.css`, `ui/cards.ts` | weiße Karte, die in die Seite hängt: Hinweis, Berechtigungsfrage, Download-Liste |
 | `.switch[aria-checked]` | `shell.css` | an = Akzent |
 | `.vpn-btn[data-state]` | `shell.css` | `on` Akzent, `connecting`/`installing` Akzent pulsiert, `error` rot, sonst gedämpft. Gilt auch für den Werbeblocker |
 | `.tab[data-state]` | `shell.css` | `audio`, `private`, `split` Akzent, `sleeping` gedämpft |
