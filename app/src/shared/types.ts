@@ -27,6 +27,7 @@ export type TabInfo = {
   priv: boolean
   keepAwake?: boolean
   paged?: true // a note tab drawn by a page of its own (main/notepage.ts), over the shell
+  pdf?: true // a PDF in our view: the shell puts the notebook and its notes beside it
   themeColor?: string
   error?: { title: string; hint: string }
 }
@@ -142,7 +143,7 @@ export const INVOKE_CHANNELS = [
   'screen:set', 'page:rect', 'suggest', 'split:ratio', 'peek:keep', 'peek:close', 'clipboard:copy', 'ui:top', 'ui:float', 'shield:menu', 'toast:paint',
   'find:start', 'find:next', 'find:stop', 'sidebar:hidden',
   'config:set', 'config:open', 'config:state',
-  'bookmark:toggle', 'toast:reveal', 'toast:dismiss', 'toast:pause', 'toast:cancel', 'toast:open', 'history:clear', 'menu:history',
+  'bookmark:toggle', 'toast:reveal', 'toast:open-file', 'ui:focus', 'toast:dismiss', 'toast:pause', 'toast:cancel', 'toast:open', 'history:clear', 'menu:history',
   'download:reveal', 'tab:move', 'tab:group', 'group:toggle', 'group:rename', 'group:menu', 'lib:list', 'lib:remove', 'block:toggle', 'block:place', 'layout:reset', 'menu:layout', 'drag:set', 'lib:close', 'block:new', 'block:open',
   'cmd:run', 'permission:answer', 'perm:list', 'perm:forget', 'favicon:get',
   'sync:status', 'sync:enable', 'sync:now', 'sync:force', 'sync:group', 'sync:disable', 'sync:wipe', 'sync:key', 'sync:takeover',
@@ -162,7 +163,7 @@ export const INVOKE_CHANNELS = [
 ] as const
 export type InvokeChannel = (typeof INVOKE_CHANNELS)[number]
 
-export const EVENT_CHANNELS = ['side-panel', 'settings-page', 'toast-act', 'tabs', 'screen', 'settings-page', 'config', 'find', 'toast', 'fullscreen', 'sidebar', 'focus', 'focus-set', 'sync', 'drag', 'permission', 'favicon', 'library', 'window', 'rename', 'group-rename', 'qr', 'notes', 'notes-changed', 'pin-rename', 'folder-rename', 'site-info', 'profile', 'update', 'welcome', 'near', 'reveal', 'widevine', 'arm-bar', 'menu:show', 'ask:show', 'cookie-guide', 'widgets-synced'] as const
+export const EVENT_CHANNELS = ['side-panel', 'settings-page', 'toast-act', 'tabs', 'screen', 'settings-page', 'config', 'find', 'toast', 'fullscreen', 'sidebar', 'focus', 'focus-set', 'sync', 'drag', 'permission', 'favicon', 'library', 'window', 'rename', 'group-rename', 'qr', 'notes', 'notes-changed', 'pin-rename', 'folder-rename', 'site-info', 'profile', 'update', 'welcome', 'near', 'reveal', 'widevine', 'arm-bar', 'menu:show', 'ask:show', 'cookie-guide', 'widgets-synced', 'settings-back'] as const
 export type EventChannel = (typeof EVENT_CHANNELS)[number]
 
 export type ExtInfo = { id: string; name: string; version: string; action: boolean; enabled: boolean; builtin: boolean } // action: it has a toolbar button, so it can be pinned

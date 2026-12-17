@@ -1,6 +1,7 @@
 // The download button: absent until something is downloaded, then a ring around the arrow shows the progress. Its card lists
 // the downloads of this run. Fed by the same messages as the toast.
 import type { Toast } from '../shared/types.ts'
+import { canOpen } from '../core/openable.ts'
 
 type Deps = {
   invoke: (channel: string, ...args: unknown[]) => Promise<unknown>
@@ -48,7 +49,12 @@ export function mountDownloads(d: Deps): { track: (t: Toast) => void; isOpen: ()
   function row(t: Toast): HTMLLIElement {
     const li = document.createElement('li')
     li.className = 'dl-row'
-    const name = Object.assign(document.createElement('span'), { className: 'dl-name', textContent: t.paused ? t.text.replace(/ \(pausiert\)$/, '') : t.text })
+    const openable = !!t.done && !!t.ok && canOpen(t.text)
+    const name = Object.assign(document.createElement(openable ? 'button' : 'span'), { className: 'dl-name', textContent: t.paused ? t.text.replace(/ \(pausiert\)$/, '') : t.text })
+    if (openable) {
+      Object.assign(name, { type: 'button', id: `dln-${t.id}`, title: 'Datei öffnen' })
+      name.addEventListener('click', () => void d.invoke('toast:open-file', t.id))
+    }
     const sub = Object.assign(document.createElement('span'), { className: 'dl-sub', textContent: !t.done ? (t.paused ? 'Pausiert' : 'Lädt') : t.ok ? 'Geladen' : '' })
     const actions = document.createElement('span')
     actions.className = 'msg-actions'

@@ -5,7 +5,7 @@ import { translateCurrent } from './i18n.ts'
 
 type Gus = { invoke: <T = unknown>(ch: string, ...a: unknown[]) => Promise<T>; on: (ch: string, cb: (p: never) => void) => () => void }
 type Anchor = { left: number; top: number; bottom: number; width: number }
-type Session = { layer: HTMLElement; panels: HTMLElement[]; openers: HTMLElement[]; finish: (id: number | null) => void }
+type Session = { layer: HTMLElement; panels: HTMLElement[]; openers: HTMLElement[]; finish: (id: number | null) => void; opener: HTMLElement | null }
 
 const SVG = 'http://www.w3.org/2000/svg'
 const icon = (id: string, cls: string): SVGSVGElement => {
@@ -29,6 +29,7 @@ export function mountMenus(gus: Gus): void {
     const s = cur
     if (!s) return
     cur = null
+    if (s.opener?.isConnected && s.layer.contains(document.activeElement)) s.opener.focus({ preventScroll: true }) // back to the button the menu came from
     if (document.documentElement.hasAttribute('data-fast')) s.layer.remove()
     else { s.layer.setAttribute('data-leaving', ''); setTimeout(() => s.layer.remove(), 120) } // --dur-exit
     document.removeEventListener('keydown', onKey, true)
@@ -164,7 +165,8 @@ export function mountMenus(gus: Gus): void {
     document.querySelectorAll('.ctx-layer[data-leaving]').forEach((l) => l.remove()) // only one menu in the document
     const layer = document.createElement('div')
     layer.className = 'ctx-layer'
-    const s: Session = { layer, panels: [], openers: [], finish }
+    const opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null
+    const s: Session = { layer, panels: [], openers: [], finish, opener }
     const panel = build(s, nodes, 0, anchor?.width ?? 0)
     layer.append(panel)
     document.body.append(layer)

@@ -1,10 +1,12 @@
 // Gusearch main process: window, UI view, config, shortcuts, IPC. Phase 1.
+import { canOpen } from '../core/openable.ts'
 import { notesMenu } from './notesmenu.ts'
 import * as electron from 'electron'
 import { net, webFrameMain } from 'electron'
 import { displayUrl, isOwnPage, NOTE_PAGE, noteIdOf, noteUrl, SETTINGS_URL } from '../core/address.ts'
 import { makeNotePage } from './notepage.ts'
-import { app, powerMonitor, screen as displays, clipboard, ClipboardItem, BaseWindow, Menu, dialog, nativeImage, WebContentsView, globalShortcut, ipcMain, nativeTheme, session, shell, protocol, webContents } from 'electron'
+import { pdfRenderAll, pdfSetDark, pdfTextReady, showPdfView } from './pdfview.ts'
+import { app, powerMonitor, screen as displays, clipboard, ClipboardItem, BaseWindow, Menu, dialog, nativeImage, WebContentsView, globalShortcut, ipcMain, nativeTheme, session, shell, protocol, webContents, type WebContents } from 'electron'
 import { appendFileSync, watch, readFileSync, readdirSync, existsSync, writeFileSync, mkdirSync, copyFileSync, rmSync, renameSync, statSync } from 'node:fs'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -658,6 +660,19 @@ function applySiteRules(wc: Electron.WebContents): void {
   void markPage(wc, url).then(jump)
   setTimeout(() => { if (!wc.isDestroyed() && wc.getURL() === url) void markPage(wc, url).then(jump) }, 1500) // text that a script brings in later
 }
+// A PDF gets our own view; its text arrives page by page, the marks follow once it is there.
+function showPdf(wc: Electron.WebContents): Promise<boolean> {
+  const shown = showPdfView(wc, pdfDark(), config.appearance.language === 'en')
+  void shown.then(async (yes) => {
+    if (!yes) return
+    const url = wc.getURL()
+    await pdfTextReady(wc)
+    if (wc.isDestroyed()) return
+    await markPage(wc, url)
+    if (passageWanted && passageWanted.url === normalizePageKey(url) && await wc.executeJavaScript(scrollPassageScript(passageWanted.id), true).catch(() => false)) passageWanted = null
+  })
+  return shown
+}
 
 function buildSiteInfo(): SiteInfoState | null {
   const cur = tabs.current()
@@ -715,6 +730,7 @@ function highlightSelection(wc: Electron.WebContents, text: string, write: boole
     notes = res.store
     saveNotes()
     await markPage(wc, url)
+    void wc.executeJavaScript('getSelection().removeAllRanges()').catch(() => {}) // the mark shows now, not the selection over it
     if (write) send('notes', buildNotesPayload(res.note.id))
     else toast({ id: 'hl' + Date.now(), text: 'Textstelle markiert', done: true, ok: false })
   })
@@ -1039,6 +1055,11 @@ function toggleBookmark(): void {
   sync?.kick()
 }
 
+// One way to print, so a failure is reported from the shortcut and from the page menu alike.
+function printPage(wc: WebContents): void {
+  void pdfRenderAll(wc).then(() => wc.print({}, (ok, reason) => { if (!ok && !/cancel/i.test(reason)) tell(`Drucken fehlgeschlagen: ${reason}`) }))
+}
+
 function run(a: ActionName): void {
   const cur = tabs.current()
   switch (a) {
@@ -1055,7 +1076,7 @@ function run(a: ActionName): void {
     case 'next_tab': tabs.cycle(1); break
     case 'prev_tab': tabs.cycle(-1); break
     case 'reload': tabs.reload(); break
-    case 'back': tabs.back(); break
+    case 'back': if (screen === 'settings') send('settings-back'); else tabs.back(); break
     case 'forward': tabs.forward(); break
     case 'find': if (tabs.currentWc()) { find = { open: true, active: 0, total: 0 }; send('find', { ...find, focus: true }); ui.webContents.focus() } break
     case 'zoom_in': tabs.zoom(1); break
@@ -1071,7 +1092,7 @@ function run(a: ActionName): void {
     case 'print': {
       const wc = tabs.currentWc()
       if (!wc || screen !== 'browse' || tabs.current()?.error) tell('Hier gibt es nichts zu drucken. Drucken geht auf Webseiten')
-      else wc.print({}, (ok, reason) => { if (!ok && !/cancel/i.test(reason)) tell(`Drucken fehlgeschlagen: ${reason}`) })
+      else printPage(wc)
       break
     }
     case 'reload_hard': tabs.currentWc()?.reloadIgnoringCache(); break
@@ -2070,7 +2091,7 @@ async function runCommand(id: string): Promise<void> {
     case 'save_pdf': {
       if (!wc) return
       const file = uniquePath(app.getPath('downloads'), `Gusearch ${fileSafe(host || 'Datei')} ${stamp()}.pdf`)
-      try { writeFileSync(file, await wc.printToPDF({ printBackground: true })); savedToast(file) } catch { tell('PDF nicht gespeichert') }
+      try { await pdfRenderAll(wc); writeFileSync(file, await wc.printToPDF({ printBackground: true })); savedToast(file) } catch { tell('PDF nicht gespeichert') }
       return
     }
     case 'export_bookmarks': await exportTo('Lesezeichen exportieren', 'lesezeichen.html', 'html', () => bookmarksToHtml(data.bookmarks.all())); return
@@ -2601,6 +2622,12 @@ function registerIpc(): void {
   on('config:state', () => configState())
   on('bookmark:toggle', () => toggleBookmark())
   on('toast:reveal', (id) => { const p = revealable.get(str(id, 20)); if (p) reveal(p) })
+  on('toast:open-file', (id) => {
+    const p = revealable.get(str(id, 20))
+    if (!p) return
+    if (!canOpen(p)) { reveal(p); return } // checked here as well: the shell's word is not enough to start a file
+    void shell.openPath(p).then((err) => { if (err) tell(`Öffnen fehlgeschlagen: ${err}`) })
+  })
   on('toast:cancel', (id) => cancelDownload(str(id, 20)))
   on('toast:dismiss', (id) => { const key = str(id, 20); if (/^dl\d+$/.test(key)) return; revealable.delete(key); toastActions.delete(key) }) // a download stays reachable in its list
   on('toast:open', (id) => {
@@ -2611,6 +2638,7 @@ function registerIpc(): void {
     if (u) void shell.openExternal(u)
   })
   on('toast:pause', (id) => { togglePause(str(id, 20)) })
+  on('ui:focus', () => ui.webContents.focus())
   if (process.env.GUS_TEST_PORT) {
     // CDP key events skip before-input-event; sendInputEvent goes through the same path as a real key press.
     on('test:key', (accel) => {
@@ -2622,7 +2650,7 @@ function registerIpc(): void {
       ui.webContents.sendInputEvent({ type: 'keyUp', keyCode, modifiers })
     })
     on('test:blank-tab', () => { tabs.create('about:blank', true) }) // the app starts without a tab; tests want one
-    on('test:highlight', (text) => { const wc = tabs.currentWc(); if (wc) highlightSelection(wc, str(text, 600), false) }) // the context menu is native
+    on('test:highlight', (text) => { const wc = tabs.currentWc(); if (wc) highlightSelection(wc, str(text, 20_000), false) }) // the context menu is native
     on('test:page-click', (x, y, button) => { // CDP clicks skip before-mouse-event, sendInputEvent goes the way of a real one
       const wc = tabs.currentWc()
       for (const type of ['mouseDown', 'mouseUp'] as const) wc?.sendInputEvent({ type, button: button === 'middle' ? 'middle' : 'left', x: num(x), y: num(y), clickCount: 1 })
@@ -3368,7 +3396,7 @@ function openWindow(state: SavedWindow, first: boolean, priv = false): Shell {
     onMainNavigation: (id) => blocker.reset(id),
     onLinkHover: (url, ses) => preconnectOrigin(url, undefined, ses),
     onUrl: (url, wc) => offerExtension(url, wc),
-    onPageReady: applySiteRules,
+    onPageReady: (wc) => { applySiteRules(wc); return showPdf(wc) },
     onFavicon: (wc, urls, priv) => { if (!priv) { const h = hostOf(wc.getURL()); if (h) void favicons.fetchFor(h, urls, wc.session) } },
     onViewCreated: (wc) => { wc.setWebRTCIPHandlingPolicy(webRtcPolicy()); ext.addTab(wc, w) },
     onActivated: (wc) => { ext.selectTab(wc); denyPendingExcept(wc.id); offerExtension(wc.getURL(), wc) },
@@ -3400,6 +3428,8 @@ function openWindow(state: SavedWindow, first: boolean, priv = false): Shell {
     panelWidth: () => config.appearance.panel_width * config.appearance.ui_scale / 100,
     onSidePanel: (width) => send('side-panel', width === null ? null : width * 100 / config.appearance.ui_scale),
     say: tell,
+    print: printPage,
+    confirmLeave: () => askBox({ type: 'question', buttons: ['Bleiben', 'Seite verlassen'], defaultId: 0, cancelId: 0, title: 'Seite verlassen?', message: 'Seite verlassen?', detail: 'Nicht gespeicherte Eingaben auf dieser Seite gehen verloren.' }).then((r) => r.response === 1),
     onExternal: (url) => askExternal(url),
     readLater: (url, title) => addToReadLater(url, title),
     focusBlock,
@@ -3431,7 +3461,7 @@ function openWindow(state: SavedWindow, first: boolean, priv = false): Shell {
   const pushWindow = () => within(s, () => send('window', windowState()))
   w.on('focus', () => { focused = s; if (!depth) use(s) })
   w.on('resize', layoutUi)
-  w.on('app-command', (_e, cmd) => within(s, () => { if (cmd === 'browser-backward') tabs.back(); else if (cmd === 'browser-forward') tabs.forward() })) // mouse side buttons on Windows
+  w.on('app-command', (_e, cmd) => within(s, () => { if (cmd === 'browser-backward') run('back'); else if (cmd === 'browser-forward') run('forward') })) // mouse side buttons on Windows
   w.on('maximize', pushWindow)
   w.on('unmaximize', pushWindow)
   w.on('enter-full-screen', pushWindow)
@@ -3808,7 +3838,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'crx', privileges: { standard: t
 const pdfDark = (): boolean => !!config && config.appearance.pdf_dark && nativeTheme.shouldUseDarkColors
 const paintPdfFrame = (f: Electron.WebFrameMain): void => { if (f.url.startsWith(PDF_VIEWER)) void f.executeJavaScript(pdfDarkScript(pdfDark())).catch(() => {}) }
 function paintPdfs(): void {
-  for (const wc of webContents.getAllWebContents()) if (!wc.isDestroyed()) wc.mainFrame.framesInSubtree.forEach(paintPdfFrame)
+  for (const wc of webContents.getAllWebContents()) if (!wc.isDestroyed()) { wc.mainFrame.framesInSubtree.forEach(paintPdfFrame); pdfSetDark(wc, pdfDark()) }
 }
 app.on('web-contents-created', (_e, wc) => {
   wc.on('did-frame-finish-load', (_ev, _main, pid, rid) => { const f = webFrameMain.fromId(pid, rid); if (f) paintPdfFrame(f) })

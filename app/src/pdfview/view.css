@@ -1,0 +1,47 @@
+/* The PDF view (view.ts), inserted by main into a PDF's tab. Colours and shapes are the note screen's (ui/tokens.css). */
+html.gus-pdf { --chrome: #F3EFE9; --ink: #1C1410; --paper: #FFFFFF; --accent: #E8651A; color-scheme: light; }
+html.gus-pdf.gus-dark { --chrome: #1F1D1B; --ink: #EDE8E0; --paper: #2A2724; color-scheme: dark; }
+html.gus-pdf, html.gus-pdf body { margin: 0; height: auto; min-height: 100%; overflow: auto; background: var(--chrome); }
+#gus-pdf { display: flex; flex-direction: column; align-items: safe center; gap: 16px; padding: 16px 16px 96px; box-sizing: border-box; width: 100%; min-width: fit-content; }
+.gus-page { position: relative; flex: none; background: #fff; box-shadow: 0 1px 2px rgba(28, 20, 16, .06), 0 12px 40px rgba(28, 20, 16, .08); --scale-round-x: 1px; --scale-round-y: 1px; }
+.gus-page canvas { display: block; width: 100%; height: 100%; }
+/* dark: the paper is turned, marks and selection keep their colour */
+.gus-dark .gus-page { background: #1a1a1a; }
+.gus-dark .gus-page canvas { filter: invert(.9) hue-rotate(180deg); }
+
+/* the text of the page, invisible on top of its picture (from pdf.js, pdf_viewer.css) */
+.textLayer { position: absolute; inset: 0; overflow: clip; line-height: 1; text-align: initial; transform-origin: 0 0; forced-color-adjust: none; text-size-adjust: none; --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size)); }
+.textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0 0; user-select: text; }
+.textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) { z-index: 1; --font-height: 0; --scale-x: 1; --rotate: 0deg; font-size: calc(var(--text-scale-factor) * var(--font-height)); transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
+.textLayer .markedContent { display: contents; }
+.textLayer br::selection { background: transparent; } /* else every line break paints a stripe at the left edge */
+.textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; user-select: none; }
+#gus-pdf.selecting .endOfContent { top: 0; }
+.textLayer[data-main-rotation='90'] { transform: rotate(90deg) translateY(-100%); }
+.textLayer[data-main-rotation='180'] { transform: rotate(180deg) translate(-100%, -100%); }
+.textLayer[data-main-rotation='270'] { transform: rotate(270deg) translateX(-100%); }
+/* a plain highlighter: the underline of web pages runs into the next line of dense print (main sets it inline) */
+.textLayer mark[data-gus-hl] { background: color-mix(in srgb, var(--accent) 28%, transparent) !important; border: 0 !important; }
+.textLayer ::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+.gus-page > a { position: absolute; z-index: 1; border-radius: 3px; }
+.gus-page > a:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.gus-page > a:focus-visible { outline: 2px solid var(--accent); }
+
+/* the ink pill at the foot, like the format bar of a note */
+.gus-bar { position: fixed; z-index: 2; left: 50%; bottom: 16px; translate: -50% 0; display: flex; align-items: center; gap: 4px; padding: 6px 12px; border-radius: 999px; background: var(--ink); color: var(--paper); box-shadow: 0 12px 40px rgba(28, 20, 16, .22); font: 500 13px/1.4 system-ui, 'Segoe UI', sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; user-select: none; }
+.gus-bar input { width: 4ch; min-height: 30px; padding: 0 4px; border: 0; border-radius: 8px; background: color-mix(in srgb, var(--paper) 14%, transparent); color: inherit; font: inherit; text-align: right; }
+.gus-bar span { margin-right: 12px; }
+.gus-bar output { min-width: 6ch; text-align: center; }
+.gus-bar button { min-width: 30px; min-height: 30px; padding: 0 8px; border: 0; border-radius: 999px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.gus-bar button:last-child { margin-left: 12px; }
+.gus-bar button:hover { background: color-mix(in srgb, var(--paper) 18%, transparent); }
+.gus-bar :focus-visible { outline: 2px solid var(--paper); outline-offset: 1px; }
+
+@media print {
+  html.gus-pdf, html.gus-pdf body { background: none; }
+  .gus-bar { display: none; }
+  #gus-pdf { gap: 0; padding: 0; display: block; }
+  .gus-page { box-shadow: none; break-after: page; width: 100% !important; height: auto !important; }
+  .gus-page canvas { filter: none !important; height: auto; }
+  .textLayer { display: none; }
+}

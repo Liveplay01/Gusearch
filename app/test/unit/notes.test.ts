@@ -30,8 +30,12 @@ test('quotes: stored per page, the same passage once', () => {
   const a = addQuote(emptyNotes(), 'https://e.de/x#top', 'Seite', { quote: ' Der   Hund ' }, 5)!
   assert.deepEqual([a.note.url, a.note.quote, a.note.text], ['https://e.de/x', 'Der Hund', ''])
   assert.equal(addQuote(a.store, 'https://e.de/x', 'Seite', { quote: 'Der Hund' }, 6)!.note.id, a.note.id)
-  assert.equal(addQuote(emptyNotes(), 'file:///c', '', { quote: 'abc' }, 1), null)
+  assert.equal(addQuote(emptyNotes(), 'about:blank', '', { quote: 'abc' }, 1), null)
+  const disk = addQuote(emptyNotes(), 'file:///C:/a%20b.pdf#gus-original', 'a b.pdf', { quote: 'abc' }, 1)!
+  assert.deepEqual([disk.note.url, disk.note.local], ['file:///C:/a%20b.pdf', true], 'a local file has notes, and they stay here')
   assert.equal(pageNotes(a.store, 'https://e.de/x').length, 1)
+  const long = addQuote(emptyNotes(), 'https://e.de/x', 'Seite', { quote: 'wort '.repeat(300) }, 7)!
+  assert.equal(long.note.quote!.length, 1499, 'a few paragraphs are kept whole, or only their start would be marked')
   assert.equal(removeNote(a.store, a.note.id).notes.length, 0)
 })
 
