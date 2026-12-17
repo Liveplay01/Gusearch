@@ -32,7 +32,11 @@
   --destructive: #B3261E;
 
   /* shape */
-  --radius-sm: 8px; --radius-md: 12px; --radius-lg: 24px; --radius-pill: 999px;
+  /* appearance.tab_radius reshapes every corner: core/looks.ts (shapeVars) overrides these four. No fixed radius in any stylesheet. */
+  --round: 1;                /* factor for boxes */
+  --radius-pill: 999px;      /* buttons and fields */
+  --radius-dot: 50%;         /* dots, knobs, swatches */
+  --radius-sm: calc(8px * var(--round)); --radius-md: calc(12px * var(--round)); --radius-lg: calc(24px * var(--round));
   --radius-tab: var(--radius-pill);   /* set from config appearance.tab_radius */
 
   /* space: 4 8 12 16 24 32 48 64 96 */

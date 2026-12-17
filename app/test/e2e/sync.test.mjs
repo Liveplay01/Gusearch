@@ -92,7 +92,7 @@ test('without pressing anything on A: theme, button placement, CSS, history, a p
   assert.ok(!read(B, 'sync.json').includes('geheim-123') && !read(A, 'sync.json').includes('geheim-123'))
   assert.doesNotMatch(JSON.stringify([...stores.values()].map((x) => [...x.recs])), /geheim-123|probe@example/)
   await B.ui.click('#btn-settings')
-  await B.ui.click('[data-page-go="sync"]')
+  await B.ui.click('[data-page-go="import"]')
   assert.equal(await B.ui.getAttribute('#sync-groups [data-group="passwords"]', 'aria-checked'), 'true')
   if (process.env.GUS_SHOT) await B.ui.screenshot({ path: process.env.GUS_SHOT, scale: 'css' })
 })

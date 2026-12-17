@@ -1,7 +1,7 @@
 // The note screen as a page of its own, so Claude for Chrome can read and write notes. Same code and styles as in the
 // shell (ui/notes.ts); build.mjs puts its markup together from index.html.
 import { NOTE_PAGE } from '../core/address.ts'
-import { applyAccent } from './accent.ts'
+import { applyAccent, applyShape } from './accent.ts'
 import { setLanguage } from './i18n.ts'
 import { mountNotes } from './notes.ts'
 import type { ConfigState } from '../shared/types.ts'
@@ -42,6 +42,7 @@ gus.on('config', (c: ConfigState) => {
   root.dataset.icon = a.icon
   root.toggleAttribute('data-fast', a.fast_mode)
   applyAccent(root, a.accent, c.dark)
+  applyShape(root, a.tab_radius)
   document.body.dataset.platform = c.platform
   document.body.dataset.density = a.density
   if (!shown) { shown = true; notes.screen(true) }

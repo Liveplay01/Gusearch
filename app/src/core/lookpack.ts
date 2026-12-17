@@ -2,7 +2,7 @@
 // A file from someone else is data, not code: CSS may not load anything from the network, every setting is checked again by the config loader.
 import { parseBlock, validId } from './blocks.ts'
 
-export const LOOK_KEYS = ['theme', 'accent', 'accent_from_page', 'sidebar_tint', 'style', 'icon', 'tab_radius', 'layout', 'density', 'ui_scale', 'sidebar_width', 'dark_from', 'dark_until'] as const
+export const LOOK_KEYS = ['theme', 'accent', 'accent_from_page', 'sidebar_tint', 'style', 'icon', 'tab_radius', 'layout', 'density', 'ui_scale', 'sidebar_width', 'dark_from', 'dark_until', 'liquid', 'hide_controls', 'collapse_bar', 'scroll_hide_bar'] as const
 export type LookPack = {
   format: 'gusearch-look'
   version: 1
@@ -12,6 +12,7 @@ export type LookPack = {
   theme?: { name: string; css: string }
   customCss?: string
   blocks: { id: string; toml: string }[]
+  styles?: string[] // ids of the style blocks that were switched on, built-in ones included: they are part of the look
 }
 
 const MAX_CSS = 60_000
@@ -19,7 +20,7 @@ const MAX_BLOCKS = 40
 /** CSS from a shared file: no @import, no url() to anything but data:, no scripts. */
 export const safeLookCss = (css: string): boolean => css.length <= MAX_CSS && !/@import/i.test(css) && !/url\(\s*['"]?(?!data:)/i.test(css) && !/expression\(|javascript:|<\/?script/i.test(css)
 
-export function packLook(i: { name: string; appearance: Record<string, unknown>; startBackground?: string; theme?: { name: string; css: string }; customCss?: string; blocks?: { id: string; toml: string }[] }): LookPack {
+export function packLook(i: { name: string; appearance: Record<string, unknown>; startBackground?: string; theme?: { name: string; css: string }; customCss?: string; blocks?: { id: string; toml: string }[]; styles?: string[] }): LookPack {
   const appearance: LookPack['appearance'] = {}
   for (const k of LOOK_KEYS) { const v = i.appearance[k]; if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') appearance[k] = v }
   return {
@@ -28,6 +29,7 @@ export function packLook(i: { name: string; appearance: Record<string, unknown>;
     ...(i.theme && i.theme.css.trim() ? { theme: i.theme } : {}),
     ...(i.customCss?.trim() ? { customCss: i.customCss } : {}),
     blocks: (i.blocks ?? []).slice(0, MAX_BLOCKS),
+    ...(i.styles ? { styles: i.styles.slice(0, MAX_BLOCKS) } : {}),
   }
 }
 
@@ -60,6 +62,7 @@ export function unpackLook(text: string): Unpacked {
       pack.blocks.push({ id: b.id, toml: b.toml })
     }
   }
+  if (Array.isArray(o.styles)) pack.styles = o.styles.slice(0, MAX_BLOCKS).filter((x): x is string => typeof x === 'string' && validId(x))
   const bits = [`${Object.keys(appearance).length} Einstellungen`, pack.theme ? `Theme „${pack.theme.name}“` : '', pack.customCss ? 'eigenes CSS' : '', pack.blocks.length ? `${pack.blocks.length} Bausteine` : ''].filter(Boolean)
   return { ok: true, pack, summary: bits.join(', ') }
 }

@@ -159,18 +159,19 @@ reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\UrlAssociatio
 
 ## 9. Aussehen und Ablauf des Installers
 
-Der Installer ist ein NSIS-Assistent im Gusearch-Stil. Er bleibt per Benutzer (kein Administrator, keine Frage "alle Benutzer / nur ich").
+Installer und Deinstaller sind NSIS, sehen aber nicht wie ein Assistent aus: ein weißes Fenster, je Seite ein Bild und ein Knopf. Er bleibt per Benutzer (kein Administrator, keine Frage "alle Benutzer / nur ich").
 
 | Seite | Inhalt |
 |---|---|
-| Willkommen | Seitenleiste in Dunkel mit Logo, Name und Leitsatz (`app/build/installerSidebar.bmp`) |
-| Zielordner | Kopfbild mit Logo (`installerHeader.bmp`), Standard `%LOCALAPPDATA%\Programs\Gusearch` |
-| Fertig | "Gusearch jetzt starten" (an) und "Als Standardbrowser wählen" (aus, öffnet `ms-settings:defaultapps`) |
-| Deinstallation | eigene Seitenleiste (`uninstallerSidebar.bmp`), vor dem Entfernen die Frage, ob Profil und Daten (`%APPDATA%\Gusearch`) gelöscht werden. Vorgabe ist Nein. Still und bei Updates wird nie gefragt, die Daten bleiben. |
+| Start | Logo, Leitsatz, "Installieren", darunter "Speicherort ändern" (Standard `%LOCALAPPDATA%\Programs\Gusearch`; es wird immer ein eigener Ordner `Gusearch` angehängt) |
+| Fortschritt | "Wird installiert" bzw. "Wird aktualisiert" und ein dünner Balken |
+| Fertig | "Gusearch starten", Häkchen "Als Standardbrowser wählen" (aus, öffnet `ms-settings:defaultapps`). Schließen heißt: nicht starten |
+| Deinstallation | "Entfernen", Häkchen "Auch Profil und Daten löschen" (`%APPDATA%\Gusearch`, Vorgabe aus). Still und bei Updates wird nie gelöscht |
 
 - Sprache fest Deutsch (`nsis.language = 1031`), Herausgeber "Gustaff" (`author` in `package.json`).
-- Bilder neu erzeugen: `npm run installer:art` (rendert HTML mit Inter über Electron, schreibt die drei BMP). Farben stehen im Skript `app/scripts/make-installer-art.cjs`, passend zu `tokens.css`.
-- Seiten und Texte: `app/build/installer.nsh` (Datei muss UTF-8 mit BOM bleiben, sonst zeigt NSIS die Umlaute falsch).
+- Bilder: `app/scripts/make-installer-art.cjs` rendert HTML mit Inter über Electron nach `app/build/installer-art/` (vier Windows-Skalierungen, nicht in git). `npm run installer` ruft das selbst auf.
+- Aussehen: `app/build/installer-ui.nsh`. Ablauf und Registry: `app/build/installer.nsh` (Datei muss UTF-8 mit BOM bleiben, sonst zeigt NSIS die Umlaute falsch).
+- Seiten ansehen, ohne etwas zu installieren: `app/test/installer-preview.nsi` mit `makensis` übersetzen (Aufruf steht im Dateikopf).
 - Das stabile `Gusearch.exe` ist ein Starter ohne eigenes Symbol. Der Installer legt `Gusearch.ico` im Programmordner ab, kopiert es einmalig nach `%LOCALAPPDATA%\Gusearch\icons\Gusearch.ico` und lässt Desktop- und Startmenü-Verknüpfung darauf zeigen; eine bereits vorhandene Farbe wird nicht überschrieben. Die App schreibt genau diese Datei bei einem Farbwechsel neu, sodass das Symbol nicht wieder verschwinden kann.
 
 ### Update-Ablauf in der App

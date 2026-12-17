@@ -16,14 +16,15 @@
   ${endIf}
 !macroend
 
+; White one-button pages instead of the wizard look.
+!include "${BUILD_RESOURCES_DIR}\installer-ui.nsh"
+
+!macro customHeader
+  ManifestDPIAware true
+!macroend
+
 !macro customPageAfterChangeDir
-  Function ShowUpdateHeader
-    ${if} $gusUpdateWindow == "1"
-      !insertmacro MUI_HEADER_TEXT "Gusearch wird aktualisiert" "Die neue Version öffnet sich gleich von selbst."
-      BringToFront
-    ${endIf}
-  FunctionEnd
-  !define MUI_PAGE_CUSTOMFUNCTION_SHOW ShowUpdateHeader
+  !insertmacro gusInstallerProgress
 !macroend
 
 ; Registers Gusearch as a browser Windows can offer under "Default apps" (per user, no admin rights needed).
@@ -66,10 +67,8 @@
     ClearErrors
     WinShell::SetLnkAUMI "$newStartMenuLink" "${APP_ID}"
   ${endIf}
-  ; The update window must not wait for a click once the progress bar is full.
-  ${if} $gusUpdateWindow == "1"
-    SetAutoClose true
-  ${endIf}
+  ; Go on by itself once the progress bar is full.
+  SetAutoClose true
 !macroend
 
 ; electron-builder leaves these two out as soon as customCheckAppRunning exists, but _CHECK_APP_RUNNING needs them.
@@ -81,6 +80,13 @@ Var pid
 ; the new files replace the old ones in place and this installer writes the entry again. Shortcuts, registry entries
 ; and the profile stay. This hook runs right before that step, so a cancelled wizard changes nothing.
 !macro customCheckAppRunning
+  ; The uninstaller shows its progress page already during this check, so style it first.
+  !ifdef BUILD_UNINSTALLER
+    ${ifNot} ${Silent}
+      SetDetailsPrint none
+      !insertmacro gusProgress hero-removing
+    ${endIf}
+  !endif
   !insertmacro IS_POWERSHELL_AVAILABLE
   !insertmacro _CHECK_APP_RUNNING
   !ifndef BUILD_UNINSTALLER
@@ -96,18 +102,12 @@ Var pid
   StrCpy $isForceCurrentInstall "1"
 !macroend
 
-; Welcome page with the Gusearch sidebar (build/installerSidebar.bmp). Skipped when an update runs the installer.
 !macro customWelcomePage
-  !insertmacro skipPageIfUpdated
-  !define MUI_WELCOMEPAGE_TITLE "Willkommen bei Gusearch"
-  !define MUI_WELCOMEPAGE_TEXT "Gusearch ist ein leiser, schneller und umbaubarer Browser.$\r$\n$\r$\nDie Installation braucht keine Administratorrechte und dauert wenige Sekunden. Klicke auf Weiter, um zu beginnen."
-  !insertmacro MUI_PAGE_WELCOME
+  !insertmacro gusInstallerStart
 !macroend
 
-; Finish page: start the browser and, optionally, open the Windows page where the default browser is chosen.
-; Windows does not let an app set itself as default; the person has to pick it there once.
 !macro customFinishPage
-  Function StartApp
+  Function gusLaunch
     ${if} ${isUpdated}
       StrCpy $1 "--updated"
     ${else}
@@ -115,51 +115,31 @@ Var pid
     ${endif}
     ${StdUtils.ExecShellAsUser} $0 "$launchLink" "open" "$1"
   FunctionEnd
-
-  Function OpenDefaultApps
-    ExecShell "open" "ms-settings:defaultapps"
-  FunctionEnd
-
-  ; Update window: no finish page, start the new version right away.
-  Function SkipFinishOnUpdate
-    ${if} $gusUpdateWindow == "1"
-      HideWindow
-      Call StartApp
-      Abort
-    ${endIf}
-  FunctionEnd
-
-  !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipFinishOnUpdate
-  !define MUI_FINISHPAGE_TITLE "Gusearch ist installiert"
-  !define MUI_FINISHPAGE_TEXT "Alles ist bereit. Updates lädt Gusearch von selbst im Hintergrund und verwendet sie beim nächsten Start."
-  !define MUI_FINISHPAGE_RUN
-  !define MUI_FINISHPAGE_RUN_FUNCTION "StartApp"
-  !define MUI_FINISHPAGE_RUN_TEXT "Gusearch jetzt starten"
-  !define MUI_FINISHPAGE_SHOWREADME
-  !define MUI_FINISHPAGE_SHOWREADME_FUNCTION "OpenDefaultApps"
-  !define MUI_FINISHPAGE_SHOWREADME_TEXT "Als Standardbrowser wählen (Windows-Einstellungen)"
-  !define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
-  !insertmacro MUI_PAGE_FINISH
+  !insertmacro gusInstallerDone
 !macroend
 
 !macro customUnWelcomePage
-  !define MUI_WELCOMEPAGE_TITLE "Gusearch deinstallieren"
-  !define MUI_WELCOMEPAGE_TEXT "Gusearch wird von diesem Computer entfernt. Ob dein Profil erhalten bleibt, fragen wir dich vor dem Entfernen.$\r$\n$\r$\nKlicke auf Weiter, um fortzufahren."
-  !insertmacro MUI_UNPAGE_WELCOME
+  !insertmacro gusUninstallerStart
+!macroend
+
+!macro customUninstallPage
+  !insertmacro gusUninstallerDone
 !macroend
 
 !macro customUnInstall
-  ; Profile, history, bookmarks and settings live in %APPDATA%\Gusearch. Ask before touching them.
-  ; Not asked when an update replaces the old version, and never in a silent uninstall (the data stays).
+  ${ifNot} ${Silent}
+    SetAutoClose true
+  ${endIf}
+  ; Profile, history, bookmarks and settings live in %APPDATA%\Gusearch. Only the ticked box removes them.
+  ; Never when an update replaces the old version, and never in a silent uninstall (the data stays).
   ${ifNot} ${isUpdated}
   ${andIfNot} ${Silent}
-    MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Sollen auch dein Profil, Verlauf, Lesezeichen und alle Einstellungen gelöscht werden?$\r$\n$\r$\nWähle Nein, um sie für eine spätere Neuinstallation zu behalten." IDNO gus_keep_data
+  ${andIf} $gusDeleteData == ${BST_CHECKED}
     SetShellVarContext current
     RMDir /r "$APPDATA\Gusearch"
     ${if} $installMode == "all"
       SetShellVarContext all
     ${endif}
-    gus_keep_data:
   ${endIf}
   ; Icons live outside the installation folder; an update keeps them, an uninstall removes them.
   ${ifNot} ${isUpdated}

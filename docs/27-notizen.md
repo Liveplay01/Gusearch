@@ -1,6 +1,6 @@
 # 27 – Notizen
 
-Ein Blatt zum Losschreiben, mit den Werkzeugen, die man aus Apple Notizen kennt. Weniger, aber besser: kein Titelfeld, kein Speichern-Knopf, keine Tags, keine Farbwahl.
+Ein Blatt zum Losschreiben. Weniger, aber besser: kein Titelfeld, kein Speichern-Knopf, keine Tags, keine Farbwahl. Gestalt seit 17.12.2026: **Randnotiz**, die Herkunft ordnet, nicht der Ordner.
 
 ## Was eine Notiz ist
 
@@ -8,8 +8,8 @@ Formatierter Text, optional in einem Ordner und optional zu einer Seite und eine
 
 | Ansicht | Zweck | Öffnen |
 |---|---|---|
-| Note-Tab | Gedanken aufschreiben. Ordner, Liste nach Datum mit Suche, Blatt | Knopf „Neue Notiz“, `Strg+Umschalt+E` |
-| Seitenpanel | Notizen zur Seite daneben, während man liest | Notiz-Knopf oben, `Strg+Umschalt+M` |
+| Note-Tab | Gedanken aufschreiben. Liste nach Website mit Suche, Ordner als Filter, Blatt mit Herkunftskarte, Formatleiste als Pille unten | Knopf „Neue Notiz“, `Strg+Umschalt+E` |
+| Seitenpanel | Randnotizen: jede Notiz steht auf der Höhe ihrer Stelle und läuft beim Scrollen mit; Seitennotizen unten | Notiz-Knopf oben, `Strg+Umschalt+M` |
 | Auf der Seite | Markierte Textstelle. Klick auf die Markierung öffnet ihre Notiz | Text markieren, Rechtsklick |
 
 ## Schreiben
@@ -23,10 +23,11 @@ Gespeichert wird Markdown (`app/src/core/richtext.ts`). Der Editor ist eigener C
 
 ## Ordnen
 
-Ordner und Suche. Ein Ordner besteht, solange eine Notiz darin liegt. Löschen fragt einmal nach und ist dann endgültig.
+Die Liste gruppiert nach Website, „Ohne Seite“ zuletzt. Ordner sitzen im Filterknopf neben der Suche. Ein Ordner besteht, solange eine Notiz darin liegt. Löschen fragt einmal nach und ist dann endgültig.
 
 ## Regeln
 
+- Von der Seite kommen für die Randnotizen nur Zahlen (Positionen der Markierungen), auf 500 begrenzt.
 - **Tippen nur in der Browser-Oberfläche, nie in der Webseite.** Sonst könnte die Seite Tastenanschläge mitlesen. Auf der Seite liegt nur die Markierung; der Text der Notiz kommt nie in die Seite.
 - **Sync überschreibt nichts.** Ändern zwei Geräte dieselbe Notiz, bleiben beide Fassungen. Die alte Datei `annotations.json` wird nur gelesen, nie überschrieben.
 - **Privat bleibt lokal.** Notizen aus privaten Tabs werden nie synchronisiert.

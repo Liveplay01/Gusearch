@@ -23,6 +23,18 @@ test('the three-dot menu is ours, with a submenu, and Escape closes it', async (
   await until(async () => (await menuCount()) === 0, 'menu closed')
 })
 
+test('VPN and ad blocker are two large buttons on top of the menu', async () => {
+  await h.ui.mouse.move(2, 2)
+  await h.ui.evaluate(() => { void window.gus.invoke('menu:main') })
+  await until(async () => (await menuCount()) === 1, 'menu')
+  const first = await h.ui.evaluate(() => [...document.querySelector('.ctx-menu').firstElementChild.querySelectorAll('.ctx-tile')].map((e) => [e.querySelector('.ctx-label').textContent, e.getAttribute('aria-checked')]))
+  assert.deepEqual(first, [['VPN', 'false'], ['Werbeblocker', 'true']])
+  if (process.env.GUS_SHOT) await h.ui.screenshot({ path: process.env.GUS_SHOT })
+  await h.ui.locator('.ctx-tile', { hasText: 'Werbeblocker' }).click()
+  await until(() => h.ui.evaluate(() => window.gus.invoke('config:state').then((s) => s.config.privacy.blocker === false)), 'blocker off')
+  await h.ui.evaluate(() => window.gus.invoke('config:set', 'privacy', 'blocker', true))
+})
+
 test('picking an item runs it', async () => {
   await h.ui.mouse.move(2, 2) // the pointer still rests on "Zoom" from the test before: a menu opened under it would open that submenu too
   await h.ui.evaluate(() => { void window.gus.invoke('menu:main') })

@@ -1,6 +1,7 @@
 // Accent colour in the UI: presets come from tokens.css, a custom #RRGGBB is derived here and set as inline custom properties
 // (CSSOM, allowed under the CSP). Also the colour wheel: hue ring + saturation/value square.
 import { deriveAccent, hexToRgb, hsvToRgb, isHex, rgbToHex, rgbToHsv } from '../core/color.ts'
+import { shapeVars } from '../core/looks.ts'
 
 const VARS = ['--accent', '--accent-text', '--accent-pale', '--accent-ink'] as const
 
@@ -12,6 +13,10 @@ export function applyAccent(root: HTMLElement, accent: string, dark: boolean): v
   root.style.setProperty('--accent-text', d.text)
   root.style.setProperty('--accent-pale', d.pale)
   root.style.setProperty('--accent-ink', d.ink)
+}
+
+export function applyShape(root: HTMLElement, shape: string | number): void {
+  for (const [name, value] of Object.entries(shapeVars(shape).vars)) if (value === null) root.style.removeProperty(name); else root.style.setProperty(name, value)
 }
 
 type Wheel = { root: HTMLElement; ring: HTMLElement; sv: HTMLElement; hex: HTMLInputElement; onLive: (hex: string) => void; onCommit: (hex: string) => void }

@@ -18,7 +18,7 @@ const flat = (list: BlockInfo[]) => libraryOf(list).flatMap((c) => c.groups.flat
 
 test('as shipped: five categories with the promised counts, no entry twice, none unsorted', () => {
   const sections = libraryOf(shipped())
-  assert.deepEqual(sections.map((c) => [c.id, c.groups.reduce((n, g) => n + g.items.length, 0)]), [['buttons', 33], ['areas', 6], ['widgets', 17], ['links', 13], ['looks', 16]])
+  assert.deepEqual(sections.map((c) => [c.id, c.groups.reduce((n, g) => n + g.items.length, 0)]), [['buttons', 34], ['areas', 6], ['widgets', 17], ['links', 13], ['looks', 16]])
   const all = flat(shipped())
   assert.equal(new Set(all.map((e) => e.b.id)).size, all.length)
   assert.deepEqual(all.filter((e) => e.cat === 'buttons' && !e.group), [])

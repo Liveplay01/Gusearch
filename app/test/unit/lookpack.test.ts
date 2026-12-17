@@ -28,3 +28,12 @@ test('bad files: wrong format, bad theme name, broken block', () => {
   assert.equal(unpackLook(JSON.stringify({ format: 'gusearch-look', version: 1, theme: { name: '../x', css: '' } })).ok, false)
   assert.equal(unpackLook(JSON.stringify({ format: 'gusearch-look', version: 1, blocks: [{ id: 'Bad Id', toml: block }] })).ok, false)
 })
+
+test('a design carries its corner shape and switched-on style blocks', () => {
+  const u = unpackLook(JSON.stringify(packLook({ name: 'x', appearance: { tab_radius: 0, liquid: false }, styles: ['square-controls'] })))
+  assert.ok(u.ok)
+  assert.deepEqual([u.pack.appearance.tab_radius, u.pack.appearance.liquid, u.pack.styles], [0, false, ['square-controls']])
+  const bad = unpackLook(JSON.stringify({ format: 'gusearch-look', version: 1, styles: ['Bad Id', 3, 'serif-ui'] }))
+  assert.ok(bad.ok)
+  assert.deepEqual(bad.pack.styles, ['serif-ui'])
+})

@@ -16,6 +16,7 @@ export function uniquePath(dir: string, name: string): string {
 
 // Running downloads by toast id, so the toast's pause button can reach them.
 const running = new Map<string, { item: DownloadItem; push: () => void }>()
+let n = 0 // one count for every session: the shell keys its download list by id
 
 // Pauses a running download or resumes a paused one. Returns the new state (true = paused), or undefined when nothing can change.
 export function togglePause(id: string): boolean | undefined {
@@ -43,7 +44,6 @@ export function targetDir(configured: string): string {
 export { safeName }
 
 export function setupDownloads(ses: Session, send: (t: Toast) => void, remember: (id: string, path: string) => void, record?: (d: Download) => void, opts?: DownloadOpts): void {
-  let n = 0
   ses.on('will-download', (_e, item: DownloadItem) => {
     const id = `dl${++n}`
     const base = targetDir(opts?.dir() ?? '')

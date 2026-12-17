@@ -7,7 +7,6 @@ type Corner = 'tl' | 'tr' | 'br' | 'bl'
 type Rect = { x: number; y: number; width: number; height: number }
 type Patch = { view: WebContentsView; ready: Promise<unknown> }
 
-const R = 12 // keep in sync with --radius-md in tokens.css
 const AT: Record<Corner, string> = { tl: '100% 100%', tr: '0 100%', br: '0 0', bl: '100% 0' } // centre of the circle that stays clear
 const patches = new WeakMap<BaseWindow, { views: Partial<Record<Corner, Patch>>; shown: Corner[]; full?: boolean }>()
 
@@ -34,7 +33,7 @@ export function fullscreenCorners(win: BaseWindow, full: boolean): void {
 }
 
 /** `corners` names the round ones ("tl bl"); the shell knows where its frame is. */
-export function paintCorners(win: BaseWindow, r: Rect, corners: string, color: string): void {
+export function paintCorners(win: BaseWindow, r: Rect, corners: string, color: string, R: number): void {
   const names = corners.split(' ')
   const want = (Object.keys(AT) as Corner[]).filter((k) => names.includes(k))
   let c = patches.get(win)

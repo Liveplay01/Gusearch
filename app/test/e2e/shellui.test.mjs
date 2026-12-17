@@ -28,12 +28,12 @@ test('settings show one page at a time', async () => {
   await h.ui.click('#btn-settings')
   await until(async () => (await h.screen()) === 'settings', 'settings')
   const visible = () => h.ui.evaluate(() => [...document.querySelectorAll('#s-main > section')].filter((s) => s.offsetParent).map((s) => s.id))
-  assert.deepEqual(await visible(), ['s-suche', 's-language'])
+  assert.deepEqual(await visible(), ['s-suche', 's-language', 's-start'])
   await h.ui.click('[data-page-go="tabs"]')
   assert.deepEqual(await visible(), ['s-tabs', 's-spaces'])
-  await h.ui.click('[data-page-go="api"]')
-  assert.deepEqual(await visible(), ['s-api'])
-  assert.equal(await h.ui.locator('[data-page-go="api"]').getAttribute('aria-current'), 'page')
+  await h.ui.click('[data-page-go="erweiterungen"]')
+  assert.deepEqual(await visible(), ['s-erweiterungen', 's-api'])
+  assert.equal(await h.ui.locator('[data-page-go="erweiterungen"]').getAttribute('aria-current'), 'page')
 })
 
 test('settings are a tab: switching away keeps it, coming back shows it, the gear closes it', async () => {
@@ -53,7 +53,7 @@ test('settings are a tab: switching away keeps it, coming back shows it, the gea
 
 test('about page: version, update state and the real default-browser status', async () => {
   await h.ui.click('[data-page-go="ueber"]')
-  assert.deepEqual(await h.ui.evaluate(() => [...document.querySelectorAll('#s-main > section')].filter((s) => s.offsetParent).map((s) => s.id)), ['s-ueber'])
+  assert.deepEqual(await h.ui.evaluate(() => [...document.querySelectorAll('#s-main > section')].filter((s) => s.offsetParent).map((s) => s.id)), ['s-anpassen', 's-ueber'])
   assert.match(await h.ui.locator('#about-version').textContent(), /^Version \d+\.\d+\.\d+/)
   const upd = await h.ui.evaluate(() => window.gus.invoke('update:state'))
   assert.equal(upd.current, upd.current.match(/^\d+\.\d+\.\d+/)?.[0])
@@ -66,7 +66,7 @@ test('about page: version, update state and the real default-browser status', as
 })
 
 test('profiles: creating a second identity writes the registry and keeps the open one', async () => {
-  await h.ui.click('[data-page-go="profil"]')
+  await h.ui.click('[data-page-go="import"]')
   await h.ui.fill('#profile-new', 'Arbeit')
   await h.ui.click('#profile-add')
   await until(() => /"name": "Arbeit"/.test(readFileSync(join(h.profile, 'profiles.json'), 'utf8')), 'profile saved')
@@ -113,7 +113,7 @@ test('start page: background, clock and custom links', async () => {
   await until(async () => (await h.screen()) === 'browse', 'start page')
   await h.ui.click('#btn-settings')
   await until(async () => (await h.screen()) === 'settings', 'back in settings')
-  await h.ui.click('[data-page-go="start"]')
+  await h.ui.click('[data-page-go="allgemein"]')
   await h.ui.locator('#start-bg button', { hasText: 'Ozean' }).click()
   await set('start', 'clock', true)
   await h.ui.locator('[data-set="start.links"] [data-v="custom"]:visible').click()
