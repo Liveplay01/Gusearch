@@ -12,22 +12,22 @@
 <body>
 <!--SPRITE-->
 
-<main class="libwin" id="libwin" aria-label="Bibliothek: Elemente und Bausteine">
+<main class="libwin" id="libwin" aria-label="Bibliothek">
   <header class="lib-head">
     <h2>Bibliothek</h2>
-    <span class="count" id="block-count"></span>
     <button class="icon-btn" id="lib-close" aria-label="Layout-Modus beenden"><svg class="ico"><use href="#i-x"/></svg></button>
   </header>
-  <div class="seg lib-view" id="lib-view" role="group" aria-label="Ansicht"><button data-v="parts" aria-pressed="true">Elemente</button><button data-v="blocks" aria-pressed="false">Bausteine</button><button data-v="ext" aria-pressed="false">Erweiterungen</button><button data-v="active" aria-pressed="false">Aktiv</button></div>
-  <input class="field" id="block-q" type="search" spellcheck="false" autocomplete="off" placeholder="Filtern" aria-label="Bibliothek filtern">
+  <div class="lib-search">
+    <input class="field" id="block-q" type="search" spellcheck="false" autocomplete="off" placeholder="Filtern" aria-label="Bibliothek filtern">
+    <button class="lib-round" id="lib-only" type="button" aria-pressed="false" aria-label="Nur benutzte" title="Nur benutzte"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg></button>
+    <button class="lib-round" id="lib-plus" type="button" popovertarget="lib-new" aria-label="Eigenes anlegen" title="Eigenes anlegen"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button>
+  </div>
+  <div class="lib-new" id="lib-new" popover role="dialog" aria-label="Eigenes anlegen">
+    <small id="block-msg">Name, höchstens 40 Zeichen. Die Datei öffnet sich im Editor</small>
+    <div class="inline"><input class="field" id="block-new" type="text" maxlength="40" autocomplete="off" spellcheck="false" autofocus placeholder="Zum Beispiel Mein Link" aria-label="Eigenes anlegen"><button class="ghost solid" id="block-add">Anlegen</button></div>
+  </div>
+  <nav class="lib-jump" id="lib-jump" aria-label="Kategorien"></nav>
   <div class="lib-list" id="block-list"></div>
-  <footer>
-    <details>
-      <summary><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>Neuer Baustein</summary>
-      <small id="block-msg">Name, höchstens 40 Zeichen. Die Datei öffnet sich im Editor</small>
-      <div class="inline"><input class="field" id="block-new" type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Zum Beispiel Mein Link" aria-label="Neuer Baustein"><button class="ghost solid" id="block-add">Anlegen</button></div>
-    </details>
-  </footer>
 </main>
 
 <script src="lib.js"></script>

@@ -15,7 +15,7 @@ const value = (sel) => h.ui.evaluate((s) => document.querySelector(s)?.textConte
 const page = () => h.page(`${h.origin}/a`)
 
 test('new note opens a note tab; typing saves and names the tab', async () => {
-  await h.ui.click('#btn-new-note')
+  await h.ui.evaluate(() => document.getElementById('btn-new-note').click()) // not in the bar by default
   await until(async () => (await h.screen()) === 'notes', 'note screen')
   await until(() => h.ui.evaluate(() => document.activeElement?.id === 'sheet-area'), 'caret in the sheet')
   assert.equal((await h.tabs()).at(-1).title, 'Neue Notiz')
@@ -136,7 +136,7 @@ test('a second note, search, and back to the first in the same tab', async () =>
 test('the drawer keeps a note for the page beside it', async () => {
   await h.go(`${h.origin}/a`)
   await until(() => page(), 'page open')
-  await h.ui.click('#btn-notes')
+  await h.ui.evaluate(() => document.getElementById('btn-notes').click()) // not in the bar by default
   await h.ui.fill('#notes-page', 'Zur Seite gemerkt')
   await until(() => stored().some((n) => n.text === 'Zur Seite gemerkt' && n.url.endsWith('/a') && n.title === 'Artikel'), 'page note')
   await h.ui.click('#notes-shot-add')

@@ -59,6 +59,10 @@ test('third party: site of a host, request vs page', () => {
   assert.equal(isThirdParty('https://tracker.net/p', 'https://www.example.com/'), true)
   assert.equal(isThirdParty('https://tracker.net/p', 'chrome-extension://x/'), false)
   assert.equal(isThirdParty('https://tracker.net/p', ''), false)
+  // same owner: claude.ai shows artifacts in a claudeusercontent.com frame
+  assert.equal(isThirdParty('https://www.claudeusercontent.com/artifact/x', 'https://claude.ai/artifact/x'), false)
+  assert.equal(isThirdParty('https://www.claudeusercontent.com/artifact/x', 'https://evil.com/'), true)
+  assert.equal(isThirdParty('https://www.youtube.com/embed/x', 'https://claude.ai/'), true)
 })
 
 test('reading list: newest first, no duplicates, junk dropped', () => {

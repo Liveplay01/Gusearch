@@ -48,7 +48,7 @@ import { windowTitle } from '../core/wintitle.ts'
 import { addRead, parseReadLater, removeRead, type ReadItem } from '../core/readlater.ts'
 import { forecastUrl, geoUrl, parseForecast, parseGeo, type Weather, type WidgetData, type WidgetRow } from '../core/widgets.ts'
 import { ALL_COMMANDS } from '../core/commands.ts'
-import { askCredentials, setupHeaders, setupScreenShare } from './webguard.ts'
+import { askCredentials, askText, setupHeaders, setupScreenShare } from './webguard.ts'
 import { Data } from './data.ts'
 import { TabManager, type TabHost } from './tabs.ts'
 import { askBox, askPicked, installMenus, menuPicked } from './menus.ts'
@@ -106,7 +106,7 @@ import { NOTE_INVOKE } from '../shared/types.ts'
 import type { Suggestion, ApiInfo, BlockInfo, ConfigState, DefaultBrowserState, FindState, InvokeChannel, NotesPayload, PermissionPrompt, ProfileState, Screen, SiteInfoState, StartData, Toast, NoteRow, DragItem, DropTarget } from '../shared/types.ts'
 
 // Only what the shell itself needs; the tokens live in ui/tokens.css. Duplicated here for the native caption buttons.
-const CHROME = { light: { bg: '#F6F6F7', fg: '#1D1D1F' }, dark: { bg: '#0F0D0B', fg: '#EDE8E0' } }
+const CHROME = { light: { bg: '#F6F6F7', fg: '#1D1D1F' }, dark: { bg: '#1F1D1B', fg: '#EDE8E0' } }
 const MIN_SIDE = 56
 
 // Startup timing marks (ms since process start), written only when GUS_TRACE names a file. Used by the benchmark.
@@ -374,7 +374,21 @@ const shieldSeed = randomBytes(4).readUInt32BE()
 const shieldIds = new Map<Electron.Session, string>()
 setupPasswords({ enabled: () => config.privacy.passwords, data: () => data, win: () => win, isPrivate: (s) => s === privSes, say: (text) => toast({ id: 'pw' + Date.now(), text, done: true, ok: false }) })
 ipcMain.on('signin:ua', (e) => { e.returnValue = signInUa(e.senderFrame?.url ?? '', engineUa) })
-ipcMain.on('notify:undecided', (e) => { e.returnValue = decide('notifications', originOf(e.senderFrame?.url ?? ''), perms) === 'ask' })
+const QUERY_PERMS: Record<string, string> = { notifications: 'notifications', geolocation: 'geolocation', camera: 'media', microphone: 'media' }
+ipcMain.on('perm:undecided', (e, name) => { e.returnValue = decide(QUERY_PERMS[String(name)] ?? '', originOf(e.senderFrame?.url ?? ''), perms) === 'ask' })
+// window.prompt(): Electron has none. The page waits (sendSync) until the answer is set here.
+const promptCancels = new Map<number, { n: number; at: number }>() // a page that asks in a loop gets silence after two cancels
+ipcMain.on('page:prompt', (e, message, value) => {
+  const wc = e.sender, s = shellOf(wc), last = promptCancels.get(wc.id)
+  const cancels = last && Date.now() - last.at < 10_000 ? last.n : 0
+  if (!s || cancels >= 2 || within(s, () => tabs.currentWc()) !== wc) { e.returnValue = null; return } // only the tab in front may ask
+  const t = (text: string) => translate(config.appearance.language, text)
+  void askText(s.win, `${hostOf(e.senderFrame?.url ?? '')} ${t('fragt')}`, String(message).slice(0, 4000), String(value).slice(0, 4000), t('Abbrechen')).then((v) => {
+    if (v === null) promptCancels.set(wc.id, { n: cancels + 1, at: Date.now() })
+    else promptCancels.delete(wc.id)
+    if (!wc.isDestroyed()) e.returnValue = v
+  })
+})
 // Not on Google's sign-in: a disguised machine there ends in a CAPTCHA.
 ipcMain.on('shield:seed', (e) => { e.returnValue = config.privacy.fingerprint_shield && !signInUa(e.senderFrame?.url ?? '', engineUa) ? shieldSeed : null })
 function applyShield(): void {
@@ -441,7 +455,7 @@ function loadBlocks(): void {
   for (const p of PARTS) { // the shell's own controls come first, so no file can shadow them
     const q = place[p.id]
     const ok = !!q && p.slots.includes(q.slot)
-    out.push({ id: p.id, name: p.name, description: p.description, slot: ok ? q.slot : p.slot, order: ok ? q.order : p.order, type: 'part', label: p.name, category: 'Oberfläche', icon: '', url: '', command: '', css: '', builtin: true, enabled: !!p.locked || !hidden.includes(p.id) })
+    out.push({ id: p.id, name: p.name, description: p.description, slot: ok ? q.slot : p.slot, order: ok ? q.order : p.order, type: 'part', label: p.name, category: 'Oberfläche', icon: '', url: '', command: '', css: '', builtin: true, enabled: !!p.locked || (!hidden.includes(p.id) && (!p.off || !!q)) })
   }
   // Every installed extension with a toolbar button is an item of its own: pinned = shown in a bar, like a pin in Chrome.
   ;(ext?.list() ?? []).filter((e) => e.action && e.enabled).forEach((e, i) => {
@@ -952,10 +966,10 @@ function spaceMenu(): void {
 function openLib(): void {
   if (!libWin || libWin.isDestroyed()) {
     const b = win.getBounds()
-    const w = 360
+    const w = 400
     const h = Math.max(360, Math.min(640, b.height - 80))
     libWin = new BaseWindow({
-      parent: win, width: w, height: h, x: Math.max(0, b.x + b.width - w - 24), y: b.y + 72, minWidth: 300, minHeight: 320,
+      parent: win, width: w, height: h, x: Math.max(0, b.x + b.width - w - 24), y: b.y + 72, minWidth: 360, minHeight: 320,
       frame: false, resizable: true, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, show: false,
       backgroundColor: (nativeTheme.shouldUseDarkColors ? CHROME.dark : CHROME.light).bg, title: 'Bibliothek',
     })
@@ -2130,6 +2144,9 @@ function mainMenu(): Menu {
     item('Downloads', 'downloads'),
     item('Neue Notiz', 'new_note'),
     item('Notizen und Markierungen', 'notes', web),
+    // These two left the address bar while they are in their normal state; the menu is where they are switched.
+    { label: 'VPN an', type: 'checkbox', checked: config.privacy.vpn, click: () => void setConfigValue('privacy', 'vpn', !config.privacy.vpn) },
+    { label: 'Werbung blockieren', type: 'checkbox', checked: config.privacy.blocker, click: () => void setConfigValue('privacy', 'blocker', !config.privacy.blocker) },
     { type: 'separator' },
     { label: 'Zoom', submenu: [item('Vergrößern', 'zoom_in', web), item('Verkleinern', 'zoom_out', web), item('Zurücksetzen', 'zoom_reset', web), { type: 'separator' }, item('Vollbild', 'fullscreen')] },
     item('Auf der Seite suchen …', 'find', web),
@@ -2322,6 +2339,22 @@ function answerPermission(id: number, allow: boolean): void {
   p.cb(allow)
   if (!p.priv) { perms = remember(perms, p.origin, p.perm, allow ? 'allow' : 'deny'); data.write('permissions.json', JSON.stringify(perms)) }
 }
+// Web apps saving into files the person picked or dropped. The engine only asks "allowed?" and cannot wait for an answer,
+// so the page asks first (preload/compat.ts). Per website, kept until quit, never written down.
+const fileWriters = new Set<string>() // origins
+function askFileWrite(wc: Electron.WebContents, url: string): Promise<boolean> {
+  const owner = shellOf(wc)
+  if (owner && owner !== here) return within(owner, () => askFileWrite(wc, url))
+  const origin = originOf(url)
+  if (origin && fileWriters.has(origin)) return Promise.resolve(true)
+  if (!origin || !owner || wc !== tabs.currentWc()) return Promise.resolve(false) // only the tab in front may ask
+  return new Promise((resolve) => {
+    const id = ++permSeq
+    pendingPerms.set(id, { cb: (ok) => { if (ok) fileWriters.add(origin); resolve(ok) }, wcId: wc.id, origin, perm: 'fileSystem', priv: true, shell: here })
+    send('permission', { id, origin, text: 'Dateien auf deinem Computer ändern' } satisfies PermissionPrompt)
+  })
+}
+ipcMain.handle('files:ask', (e) => askFileWrite(e.sender, e.senderFrame?.url ?? ''))
 function denyPendingExcept(wcId: number | undefined): void {
   for (const [id, p] of pendingPerms) if (p.wcId !== wcId && p.shell === here) { pendingPerms.delete(id); p.cb(false); send('permission', { id, origin: '', text: '' }) }
 }
@@ -2535,7 +2568,7 @@ function registerIpc(): void {
     const o = r as Record<string, unknown>
     const rect = roundRect({ x: num(o.x), y: num(o.y), width: num(o.width), height: num(o.height) })
     tabs.setRect(rect)
-    paintCorners(win, rect, o.side === 'left' || o.side === 'right' || o.side === 'top' ? o.side : null, str(o.color, 60))
+    paintCorners(win, rect, str(o.corners, 20), str(o.color, 60))
     restackToast(win)
   })
   on('tab:card', (id) => {
@@ -2577,9 +2610,9 @@ function registerIpc(): void {
     })
     on('test:blank-tab', () => { tabs.create('about:blank', true) }) // the app starts without a tab; tests want one
     on('test:highlight', (text) => { const wc = tabs.currentWc(); if (wc) highlightSelection(wc, str(text, 600), false) }) // the context menu is native
-    on('test:page-click', (x, y) => { // CDP clicks skip before-mouse-event, sendInputEvent goes the way of a real one
+    on('test:page-click', (x, y, button) => { // CDP clicks skip before-mouse-event, sendInputEvent goes the way of a real one
       const wc = tabs.currentWc()
-      for (const type of ['mouseDown', 'mouseUp'] as const) wc?.sendInputEvent({ type, button: 'left', x: num(x), y: num(y), clickCount: 1 })
+      for (const type of ['mouseDown', 'mouseUp'] as const) wc?.sendInputEvent({ type, button: button === 'middle' ? 'middle' : 'left', x: num(x), y: num(y), clickCount: 1 })
     })
     on('test:essential', (id, v) => toggleEssential(str(id, 20), v === true)) // the pin menu is native, tests cannot click it
     on('test:external', () => lastExternal)
@@ -2808,7 +2841,11 @@ function registerIpc(): void {
     if (!b) return
     const want = on === true
     if (!want && partById(k)?.locked) return // the address bar can move, not vanish
-    if (b.type === 'part') { const h = new Set(hiddenParts()); if (want) h.delete(k); else h.add(k); saveBlocks(enabledBlocks(), [...h]) }
+    if (b.type === 'part') {
+      const h = new Set(hiddenParts()); if (want) h.delete(k); else h.add(k)
+      // a part that is off by default counts as switched on once it has a place of its own
+      saveBlocks(enabledBlocks(), [...h], want && partById(k)?.off ? { ...placement, [k]: { slot: b.slot as Block['slot'], order: b.order } } : placement)
+    }
     else if (b.type === 'extension') { const u = new Set(unpinnedExts()); if (want) u.delete(k); else u.add(k); saveBlocks(enabledBlocks(), hiddenParts(), placement, [...u]) }
     else { const s = new Set(enabledBlocks()); if (want) s.add(k); else s.delete(k); saveBlocks([...s], hiddenParts()) }
     loadBlocks(); sendConfig(); applyShellCss()
@@ -3353,6 +3390,7 @@ function openWindow(state: SavedWindow, first: boolean, priv = false): Shell {
     sleepAfterMinutes: (spaceId) => config.tabs.auto_sleep ? ws.spaces.find((s) => s.id === spaceId)?.sleepAfterMinutes ?? config.tabs.sleep_after_minutes : 0,
     keepAwakeFor: (url) => { const host = hostOf(url); return !!host && awakeHosts.some((h) => hostMatches(host, h)) },
     memoryPressure: () => { const m = process.getSystemMemoryInfo(); return underPressure(m.free, m.total) },
+    backgroundSleepMinutes: () => config.tabs.background_sleep_minutes,
     onChange: followTab,
     onFind: (f) => { find = { ...find, ...f }; send('find', find) },
     onVisit: (url, title, typed) => { hintDrm(url); if (noHistoryHosts.some((h) => hostMatches(hostOf(url), h))) return; const v = data.history.add(url, title, Date.now(), typed); if (v) data.appendVisit(v) },
@@ -3473,10 +3511,15 @@ function createWindow(): void {
     s.setUserAgent(defaultUa())
     s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, 'compat.js') })
     if (!priv) s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, 'passwords.js') })
+    if (!priv) s.registerPreloadScript({ type: 'service-worker', filePath: join(__dirname, 'extworker.js') })
     s.setPermissionRequestHandler((wc, p, cb, details) => (wc ? askPermission(wc, p, (details as { requestingUrl?: string }).requestingUrl ?? '', priv, cb) : cb(false)))
-    s.setPermissionCheckHandler((_wc, p, origin) => decide(p, originOf(origin), perms) === 'allow')
+    s.setPermissionCheckHandler((_wc, p, origin, details) => {
+      // Reading what the person picked needs no question; writing only after their "yes" (askFileWrite).
+      if ((p as string) === 'fileSystem') return (details as { fileAccessType?: string }).fileAccessType !== 'writable' || fileWriters.has(originOf(origin) ?? '')
+      return decide(p, originOf(origin), perms) === 'allow'
+    })
     setupDownloads(s, (t) => { send('toast', t) }, (id, p) => revealable.set(id, p), recordDownload, { dir: () => config.downloads.dir, ask: () => config.downloads.ask, sort: () => config.downloads.sort, parent: () => win, retry: (id, run) => toastActions.set(id, run) })
-    setupHeaders(s, { engineUa, gpc: () => config.privacy.send_gpc, blockThirdPartyCookies: () => config.privacy.block_third_party_cookies })
+    setupHeaders(s, { engineUa, gpc: () => config.privacy.send_gpc, blockThirdPartyCookies: (top) => config.privacy.block_third_party_cookies && !isExempt(top, blockerOffHosts) })
     setupScreenShare(s)
     s.setSpellCheckerEnabled(spellLangs().length > 0)
     if (wantedProxy()) void s.setProxy(proxyConfig(wantedProxy())).catch(() => {})
@@ -3552,11 +3595,19 @@ function createWindow(): void {
   scheduleListUpdates()
   watchDefaultBrowser()
   tabs.currentWc()?.once('did-finish-load', () => T('page-loaded'))
-  if (process.env.GUS_TEST_PORT) win.setAlwaysOnTop(true, 'screen-saver') // test runs: keeps other windows out of screen grabs
+  if (process.env.GUS_TEST_PORT) { // test runs: on top keeps other windows out of screen grabs, click-through keeps the person's own mouse out of the test (its moves ended drags and hovers)
+    win.setAlwaysOnTop(true, 'screen-saver')
+    win.setIgnoreMouseEvents(true)
+  }
   // Test hook only exists when the debug port env is set: faster scan and a clock skew, so sleeping is testable without waiting 20 minutes.
   const test = !!process.env.GUS_TEST_PORT
   const skew = test ? Number(process.env.GUS_TEST_SKEW_MIN ?? 0) * 60_000 : 0
-  setInterval(() => everyShell(() => { tabs.sleepIdle(Date.now() + skew); tabs.closeIdle(Date.now() + skew) }), test ? 500 : 15_000).unref()
+  let awaySince: number | null = null // since when no window of the browser has had the focus
+  setInterval(() => {
+    const now = Date.now() + skew
+    awaySince = BaseWindow.getFocusedWindow() ? null : awaySince ?? now
+    everyShell(() => { tabs.sleepIdle(now, awaySince === null ? 0 : now - awaySince); tabs.closeIdle(now) })
+  }, test ? 500 : 15_000).unref()
   setInterval(() => { wakeSnoozed(); saveUsage() }, test ? 500 : 30_000).unref()
   wakeSnoozed() // what came due while the browser was closed
   nativeTheme.on('updated', () => { everyShell(paintCaption); sendConfig(); paintPdfs() })
@@ -3606,7 +3657,7 @@ function openPeek(url: string, title: string): void {
   pwc.on('did-finish-load', () => {
     pwc.setZoomFactor(config.appearance.ui_scale / 100)
     // Overlay mit Schliessen- und "Als Tab behalten"-Button, oben über der Webseite eingeblendet
-    const css = '.peek-gs-overlay{position:fixed;top:0;left:0;right:0;height:44px;background:#1C1916;border-bottom:1px solid rgba(255,255,255,.065);color:#EDE8E0;font-family:system-ui,-apple-system,Segoe UI,Roboto;z-index:2147483647;display:flex;align-items:center;gap:8px;padding:0 12px;-webkit-app-region:drag}.peek-gs-overlay button{-webkit-app-region:no-drag;background:none;border:none;color:inherit;cursor:pointer;padding:6px 12px;font-size:13px;border-radius:6px;font-family:inherit}.peek-gs-overlay button:hover{background:rgba(255,255,255,.08)}.peek-gs-overlay .peek-gs-keep{background:#EDE8E0;color:#0F0D0B;font-weight:600}.peek-gs-overlay .peek-gs-keep:hover{opacity:.9}.peek-gs-url{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:#C9C1B6}'
+    const css = '.peek-gs-overlay{position:fixed;top:0;left:0;right:0;height:44px;background:#2A2724;border-bottom:1px solid rgba(255,255,255,.065);color:#EDE8E0;font-family:system-ui,-apple-system,Segoe UI,Roboto;z-index:2147483647;display:flex;align-items:center;gap:8px;padding:0 12px;-webkit-app-region:drag}.peek-gs-overlay button{-webkit-app-region:no-drag;background:none;border:none;color:inherit;cursor:pointer;padding:6px 12px;font-size:13px;border-radius:6px;font-family:inherit}.peek-gs-overlay button:hover{background:rgba(255,255,255,.08)}.peek-gs-overlay .peek-gs-keep{background:#EDE8E0;color:#0F0D0B;font-weight:600}.peek-gs-overlay .peek-gs-keep:hover{opacity:.9}.peek-gs-url{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:#C9C1B6}'
     const js = `(function(){const bar=document.createElement('div');bar.className='peek-gs-overlay';bar.innerHTML='<button class="peek-gs-close" title="Schliessen">✕</button><span class="peek-gs-url">${url.replace(/'/g, "\\'")}</span><button class="peek-gs-keep" title="Als Tab behalten">Als Tab behalten</button>';document.documentElement.insertBefore(bar, document.documentElement.firstChild);bar.querySelector('.peek-gs-close').onclick=()=>window.close();bar.querySelector('.peek-gs-keep').onclick=()=>{if(window.gus){window.gus.invoke('peek:keep',{url:${JSON.stringify(url)},title:${JSON.stringify(title)}})}window.close()}})()`
     void pwc.insertCSS(css).catch(() => {})
     void pwc.executeJavaScript(js, true).catch(() => {})

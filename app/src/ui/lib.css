@@ -1,12 +1,68 @@
-/* Library window only: list fixes and the preview card (ui/preview.ts). Colours and spacing come from tokens.css. */
-.libwin .lbl small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; line-height: 1.4; }
-.libwin .grp-toggle { justify-content: flex-start; }
-.libwin .grp-toggle .count { margin-left: auto; }
-.libwin footer summary { justify-self: start; display: flex; align-items: center; gap: var(--s2); min-height: 32px; list-style: none; cursor: pointer; font-weight: 500; }
-.libwin footer summary::-webkit-details-marker { display: none; }
-.libwin footer summary .ico { width: 16px; height: 16px; }
-.libwin footer details[open] summary { margin-bottom: var(--s2); }
-.libwin footer details > small { display: block; margin-bottom: var(--s2); color: var(--text-muted); font-size: var(--t-sm); }
+/* Library window only: the categories and their tiles (ui/lib.ts) and the preview card (ui/preview.ts). Colours and spacing come from tokens.css. */
+/* search, then round glass buttons beside it, as in Apple's toolbars: filter (accent while it is on) and plus */
+.lib-search { display: flex; align-items: center; gap: var(--s2); flex: none; margin-bottom: var(--s2); }
+.libwin .lib-search .field { flex: 1; min-width: 0; height: 40px; margin: 0; }
+.lib-round { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border: 1px solid var(--line-soft); border-radius: 50%; background: var(--soft); box-shadow: var(--shadow-sm); transition: background-color var(--dur-fast), scale var(--dur-fast) var(--ease-out); }
+.lib-round:hover { background: var(--soft-strong); }
+.lib-round:active { scale: .94; }
+.lib-round .ico { width: 18px; height: 18px; }
+.lib-round[aria-pressed='true'] { background: var(--accent); color: var(--accent-ink); }
+.lib-new { position: fixed; inset: 104px var(--s4) auto auto; width: min(300px, calc(100vw - 2 * var(--s4))); margin: 0; padding: var(--s3); border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--text); box-shadow: var(--shadow-float); }
+.lib-new small { display: block; margin-bottom: var(--s2); color: var(--text-muted); font-size: var(--t-sm); }
+.lib-new .inline { display: flex; gap: var(--s2); }
+.libwin .lib-new .field { flex: 1; min-width: 0; margin: 0; }
+.lib-jump { display: flex; justify-content: space-between; flex: none; flex-wrap: wrap; padding-bottom: var(--s2); border-bottom: 1px solid var(--line-soft); }
+.lib-jump button { padding: var(--s1) var(--s2); border-radius: 8px; font-size: var(--t-sm); font-weight: 500; }
+.lib-jump button:hover:not(:disabled) { background: var(--soft); }
+.lib-jump button:disabled { opacity: .4; }
+
+.libwin section { padding-top: var(--s4); }
+.lib-cat { display: flex; align-items: baseline; gap: var(--s2); color: var(--text-muted); font-size: var(--t-sm); }
+.lib-cat h3 { margin: 0; color: var(--text); font-size: var(--t-md); font-weight: 600; }
+.lib-cat .count { margin-left: auto; }
+.libwin section .grp { margin: var(--s3) 0 var(--s2); }
+.lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--s2); margin-top: var(--s2); }
+.libwin section .grp + .lib-grid { margin-top: 0; }
+[data-cat='buttons'] > .lib-grid { grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); }
+[data-cat='areas'] > .lib-grid { grid-template-columns: minmax(0, 1fr); }
+
+/* A tile is the whole click target. In use = accent frame, and a word says where; never the colour alone. */
+.tile { display: flex; flex-direction: column; align-items: stretch; gap: 6px; min-width: 0; min-height: 44px; padding: var(--s2); border: 1px solid var(--line); border-radius: 12px; text-align: left; transition: background-color var(--dur-fast), border-color var(--dur-fast); }
+.tile:hover { background: var(--soft); }
+.tile[aria-pressed='true'] { border: 2px solid var(--accent); padding: 7px; }
+.tile[data-cat='buttons'][aria-pressed='true'] { padding-inline: 1px; }
+.tile[aria-disabled='true'] { cursor: default; }
+.tile[data-broken] { border: 1px dashed var(--destructive); }
+.tile[draggable='true']:not([aria-disabled]) { cursor: grab; }
+.tile.dragging { opacity: .4; }
+.tile[data-cat='buttons'] { align-items: center; justify-content: center; gap: var(--s1); min-height: 76px; padding-inline: 2px; text-align: center; } /* narrow sides: "Lesezeichen" stays one word */
+.tile[data-cat='areas'], .tile[data-cat='links'] { flex-direction: row; align-items: center; gap: var(--s2); }
+.lib-text { display: flex; flex-direction: column; min-width: 0; max-width: 100%; }
+.lib-name { font-size: var(--t-sm); line-height: 1.25; overflow-wrap: anywhere; hyphens: auto; }
+.tile[data-cat='buttons'] .lib-name { font-size: var(--t-xs); }
+.lib-text small { color: var(--text-muted); font-size: .6875rem; }
+.lib-text small.lib-where { color: var(--accent-text); font-weight: 600; }
+.lib-text small.bad { color: var(--destructive); overflow-wrap: anywhere; }
+.lib-cell { position: relative; display: grid; min-width: 0; }
+.lib-edit { position: absolute; top: 2px; right: 2px; width: 24px; height: 24px; }
+.lib-edit .ico { width: 14px; height: 14px; }
+.lib-ico { display: grid; place-items: center; height: 20px; flex: none; }
+.lib-ico .ico { width: 18px; height: 18px; }
+.lib-letter { display: grid; place-items: center; width: 22px; height: 22px; flex: none; border-radius: 6px; background: var(--soft); font-size: var(--t-xs); font-weight: 600; }
+.lib-sample { display: block; overflow: hidden; padding: 6px var(--s2); border-radius: 8px; background: var(--soft); white-space: pre; text-overflow: ellipsis; font-size: var(--t-sm); font-weight: 500; }
+[data-id='clock'] .lib-sample, [data-id='widget-focus'] .lib-sample { font-size: var(--t-lg); font-variant-numeric: tabular-nums; }
+[data-id='mono-ui'] .lib-sample { font-family: var(--mono); }
+[data-id='serif-ui'] .lib-sample { font-family: Georgia, 'Times New Roman', serif; }
+[data-id='big-text'] .lib-sample { font-size: var(--t-lg); }
+[data-id='high-contrast'] .lib-sample, [data-id='tab-titles-bold'] .lib-sample { font-weight: 700; }
+/* the little window of an area: one mark at the place it sits */
+.lib-pane { position: relative; width: 46px; height: 32px; flex: none; border: 1px solid var(--line); border-radius: 6px; }
+.lib-pane i { position: absolute; left: 3px; top: 3px; width: 14px; height: 4px; border-radius: 2px; background: var(--text); }
+[data-id='ui-address'] .lib-pane i { left: 13px; width: 27px; }
+[data-id='ui-tabs'] .lib-pane i { top: 11px; width: 11px; height: 14px; }
+[data-id='ui-pins'] .lib-pane i { width: 11px; height: 8px; }
+[data-id='ui-spaces'] .lib-pane i { top: 23px; width: 11px; height: 3px; }
+[data-id='ui-status'] .lib-pane i { left: 20px; top: 23px; width: 20px; height: 3px; opacity: .4; }
 
 .peek { position: fixed; left: var(--s4); right: var(--s4); z-index: 5; padding: var(--s2) var(--s2) var(--s3); border-radius: 16px; background: var(--surface); color: var(--text); box-shadow: var(--shadow-float), 0 0 0 1px var(--line); pointer-events: none; transition: opacity var(--dur-fast) var(--ease-out), translate var(--dur-fast) var(--ease-out); }
 .peek[hidden] { display: none; }

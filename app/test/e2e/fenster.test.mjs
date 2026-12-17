@@ -9,11 +9,12 @@ import { launch } from './harness.mjs'
 process.env.GUS_TEST_DISPLAY = 'off'
 
 const ps = (script) => execFileSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8' }).trim()
-const ps32 = `Add-Type 'using System; using System.Runtime.InteropServices; public struct RC { public int L, T, R, B; } public class WR { [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RC r); [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out RC r, int n); }'`
+const ps32 = `Add-Type 'using System; using System.Runtime.InteropServices; public struct RC { public int L, T, R, B; } public class WR { [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h); [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out RC r, int n); }'`
 
 function windowRect(pid) {
   const [l, t, r, b] = ps(`${ps32}; $h = (Get-Process -Id ${pid}).MainWindowHandle; $q = New-Object RC; [WR]::DwmGetWindowAttribute($h, 9, [ref]$q, 16) | Out-Null; "$($q.L),$($q.T),$($q.R),$($q.B)"`).split(',').map(Number)
-  return { x: l, y: t, width: r - l, height: b - t }
+  const s = Number(ps(`${ps32}; [WR]::GetDpiForWindow((Get-Process -Id ${pid}).MainWindowHandle)`)) / 96 || 1 // display scaling
+  return { x: Math.round(l / s), y: Math.round(t / s), width: Math.round((r - l) / s), height: Math.round((b - t) / s) }
 }
 
 // Work areas of all monitors, in the same units as the window rectangle. The window may sit on any of them.
@@ -22,7 +23,7 @@ function workAreas() {
 }
 const primaryWorkArea = () => workAreas().find((a) => a.x === 0 && a.y === 0) ?? workAreas()[0]
 
-// Units differ by display scaling; a few pixels of frame and rounding are allowed.
+// A few pixels of frame and rounding are allowed.
 const near = (a, b, tol = 12) => Math.abs(a - b) <= tol
 
 async function start(port, session) {
@@ -41,7 +42,7 @@ test('first start: the window is 90 % of the work area, inside it', async () => 
 })
 
 test('saved place and size come back', async () => {
-  const want = { x: 300, y: 200, width: 1000, height: 700 }
+  const want = { x: 200, y: 60, width: 1000, height: 700 } // fits a 1536 x 816 work area (1920 x 1080 at 125 %), or the app rightly moves it
   const h = await start(9412, { tabs: [], bounds: want })
   try {
     const r = windowRect(h.pid)

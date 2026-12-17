@@ -43,7 +43,9 @@ export function menuPicked(id: number | null): void {
   const p = pending
   if (!p) return
   pending = null
-  if (!asks.size) host?.()?.lower() // a question still open keeps the shell on top
+  const lower = () => { if (!pending && !asks.size) host?.()?.lower() } // a question or a newer menu keeps the shell on top
+  if (id === null) setTimeout(lower, 120) // dismissed: the menu fades out first (--dur-exit)
+  else lower()
   const item = id === null ? undefined : p.items.get(id)
   // Role items (copy, paste ...) act on the page that had focus before the shell took it.
   if (item?.enabled) (item.click as unknown as (e: unknown, w: undefined, wc: WebContents | undefined) => void)({}, undefined, p.focus)

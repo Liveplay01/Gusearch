@@ -16,6 +16,11 @@ export function shouldSleep(
   return now - t.lastActive >= afterMinutes * 60_000
 }
 
+// With the browser itself in the background nobody looks at its tabs, so they may go earlier than in front of you. 0 keeps its meaning on both sides.
+export function idleMinutes(after: number, inBackground: number, awayMs: number): number {
+  return after > 0 && inBackground > 0 && awayMs >= inBackground * 60_000 ? Math.min(after, inBackground) : after
+}
+
 // Memory pressure: the system has little RAM left. Idle tabs then drop their caches; how long they stay awake does not change.
 export function underPressure(freeKb: number, totalKb: number): boolean {
   if (!(totalKb > 0)) return false

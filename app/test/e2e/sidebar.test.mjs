@@ -47,7 +47,7 @@ test('a new folder is named in place, gets a symbol and a colour, and opens its 
 })
 
 test('a pinned tab is unloaded first and removed second', async () => {
-  const pin = h.ui.locator('#tabs .tab[data-pin]')
+  const pin = h.ui.locator('#tabs .tab[data-pin]:not([data-closing])')
   if (!(await pin.count())) await h.ui.click('.tab-group[data-folder]')
   await pin.click()
   await until(async () => (await pin.getAttribute('data-loaded')) !== null, 'loaded')

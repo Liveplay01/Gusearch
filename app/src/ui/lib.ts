@@ -1,7 +1,9 @@
-// Library window: every part and block, with icon, switch and drag handle. Runs in its own window; talks to main only through window.gus.
-import { ZONES, ZONE_LABELS, partById } from '../core/layout.ts'
+// Library window: every part and block, sorted by what it does (core/library.ts). A click takes it into use or out; what is in use
+// wears an accent frame. Runs in its own window; talks to main only through window.gus.
+import { partById } from '../core/layout.ts'
+import { CATS, libraryOf, partnersOf, type Entry } from '../core/library.ts'
 import { applyAccent } from './accent.ts'
-import { setLanguage } from './i18n.ts'
+import { setLanguage, translateCurrent } from './i18n.ts'
 import { mountPreview } from './preview.ts'
 import type { BlockInfo, ConfigState } from '../shared/types.ts'
 
@@ -13,110 +15,97 @@ const root = document.documentElement
 
 const TYPE_ICON: Record<string, string> = { extension: 'block', link: 'globe', command: 'cmd', search: 'search', text: 'info', style: 'brush', clock: 'clock', date: 'calendar', greeting: 'sun', tabcount: 'tabs', blocked: 'shield', note: 'note' }
 const iconFor = (b: BlockInfo): string => partById(b.id)?.icon ?? (b.icon || TYPE_ICON[b.type] || 'block')
-const svg = (id: string) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', 'ico'); const u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', `#${id}`); s.append(u); return s }
+const svg = (id: string) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', 'ico'); s.setAttribute('aria-hidden', 'true'); const u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', `#${id}`); s.append(u); return s }
+const node = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e }
 
 let blocks: BlockInfo[] = []
+let onlyUsed = false
 let dragItem: string | null = null // set by main when an item is picked up in the shell window: dropping it here hides it
 const peek = mountPreview($('block-list'), (id) => blocks.find((b) => b.id === id))
 
-function make(b: BlockInfo): HTMLElement {
-  const row = document.createElement('div')
-  row.className = 'row'
-  row.dataset.chip = b.id
-  row.dataset.on = String(b.enabled)
-  if (b.type !== 'style' && !b.error) { // everything with a place can be dragged out of here into a bar of the shell
-    row.draggable = true
-    row.addEventListener('dragstart', (e) => {
-      if (e.target !== row) return
-      e.dataTransfer!.setData('text/plain', b.id)
-      e.dataTransfer!.effectAllowed = 'move'
-      row.classList.add('dragging')
-      void gus.invoke('drag:set', b.id, 'lib')
-    })
-    row.addEventListener('dragend', () => { row.classList.remove('dragging'); void gus.invoke('drag:set', null, 'lib') })
-  }
-  const ico = Object.assign(document.createElement('span'), { className: 'lib-ico' })
-  ico.setAttribute('aria-hidden', 'true')
-  ico.append(b.type === 'extension' ? Object.assign(new Image(18, 18), { src: `crx://extension-icon/${b.id.slice(4)}/32/2`, alt: '' }) : svg(`i-${iconFor(b)}`))
-  const lbl = Object.assign(document.createElement('div'), { className: 'lbl' })
-  const sub = b.error ? `Fehler: ${b.error}` : `${b.description || b.label}${b.builtin ? '' : ' · eigener Baustein'}`
-  const small = Object.assign(document.createElement('small'), { textContent: sub, title: b.error ? sub : '' })
-  small.classList.toggle('bad', !!b.error)
-  lbl.append(Object.assign(document.createElement('b'), { textContent: b.name }), small)
-  const right = Object.assign(document.createElement('div'), { className: 'inline' })
-  if (!b.builtin) {
-    const edit = Object.assign(document.createElement('button'), { className: 'ghost', textContent: 'Bearbeiten' })
-    edit.addEventListener('click', () => void gus.invoke('block:open', b.id))
-    right.append(edit)
-  }
-  const sw = document.createElement('button')
-  sw.className = 'switch'
-  sw.setAttribute('role', 'switch')
-  sw.setAttribute('aria-checked', String(b.enabled))
-  sw.setAttribute('aria-label', b.name)
-  sw.dataset.id = b.id
-  sw.disabled = !!b.error || !!partById(b.id)?.locked
-  sw.addEventListener('click', () => void gus.invoke('block:toggle', b.id, !b.enabled))
-  right.append(sw)
-  row.append(ico, lbl, right)
-  return row
+async function toggle(b: BlockInfo): Promise<void> {
+  if (!b.enabled) for (const id of partnersOf(b.id)) if (blocks.find((x) => x.id === id)?.enabled) await gus.invoke('block:toggle', id, false)
+  await gus.invoke('block:toggle', b.id, !b.enabled)
 }
 
-// Four calm views instead of one long list: the shell's own elements, small blocks (groups folded), extensions, and what is on right now.
-type View = 'parts' | 'blocks' | 'ext' | 'active'
-let view: View = 'parts'
-const open = new Set<string>(['Widgets']) // folded groups the user opened in the block view
+const WHERE: Record<string, string> = { topbar: 'oben', bottombar: 'unten', sidebar: 'seitlich', sidetop: 'seitlich', start: 'Start' }
+const isUsed = (e: Entry): boolean => e.b.enabled && !e.b.error
+
+// The shape of the face tells the kind: icon (button), little window (area), content (widget), letter (link), sample (look).
+function face({ b, cat, name, sample }: Entry): HTMLElement {
+  if (cat === 'areas') return node('span', { className: 'lib-pane', ariaHidden: 'true' }, node('i'))
+  if (cat === 'links') return node('span', { className: 'lib-letter', ariaHidden: 'true', textContent: name.charAt(0).toUpperCase() })
+  if (cat === 'widgets' || cat === 'looks') return node('span', { className: 'lib-sample', ariaHidden: 'true', textContent: sample || b.label || name })
+  return node('span', { className: 'lib-ico' }, b.type === 'extension' ? Object.assign(new Image(18, 18), { src: `crx://extension-icon/${b.id.slice(4)}/32/2`, alt: '' }) : svg(`i-${iconFor(b)}`))
+}
+
+function make(e: Entry): HTMLElement {
+  const { b, cat } = e
+  const locked = !!partById(b.id)?.locked
+  const used = isUsed(e)
+  const tile = node('button', { type: 'button', className: 'tile' })
+  Object.assign(tile.dataset, { chip: b.id, id: b.id, cat })
+  if (b.error) { tile.dataset.broken = ''; tile.title = `Fehler: ${b.error}` }
+  else tile.setAttribute('aria-pressed', String(used))
+  if (locked) tile.setAttribute('aria-disabled', 'true') // not disabled: it still has to explain itself on hover and focus
+  tile.addEventListener('click', () => { if (b.error) void gus.invoke('block:open', b.id); else if (!locked) void toggle(b) })
+  if (b.type !== 'style' && !b.error) { // everything with a place can be dragged out of here into a bar of the shell
+    tile.draggable = true
+    tile.addEventListener('dragstart', (ev) => {
+      ev.dataTransfer!.setData('text/plain', b.id)
+      ev.dataTransfer!.effectAllowed = 'move'
+      tile.classList.add('dragging')
+      void gus.invoke('drag:set', b.id, 'lib')
+    })
+    tile.addEventListener('dragend', () => { tile.classList.remove('dragging'); void gus.invoke('drag:set', null, 'lib') })
+  }
+  const text = node('span', { className: 'lib-text' }, node('span', { className: 'lib-name', textContent: e.name }))
+  if (b.error) text.append(node('small', { className: 'bad', textContent: `Fehler: ${b.error}` }))
+  else if (used) text.append(node('small', { className: 'lib-where', textContent: cat === 'looks' ? 'aktiv' : `${locked ? 'fest · ' : ''}${WHERE[b.slot] ?? 'oben'}` }))
+  if (!b.builtin) text.append(node('small', { textContent: 'eigenes' }))
+  tile.append(face(e), text)
+  if (b.builtin) return tile
+  const edit = node('button', { type: 'button', className: 'icon-btn lib-edit', title: 'Bearbeiten', ariaLabel: 'Bearbeiten' }, svg('i-code'))
+  edit.addEventListener('click', () => void gus.invoke('block:open', b.id))
+  return node('div', { className: 'lib-cell' }, tile, edit)
+}
 
 function render(): void {
   peek.hide()
-  const list = [...blocks].sort((a, b) => a.order - b.order)
-  const rows = $('block-list')
-  const focusedId = rows.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.id : undefined // keyboard users keep their place
+  const list = $('block-list')
+  const focusedId = list.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.id : undefined // keyboard users keep their place
   const q = $<HTMLInputElement>('block-q').value.trim().toLowerCase()
-  const own = list.filter((b) => b.type !== 'part' && b.type !== 'extension')
-  $('block-count').textContent = `${list.filter((b) => b.enabled).length} aktiv`
-  document.querySelectorAll<HTMLElement>('#lib-view button').forEach((x) => x.setAttribute('aria-pressed', String(!q && x.dataset.v === view)))
-  const inView = (b: BlockInfo): boolean => view === 'parts' ? b.type === 'part' : view === 'ext' ? b.type === 'extension' : view === 'active' ? b.enabled : b.type !== 'part' && b.type !== 'extension'
-  const shown = q ? list.filter((b) => `${b.name} ${b.description} ${b.category}`.toLowerCase().includes(q)) : list.filter(inView) // a search looks everywhere
+  $('lib-only').setAttribute('aria-pressed', String(onlyUsed))
   const nodes: HTMLElement[] = []
-  const grouped = q || view === 'blocks' || view === 'active'
-  if (view === 'parts' && !q) { // the elements by the place they sit at, in the order they appear there
-    for (const zone of ZONES) {
-      const here = shown.filter((b) => b.slot === zone)
-      if (here.length) nodes.push(Object.assign(document.createElement('h3'), { className: 'grp', textContent: ZONE_LABELS[zone] }), ...here.map(make))
-    }
-  } else if (!grouped) nodes.push(...shown.map(make))
-  else {
-    const cats = ['Oberfläche', 'Widgets', 'Knöpfe', 'Verknüpfungen', 'Info', 'Stil', 'Erweiterungen', ...new Set(shown.map((b) => b.category))].filter((c, i, a) => a.indexOf(c) === i)
-    for (const c of cats) {
-      const inCat = shown.filter((b) => b.category === c).sort((a, b) => (c === 'Oberfläche' ? a.order - b.order : a.name.localeCompare(b.name, 'de')))
-      if (!inCat.length) continue
-      const fold = !q && view === 'blocks' // only the block view folds; a search or "Aktiv" shows everything
-      const isOpen = !fold || open.has(c)
-      const on = inCat.filter((b) => b.enabled).length
-      const head = Object.assign(document.createElement('button'), { className: 'grp grp-toggle', type: 'button' })
-      head.append(Object.assign(document.createElement('span'), { textContent: c }), Object.assign(document.createElement('span'), { className: 'count', textContent: fold ? `${on ? `${on} an · ` : ''}${inCat.length}` : String(inCat.length) }))
-      head.setAttribute('aria-expanded', String(isOpen))
-      head.disabled = !fold
-      head.addEventListener('click', () => { if (open.has(c)) open.delete(c); else open.add(c); render() })
-      nodes.push(head)
-      if (isOpen) nodes.push(...inCat.map(make))
-    }
+  for (const c of libraryOf(blocks)) {
+    const all = c.groups.flatMap((g) => g.items)
+    // a search also finds the category, the old full name and what the thing does, in either language
+    const hit = (e: Entry): boolean => (!onlyUsed || isUsed(e)) && (!q || [e.name, e.b.name, e.b.description, c.name].some((s) => `${s} ${translateCurrent(s)}`.toLowerCase().includes(q)))
+    const groups = c.groups.map((g) => ({ name: g.name, items: g.items.filter(hit) })).filter((g) => g.items.length)
+    if (!groups.length) continue
+    const head = node('header', { className: 'lib-cat' },
+      node('h3', { textContent: c.name }), node('span', { textContent: c.rule }),
+      node('span', { className: 'count', textContent: `${all.filter(isUsed).length} / ${all.length}` }))
+    const section = node('section', {}, head, ...groups.flatMap((g) => [
+      ...(g.name ? [node('h4', { className: 'grp', textContent: g.name })] : []),
+      node('div', { className: 'lib-grid' }, ...g.items.map(make)),
+    ]))
+    section.dataset.cat = c.id
+    nodes.push(section)
   }
-  if (!nodes.length) {
-    const hint = q ? 'Nichts gefunden.' : view === 'ext' ? 'Keine Erweiterung installiert. Installieren geht in den Einstellungen unter „Erweiterungen“.' : view === 'active' ? 'Noch nichts eingeschaltet.' : own.length ? 'Nichts hier.' : 'Noch keine Bausteine.'
-    nodes.push(Object.assign(document.createElement('p'), { className: 'lib-empty', textContent: hint }))
-  }
-  rows.replaceChildren(...nodes)
-  if (focusedId) rows.querySelector<HTMLElement>(`.switch[data-id="${focusedId}"]`)?.focus()
+  if (!nodes.length) nodes.push(node('p', { className: 'lib-empty', textContent: q ? 'Nichts gefunden.' : 'Noch nichts eingeschaltet.' }))
+  list.replaceChildren(...nodes)
+  $('lib-jump').querySelectorAll<HTMLButtonElement>('button').forEach((x) => { x.disabled = !list.querySelector(`section[data-cat="${x.dataset.v}"]`) })
+  if (focusedId) list.querySelector<HTMLElement>(`.tile[data-id="${focusedId}"]`)?.focus()
 }
-$('lib-view').addEventListener('click', (e) => {
-  const b = (e.target as HTMLElement).closest<HTMLElement>('[data-v]')
-  if (!b) return
-  view = b.dataset.v as View
-  $<HTMLInputElement>('block-q').value = ''
-  render()
-})
+
+$('lib-jump').append(...CATS.map((c) => {
+  const b = node('button', { type: 'button', textContent: c.name })
+  b.dataset.v = c.id
+  b.addEventListener('click', () => $('block-list').querySelector(`section[data-cat="${c.id}"]`)?.scrollIntoView({ block: 'start' }))
+  return b
+}))
+$('lib-only').addEventListener('click', () => { onlyUsed = !onlyUsed; render() })
 
 function apply(c: ConfigState): void {
   setLanguage(c.config.appearance.language, root)
@@ -134,10 +123,13 @@ $('block-add').addEventListener('click', async () => {
   const i = $<HTMLInputElement>('block-new')
   await gus.invoke('block:new', i.value)
   i.value = ''
+  $('lib-new').hidePopover()
 })
 $('block-new').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('block-add').click() })
 $('lib-close').addEventListener('click', () => void gus.invoke('lib:close'))
-window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !(document.activeElement instanceof HTMLInputElement)) void gus.invoke('lib:close') })
+window.addEventListener('keydown', (e) => { // Escape closes what is on top first: the new-entry field, only then the library
+  if (e.key === 'Escape' && !$('lib-new').matches(':popover-open') && !(document.activeElement instanceof HTMLInputElement)) void gus.invoke('lib:close')
+})
 
 // Things picked up in the shell can be dropped on this window to hide them.
 const win = $('libwin')

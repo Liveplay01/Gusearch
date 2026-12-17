@@ -14,7 +14,7 @@ after(() => h?.close().catch(() => {}))
 
 const card = () => lib.locator('#peek')
 
-test('pointing at a row opens a card that leaves the row free, Escape closes only the card', async () => {
+test('pointing at a tile opens a card that leaves the tile free, Escape closes only the card', async () => {
   const row = lib.locator('[data-chip="ui-back"]')
   await row.hover()
   await until(() => card().isVisible(), 'card')
@@ -27,10 +27,13 @@ test('pointing at a row opens a card that leaves the row free, Escape closes onl
   assert.equal(await h.screen(), 'layout', 'the library stays open')
 })
 
-test('the elements are grouped by place and no description is cut off sideways', async () => {
-  const heads = await lib.locator('#block-list h3.grp').allInnerTexts()
-  assert.deepEqual(heads, ['Leiste oben', 'Seitenleiste'])
-  assert.deepEqual(await lib.evaluate(() => [...document.querySelectorAll('.libwin .lbl small')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent)), [])
+test('every entry sits in one of five categories, what is in use says where, and no name is cut off', async () => {
+  assert.deepEqual(await lib.locator('#block-list h3').allInnerTexts(), ['Knöpfe', 'Bereiche', 'Widgets', 'Links', 'Aussehen'])
+  const back = lib.locator('[data-chip="ui-back"]')
+  assert.equal(await back.getAttribute('aria-pressed'), 'true')
+  assert.equal(await back.locator('.lib-where').innerText(), 'oben')
+  assert.equal(await lib.locator('[data-chip="ui-address"] .lib-where').innerText(), 'fest · oben')
+  assert.deepEqual(await lib.evaluate(() => [...document.querySelectorAll('.libwin .lib-name')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent)), [])
 })
 
 test('the last row of the list gets its card above', async () => {
@@ -43,4 +46,16 @@ test('the last row of the list gets its card above', async () => {
   const r = await last.boundingBox(), c = await card().boundingBox()
   assert.ok(c.y + c.height <= r.y + 1 && c.y >= 0)
   assert.deepEqual(h.errors, [])
+})
+
+test('plus and filter sit beside the search; Escape closes the new-entry field, not the library', async () => {
+  await lib.locator('#lib-plus').click()
+  await until(() => lib.locator('#block-new').isVisible(), 'name field')
+  await lib.keyboard.press('Escape')
+  await until(async () => !(await lib.locator('#block-new').isVisible()), 'field closed')
+  await wait(300)
+  assert.equal(await h.screen(), 'layout', 'the library stays open')
+  await lib.locator('#lib-only').click()
+  await until(async () => (await lib.locator('#lib-only').getAttribute('aria-pressed')) === 'true', 'filter on')
+  assert.equal(await lib.locator('#block-list .tile[aria-pressed="false"]').count(), 0)
 })

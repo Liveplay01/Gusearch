@@ -32,7 +32,7 @@ export function contrast(a: Rgb, b: Rgb): number {
 const mix = (a: Rgb, b: Rgb, t: number): Rgb => a.map((v, i) => v + (b[i]! - v) * t) as Rgb
 
 const SURFACE_LIGHT: Rgb = [255, 255, 255]
-const SURFACE_DARK: Rgb = [28, 25, 22] // --surface in dark theme
+const SURFACE_DARK: Rgb = [42, 39, 36] // --surface in dark theme
 
 export type Derived = { accent: string; text: string; pale: string; ink: string }
 

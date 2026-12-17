@@ -84,7 +84,7 @@ export function mountPreview(list: HTMLElement, lookup: (id: string) => BlockInf
     const h = card.offsetHeight
     const below = r.bottom + 6
     card.style.top = `${below + h <= innerHeight - 8 ? below : Math.max(8, r.top - 6 - h)}px`
-    target.querySelector('.switch')?.setAttribute('aria-describedby', 'peek')
+    target.setAttribute('aria-describedby', 'peek')
     // Reduced motion and fast mode: the finished picture, standing still.
     if (matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.hasAttribute('data-fast')) stage.toggleAttribute('data-after', true)
     else beat = window.setInterval(() => stage.toggleAttribute('data-after'), BEAT)

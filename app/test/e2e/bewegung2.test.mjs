@@ -33,10 +33,10 @@ test('the notes drawer slides in and out', async () => {
   await until(() => hidden('notes-drawer'), 'drawer hidden')
 })
 
-test('settings rows run in and a removed row shrinks away first', async () => {
+test('settings rows stand still on arrival, a removed row shrinks away first', async () => {
   await h.ui.evaluate(() => window.gus.invoke('screen:set', 'settings'))
   await until(() => h.ui.evaluate(() => !!document.querySelector('.s-main .row')), 'rows')
-  assert.equal(await anim('.s-main section:not([hidden]) .row'), 'row-in')
+  assert.equal(await anim('.s-main section:not([hidden]) .row'), 'none')
   const r = await h.ui.evaluate(async () => {
     const row = document.createElement('div')
     row.className = 'lib-row'

@@ -93,10 +93,23 @@ export function siteOf(host: string): string {
   return (tld.length === 2 && SECOND_LEVEL.has(sld) ? l.slice(-3) : l.slice(-2)).join('.')
 }
 
-// A request is third-party when its site differs from the page's. Unknown page: never.
+// Sites of one company that embed each other and stop working without cookies (claude.ai shows artifacts in a
+// claudeusercontent.com frame). Only well-known pairs belong here: within a group, the cookie blocker stands down.
+const SAME_OWNER: readonly (readonly string[])[] = [
+  ['claude.ai', 'claudeusercontent.com', 'anthropic.com'],
+  ['chatgpt.com', 'openai.com', 'oaiusercontent.com'],
+  ['google.com', 'googleusercontent.com', 'youtube.com'],
+  ['microsoft.com', 'microsoftonline.com', 'live.com', 'office.com', 'office.net', 'office365.com', 'sharepoint.com', 'cloud.microsoft'],
+  ['github.com', 'githubusercontent.com'],
+  ['atlassian.com', 'atlassian.net'],
+  ['apple.com', 'icloud.com', 'icloud-content.com'],
+]
+
+// A request is third-party when its site differs from the page's and belongs to someone else. Unknown page: never.
 export function isThirdParty(requestUrl: string, pageUrl: string): boolean {
   const r = parse(requestUrl)
   const p = parse(pageUrl)
   if (!r || !p) return false
-  return siteOf(r.hostname) !== siteOf(p.hostname)
+  const a = siteOf(r.hostname), b = siteOf(p.hostname)
+  return a !== b && !SAME_OWNER.some((g) => g.includes(a) && g.includes(b))
 }

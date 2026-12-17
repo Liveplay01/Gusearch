@@ -301,3 +301,18 @@ Kurzfassung: Der erste Frame kommt bei ~730 ms, aber der Haupt-Thread arbeitet d
 **Verworfen, mit Messung:** Fenster erst bei `ready-to-show` zeigen (verschiebt nur, der Nutzer wartet länger), UI weiter trimmen als Hebel für den ersten Frame (Obergrenze ~50 ms, siehe A4 in Dokument 28), GPU-Compositing abschalten (halbiert die Startzeit, kostet aber Video/Scrollen/DRM-Pfad).
 
 **Nicht geändert:** die beiden Trace-Marken bleiben, sie kosten nichts (`GUS_TRACE` nicht gesetzt = ein `if`). Nächste Schritte mit Messplan: Dokument 28, Abschnitt 6.
+
+## Runde 8 (2026-12-17): Speicher im Hintergrund
+
+Aufbau: `electron .`, frisches Profil, privater Speicher über `app.getAppMetrics()`, 7 Tabs (6 echte Seiten), Fenster minimiert. Ein Lauf je Variante.
+
+| Stand | privat |
+|---|---|
+| ohne Änderung, minimiert | 603 MB |
+| `tabs.background_sleep_minutes = 1`, 100 s minimiert | 309 MB |
+
+**Übernommen:** `background_sleep_minutes` (Standard 5): Hat 5 Minuten lang kein Fenster den Fokus, gilt diese kürzere Schlafzeit. „Nie“ bleibt „Nie“, Ausnahmen (Ton, Laden, angepinnt, wach gehalten, offener Tab) gelten weiter.
+
+**Verworfen:** das Beschneiden auch ohne Speicherdruck. In der Gegenprobe kein Gewinn (der Grafikprozess gibt den Speicher von allein frei).
+
+**Erweiterungen** sind der zweite große Posten (Bitwarden rund +165 MB, Claude rund +80 MB); ihre Service Worker starten nach dem Beenden sofort wieder.

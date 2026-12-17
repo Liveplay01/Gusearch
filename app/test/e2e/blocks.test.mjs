@@ -7,7 +7,7 @@ import { launch, until, wait } from './harness.mjs'
 
 let h
 const lib = () => until(() => h.page('/ui/lib.html'), 'library window') // its own window, opened with the layout mode
-const libRow = async (name) => { const l = await lib(); await l.fill('#block-q', name); return l.locator('#block-list .row', { hasText: name }) } // a search looks in every view
+const libRow = async (name) => { const l = await lib(); await l.fill('#block-q', name); return l.locator('#block-list .tile', { hasText: name }) } // a search looks in every category
 before(async () => { h = await launch({ port: 9349 }) })
 after(() => h?.close())
 
@@ -15,7 +15,7 @@ test('built-in block: off by default, switch puts it in the topbar and persists'
   assert.equal(await h.ui.evaluate(() => document.querySelectorAll('.block').length), 0)
   await h.ui.evaluate(() => window.gus.invoke('screen:set', 'layout'))
   await until(async () => (await h.screen()) === 'layout', 'layout mode')
-  const sw = (await libRow('Lesemodus-Knopf')).locator('.switch')
+  const sw = await libRow('Lesemodus')
   await sw.click()
   await until(() => h.ui.evaluate(() => !!document.querySelector('#blocks-topbar .block[data-block="reader-button"]')), 'block in topbar')
   assert.match(readFileSync(join(h.profile, 'blocks.json'), 'utf8'), /reader-button/)
@@ -28,8 +28,8 @@ test('user block: new file shows up live with its css, a broken one shows the er
   writeFileSync(join(h.profile, 'blocks', 'mein-link.toml'), 'name = "Mein Link"\nslot = "sidebar"\ntype = "link"\nlabel = "Beispiel"\nurl = "https://example.org"\ncss = "[data-block=\\"mein-link\\"] { color: rgb(9, 8, 7); }"\n')
   writeFileSync(join(h.profile, 'blocks', 'kaputt.toml'), 'slot = "nirgendwo"\ntype = "link"\nlabel = "x"\n')
   await until(async () => (await libRow('kaputt')).count().then((n) => n === 1), 'both listed')
-  assert.match(await (await libRow('kaputt')).locator('small').textContent(), /slot muss/)
-  await (await libRow('Mein Link')).locator('.switch').click()
+  assert.match(await (await libRow('kaputt')).locator('small.bad').textContent(), /slot muss/)
+  await (await libRow('Mein Link')).click()
   await until(() => h.ui.evaluate(() => !!document.querySelector('#blocks-sidebar .block[data-block="mein-link"]')), 'user block drawn')
   await until(() => h.ui.evaluate(() => getComputedStyle(document.querySelector('[data-block="mein-link"]')).color === 'rgb(9, 8, 7)'), 'its css applied')
 })
@@ -37,7 +37,7 @@ test('user block: new file shows up live with its css, a broken one shows the er
 
 test('layout mode: drag a block from the topbar into the sidebar, it stays there', async () => {
   await h.ui.evaluate(() => window.gus.invoke('screen:set', 'layout'))
-  await (await libRow('Lesemodus-Knopf')).locator('.switch').click()
+  await (await libRow('Lesemodus')).click()
   await until(() => h.ui.evaluate(() => !!document.querySelector('#blocks-topbar .block')), 'block in topbar')
   await until(async () => (await h.screen()) === 'layout', 'layout mode')
   assert.equal(await h.ui.evaluate(() => document.getElementById('layout-bar').hidden), false)
@@ -61,20 +61,19 @@ test('layout mode: reset puts blocks back where their file says', async () => {
 })
 
 
-test('library: grouped, filterable; live blocks show values; the search block navigates', async () => {
+test('library: five categories, filterable; live blocks show values; the search block navigates', async () => {
   await h.ui.evaluate(() => window.gus.invoke('screen:set', 'layout'))
-  await (await lib()).fill('#block-q', '')
-  await until(async () => (await lib()).evaluate(() => document.querySelectorAll('#block-list .row').length >= 12), 'elements listed')
-  await (await lib()).locator('#lib-view [data-v="blocks"]').click()
-  await until(async () => (await lib()).evaluate(() => document.querySelectorAll('#block-list .grp-toggle').length >= 4), 'block groups, folded')
-  assert.equal(await (await lib()).evaluate(() => document.querySelectorAll('#block-list .row:not([data-chip^="widget-"])').length), 0, 'folded groups hide their rows; only the widgets start open')
-  await (await lib()).locator('#block-list .grp-toggle[aria-expanded="false"]').first().click()
-  await until(async () => (await lib()).evaluate(() => document.querySelectorAll('#block-list .row:not([data-chip^="widget-"])').length >= 3), 'a group opens')
-  await (await lib()).fill('#block-q', 'e')
-  await until(async () => (await lib()).evaluate(() => document.querySelectorAll('#block-list .row').length >= 50), 'a search lists everything that matches')
-  await (await lib()).fill('#block-q', 'uhr')
-  await until(async () => (await lib()).evaluate(() => document.querySelectorAll('#block-list .row').length === 1), 'filter')
-  await (await lib()).locator('#block-list .row .switch').click()
+  const l = await lib()
+  await l.fill('#block-q', '')
+  await until(() => l.evaluate(() => document.querySelectorAll('#block-list section').length === 5), 'five categories')
+  assert.deepEqual(await l.evaluate(() => [...document.querySelectorAll('#block-list h3')].map((e) => e.textContent)), ['Knöpfe', 'Bereiche', 'Widgets', 'Links', 'Aussehen'])
+  await l.locator('#lib-only').click()
+  await until(() => l.evaluate(() => [...document.querySelectorAll('#block-list .tile')].every((t) => t.getAttribute('aria-pressed') !== 'false')), 'only what is in use')
+  await l.locator('#lib-only').click()
+  await l.fill('#block-q', 'e')
+  await until(() => l.evaluate(() => document.querySelectorAll('#block-list .tile').length >= 50), 'a search lists everything that matches')
+  await l.fill('#block-q', 'uhr')
+  await l.locator('#block-list .tile[data-id="clock"]').click()
   await (await lib()).fill('#block-q', '')
   await h.ui.evaluate(() => window.gus.invoke('block:toggle', 'tab-count', true))
   await until(() => h.ui.evaluate(() => /^\d\d:\d\d$/.test(document.querySelector('.block[data-live="clock"] .block-label')?.textContent ?? '')), 'clock shows HH:MM')

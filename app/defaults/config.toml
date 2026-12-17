@@ -42,6 +42,7 @@ builtin_keywords = true   # true = fertige Kürzel: yt (YouTube), wp und wpen (W
 [tabs]
 auto_sleep = true           # automatische Schlaf-Funktion mit Zeitlimit und Tab-Limit
 sleep_after_minutes = 10   # 0 = Tabs nie schlafen legen
+background_sleep_minutes = 5  # Ist Gusearch nicht im Vordergrund, schlafen Tabs schon nach so vielen Minuten (0 = aus). Der offene Tab bleibt wach
 share_site_process = true   # Tabs derselben Website teilen einen Prozess: spart rund 14 MB je weiterem Tab. Ein Absturz trifft dann alle Tabs dieser Website. Gilt nach Neustart
 restore_session = true
 sleep_pinned = false        # true = auch angepinnte Tabs und Essentials legen sich von selbst schlafen

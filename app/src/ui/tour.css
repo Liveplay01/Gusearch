@@ -72,7 +72,7 @@
 .mini[data-after][data-tour='build'] .t-clock { height: 14px; margin-top: 0; opacity: 1; }
 .mini[data-after][data-tour='build'] { --accent: #7C4DDB; --accent-ink: #fff; --accent-text: #B79BF2; --accent-pale: #221A38; }
 /* the look flips to the other scheme, so the change shows whichever one the shell wears */
-:root:not([data-theme='dark']) .mini[data-after][data-tour='build'] { --chrome: #0F0D0B; --surface: #1C1916; --text: #EDE8E0; --text-secondary: #C9C1B6; --text-muted: #A09389; --line: rgba(237, 232, 224, .12); }
+:root:not([data-theme='dark']) .mini[data-after][data-tour='build'] { --chrome: #1F1D1B; --surface: #2A2724; --text: #EDE8E0; --text-secondary: #CFC8BE; --text-muted: #B3A89E; --line: rgba(237, 232, 224, .12); }
 :root[data-theme='dark'] .mini[data-after][data-tour='build'] { --chrome: #F6F6F7; --surface: #FFFFFF; --text: #1D1D1F; --text-secondary: #424245; --text-muted: #55555A; --line: rgba(0, 0, 0, .10); --accent-text: #5B34B0; --accent-pale: #EEE8FA; }
 
 @media (prefers-reduced-motion: reduce) { .mini[data-tour]:not([data-after]) [data-spot] { animation: none; } .t-stage .mini { transition: none; } }

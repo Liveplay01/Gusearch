@@ -4,7 +4,7 @@ import { classifyScheme, schemeName } from '../core/protocols.ts'
 import { shouldTranslatePage, siteOf, textFragmentUrl } from '../core/urltools.ts'
 import { planMenu, selectionKind, selectionResult, type Section } from '../core/contextmenu.ts'
 import type { TidyTab } from '../core/tidy.ts'
-import { needsTrim, nextActiveAfterClose, shouldSleep } from '../core/tabs.ts'
+import { needsTrim, idleMinutes, nextActiveAfterClose, shouldSleep } from '../core/tabs.ts'
 import { isOwnPage, NOTE_PAGE, noteIdOf, noteUrl, resolveInput, SETTINGS_URL } from '../core/address.ts'
 import { cleanUrl } from '../core/cleanlink.ts'
 import { applyRewrite, type Rewrite } from '../core/rewrite.ts'
@@ -38,6 +38,7 @@ type Tab = {
   groupId?: string
   priv: boolean
   keepAwake?: boolean
+  fromLink?: boolean // opened from a link: it loads at once and never falls asleep by itself
   trimmedFor?: number // lastActive at the time its caches were dropped (once per stay in the background)
   themeColor?: string // <meta name="theme-color"> of the page, for accent_from_page
   error?: { title: string; hint: string }
@@ -84,6 +85,7 @@ export type TabHost = {
   priv?: boolean // a private window: every tab of it is private
   openPrivate?: (url: string) => void // a normal window hands private tabs to the private one
   sleepAfterMinutes: (spaceId: string) => number
+  backgroundSleepMinutes?: () => number // shorter sleep time while no window of the browser has the focus
   keepAwakeFor?: (url: string) => boolean // persistent website exception, in addition to the one-tab switch
   memoryPressure?: () => boolean // the system is short of RAM: background tabs drop their caches
   onChange: () => void
@@ -417,7 +419,7 @@ export class TabManager {
       t.lastInput = 0 // one window per gesture
       if (disposition === 'new-window') return { action: 'allow', createWindow: (o) => this.adoptPopup(t, url, (o as { webContents?: WebContents }).webContents) }
       if (t.pinId && this.h.pinLinksPeek?.() && siteOfUrl(url) !== siteOfUrl(t.url)) { this.peek(url); return { action: 'deny' } } // a pin stays where it is; strangers get a quiet preview
-      this.create(this.clean(url), false, '', { afterTabId: t.id })
+      this.create(this.clean(url), disposition !== 'background-tab', '', { afterTabId: t.id, link: true }) // middle click (and Ctrl+click) stays here
       return { action: 'deny' }
     })
     wc.on('will-navigate', (e) => {
@@ -571,7 +573,7 @@ export class TabManager {
         return out
       },
       link: () => [
-        { label: 'Link in neuem Tab öffnen', click: () => this.create(this.clean(p.linkURL), false, '', { afterTabId: parentId }) },
+        { label: 'Link in neuem Tab öffnen', click: () => this.create(this.clean(p.linkURL), true, '', { afterTabId: parentId, link: true }) },
         { label: 'Link als Vorschau öffnen', click: () => this.peek(p.linkURL) },
         ...(priv ? [] : [{ label: 'Link in privatem Fenster öffnen', click: () => this.create(this.clean(p.linkURL), false, '', { priv: true }) }]),
         { label: 'Link zur Leseliste', click: () => this.h.readLater?.(this.clean(p.linkURL), p.linkText) },
@@ -579,7 +581,7 @@ export class TabManager {
         ...(p.linkText.trim() ? [{ label: 'Als Markdown-Link kopieren', click: copy(`[${p.linkText.trim().replace(/[[\]]/g, '')}](${this.clean(p.linkURL)})`, 'Markdown-Link kopiert') }] : []),
       ],
       image: () => [
-        { label: 'Bild in neuem Tab öffnen', click: () => this.create(p.srcURL, false, '', { afterTabId: parentId }) },
+        { label: 'Bild in neuem Tab öffnen', click: () => this.create(p.srcURL, true, '', { afterTabId: parentId, link: true }) },
         { label: 'Bild kopieren', click: () => { wc.copyImageAt(p.x, p.y); this.h.say?.('Bild kopiert') } },
         { label: 'Bild speichern', click: () => wc.downloadURL(p.srcURL) },
         { label: 'Bildadresse kopieren', click: copy(p.srcURL, 'Bildadresse kopiert') },
@@ -592,7 +594,7 @@ export class TabManager {
         { label: 'Medium speichern', click: () => wc.downloadURL(p.srcURL) },
         ...(p.mediaType === 'video' ? [{ label: 'Bild-in-Bild', click: () => { void wc.executeJavaScript(PIP, true).catch(() => {}) } }] : []),
       ],
-      frame: () => [{ label: 'Eingebetteten Rahmen in neuem Tab öffnen', click: () => this.create(p.frameURL, false, '', { afterTabId: parentId }) }],
+      frame: () => [{ label: 'Eingebetteten Rahmen in neuem Tab öffnen', click: () => this.create(p.frameURL, true, '', { afterTabId: parentId, link: true }) }],
       nav: () => [
         { label: 'Zurück', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() },
         { label: 'Vor', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() },
@@ -655,7 +657,7 @@ export class TabManager {
     Menu.buildFromTemplate([...localize(items), ...(extra.length ? [sep, ...extra] : [])]).popup()
   }
 
-  create(input: string = BLANK, focus = true, title = '', o: { priv?: boolean; spaceId?: string; pinId?: string; afterTabId?: number; customTitle?: string; raw?: boolean; typed?: boolean } = {}): number { // raw: an extension's own address, not something to search for
+  create(input: string = BLANK, focus = true, title = '', o: { priv?: boolean; spaceId?: string; pinId?: string; afterTabId?: number; customTitle?: string; raw?: boolean; typed?: boolean; link?: boolean } = {}): number { // raw: an extension's own address, not something to search for
     if (o.priv && !this.h.priv && this.h.openPrivate) { this.h.openPrivate(input); return -1 }
     if (this.h.priv) o = { ...o, priv: true }
     const t: Tab = { id: nextTabId++, url: BLANK, title, ...(o.customTitle ? { customTitle: o.customTitle } : {}), view: null, lastActive: Date.now(), loading: false, audible: false, spaceId: o.spaceId ?? this.currentSpace(this.h.spaceId()), pinId: o.pinId, priv: !!o.priv }
@@ -669,8 +671,16 @@ export class TabManager {
       t.url = o.raw ? input : this.resolve(input, t.spaceId)
       if (o.typed) t.typedNavigation = t.url
     }
+    if (o.link) t.fromLink = true
     if (focus) this.activate(t.id)
-    else this.h.onChange()
+    else {
+      if (t.fromLink && hasPage(t.url)) { // opened in the background, but not asleep
+        this.makeView(t)
+        t.view!.webContents.loadURL(t.url).catch(() => {})
+        this.layout() // out of the window again at once: only the page in front is drawn
+      }
+      this.h.onChange()
+    }
     return t.id
   }
 
@@ -972,14 +982,14 @@ export class TabManager {
   }
 
   // Scanned periodically; the setting is a minimum idle time, so avoid waiting another full minute to apply it.
-  sleepIdle(now = Date.now()): number {
+  sleepIdle(now = Date.now(), awayMs = 0): number {
     if (this.h.autoSleep?.() === false) return 0
     let n = 0
     const pressure = !!this.h.memoryPressure?.()
     for (const t of this.tabs.values()) {
-      const minutes = this.h.sleepAfterMinutes(t.spaceId)
+      const minutes = idleMinutes(this.h.sleepAfterMinutes(t.spaceId), this.h.backgroundSleepMinutes?.() ?? 0, awayMs)
       // awake = has a renderer (only those can be put to sleep); keepAwake = the person or a site exception wants it awake.
-      const keep = !!t.keepAwake || !!this.h.keepAwakeFor?.(t.url) || this.driven(t) || this.pinKeep(t)
+      const keep = !!t.keepAwake || !!t.fromLink || !!this.h.keepAwakeFor?.(t.url) || this.driven(t) || this.pinKeep(t)
       if (shouldSleep({ active: t.id === this.active || !!this.pair?.includes(t.id), audible: t.audible, loading: t.loading, lastActive: t.lastActive, awake: !!t.view, keepAwake: keep }, now, minutes)) {
         if (this.sleep(t.id)) n++
       } else if (t.view && needsTrim({ active: t.id === this.active || !!this.pair?.includes(t.id), awake: true, lastActive: t.lastActive, trimmedFor: t.trimmedFor }, now, pressure)) {

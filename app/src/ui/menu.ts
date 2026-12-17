@@ -29,7 +29,8 @@ export function mountMenus(gus: Gus): void {
     const s = cur
     if (!s) return
     cur = null
-    s.layer.remove()
+    if (document.documentElement.hasAttribute('data-fast')) s.layer.remove()
+    else { s.layer.setAttribute('data-leaving', ''); setTimeout(() => s.layer.remove(), 120) } // --dur-exit
     document.removeEventListener('keydown', onKey, true)
     window.removeEventListener('blur', onBlur)
     window.removeEventListener('resize', onBlur)
@@ -146,6 +147,7 @@ export function mountMenus(gus: Gus): void {
   /** Opens a menu. `finish` gets the picked id, or null when it was dismissed. */
   function show(x: number, y: number, nodes: MenuNode[], finish: (id: number | null) => void, anchor?: Anchor, focusFirst = false): void {
     close(null)
+    document.querySelectorAll('.ctx-layer[data-leaving]').forEach((l) => l.remove()) // only one menu in the document
     const layer = document.createElement('div')
     layer.className = 'ctx-layer'
     const s: Session = { layer, panels: [], openers: [], finish }

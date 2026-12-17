@@ -7,7 +7,7 @@ let h
 before(async () => { h = await launch({ port: 9362 }) })
 after(() => h?.close().catch(() => {}))
 
-const menuCount = () => h.ui.evaluate(() => document.querySelectorAll('.ctx-menu').length)
+const menuCount = () => h.ui.evaluate(() => document.querySelectorAll('.ctx-layer:not([data-leaving]) .ctx-menu').length) // a closing menu is still fading
 const labels = () => h.ui.evaluate(() => [...document.querySelector('.ctx-menu').querySelectorAll(':scope > .ctx-item .ctx-label')].map((e) => e.textContent))
 
 test('the three-dot menu is ours, with a submenu, and Escape closes it', async () => {
