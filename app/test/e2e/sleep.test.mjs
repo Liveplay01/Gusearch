@@ -26,10 +26,14 @@ test('inactive tabs fall asleep, the active one stays awake, a sleeping tab wake
 test('a pointer that rests on a sleeping tab loads nothing; the press loads its page before the click', async () => {
   await until(async () => (await h.tabs())[1].state === 'sleeping', 'second tab asleep')
   assert.equal(h.page(`${h.origin}/b`), undefined, 'asleep: no renderer page')
+  const loads = () => h.hits.filter((u) => u === '/b').length
+  const before = loads()
   await h.ui.locator('.tab').nth(1).hover()
   await wait(400) // longer than the 120 ms after which the connection is opened
   assert.equal(h.page(`${h.origin}/b`), undefined, 'resting on it costs no renderer')
+  assert.equal(loads(), before, 'and loads nothing')
   await h.ui.locator('.tab').nth(1).dispatchEvent('pointerdown', { button: 0 }) // the press alone, no click
-  await until(() => h.page(`${h.origin}/b`), 'page B loads with the press', 3000) // the test clock puts it back to sleep within 500 ms, so the check is quick
+  // Asked of the server, not of the renderer: the test clock puts the warmed tab back to sleep within 500 ms, too soon to count on seeing its page.
+  await until(() => loads() > before, 'page B loads with the press', 3000)
   assert.equal((await h.tabs())[1].selected, false, 'warmed in the background, not selected')
 })

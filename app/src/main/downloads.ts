@@ -60,7 +60,7 @@ export function setupDownloads(ses: Session, send: (t: Toast) => void, remember:
     else item.setSavePath(suggested)
     let name = basename(suggested)
     const progress = () => item.getTotalBytes() > 0 ? item.getReceivedBytes() / item.getTotalBytes() : undefined
-    const push = () => send({ id, text: item.isPaused() ? `${name} (pausiert)` : name, progress: progress() ?? 0, pausable: true, cancellable: true, paused: item.isPaused() })
+    const push = () => send({ id, text: item.isPaused() ? `${name} (pausiert)` : name, progress: progress() ?? 0, pausable: true, cancellable: true, paused: item.isPaused(), speed: item.isPaused() ? undefined : item.getCurrentBytesPerSecond() })
     running.set(id, { item, push })
     send({ id, text: name, progress: 0, pausable: true, cancellable: true })
     item.on('updated', () => { name = basename(item.getSavePath() || suggested); push() })

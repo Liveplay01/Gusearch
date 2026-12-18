@@ -14,8 +14,10 @@ import type { Keyword } from '../core/keywords.ts'
 import { isAccent } from '../core/color.ts'
 import { cleanGroupName, groupAfterDrop, moveRun, nextGroupColor, nextGroupId, parseGroups, placeInGroup, type TabGroup } from '../core/groups.ts'
 import { friendlyError } from '../core/errors.ts'
+import { bypassFor } from '../core/certs.ts'
+import { WINDOW_RADIUS } from '../core/geometry.ts'
 import { translate } from '../ui/i18n.ts'
-import { AUTO_PIP_ENTER, AUTO_PIP_EXIT, INDEX_TEXT, PIP, linkStatusScript } from './pagescripts.ts'
+import { AUTO_PIP_ENTER, AUTO_PIP_EXIT, INDEX_TEXT, PIP, linkStatusScript, mediaScript } from './pagescripts.ts'
 import type { TabInfo, TabsState, FindState } from '../shared/types.ts'
 
 type Tab = {
@@ -32,6 +34,7 @@ type Tab = {
   lastShift?: number // last Shift+click inside the page: opens links in Peek
   loading: boolean
   audible: boolean
+  mediaPaused?: boolean
   muted?: boolean
   spaceId: string
   pinId?: string
@@ -42,7 +45,7 @@ type Tab = {
   fromLink?: boolean // opened from a link: it loads at once and never falls asleep by itself
   trimmedFor?: number // lastActive at the time its caches were dropped (once per stay in the background)
   themeColor?: string // <meta name="theme-color"> of the page, for accent_from_page
-  error?: { title: string; hint: string }
+  error?: TabInfo['error']
 }
 
 const siteOfUrl = (u: string): string => { try { return siteOf(new URL(u).hostname) } catch { return '' } }
@@ -68,6 +71,7 @@ export type TabHost = {
   autoPip?: () => boolean
   mouseGestures?: () => boolean
   focusBlock?: (url: string) => string | null // focus timer: a hint when the address is closed right now
+  motion?: () => boolean // false: fast mode or the system asks for less motion
   pinLinksPeek?: () => boolean // links from a pinned tab to another website open as a Peek
   gesture?: (strokes: string[]) => string | null // what the strokes do (action, command or a built-in), null = nothing
   runGesture?: (id: string) => void
@@ -106,6 +110,8 @@ export type TabHost = {
   settingsOpen: () => boolean
   restack?: () => void // views that float above the page go back on top
   cardRadius?: () => number // corners of the floating preview card, from appearance.tab_radius
+  onPageArea?: (area: Rect, panel: boolean) => void // where the page is now; panel: a side panel borders it on the right
+  unsafeCert?: (url: string) => boolean // the page came with a bad certificate the person let through
   blockedCount?: (wcId: number) => number
   claudeMark?: (wcId: number) => TabInfo['claude']
   notePage?: (id: string) => WebContentsView | undefined // a note tab as a page of its own; undefined: the shell draws it
@@ -126,7 +132,7 @@ export type TabHost = {
 
 const BLANK = 'about:blank'
 const ownExtensionPage = (url: string, from: string): boolean => url.startsWith('chrome-extension://') && from.startsWith(url.slice(0, url.indexOf('/', 19) + 1))
-const PAGE_RADIUS = 12 // the floating preview card; a tab page is square here, main/corners.ts rounds the side facing the tabs
+const PAGE_RADIUS = WINDOW_RADIUS // the floating preview card; a tab page is square here, main/corners.ts rounds the side facing the tabs
 const hasPage = (url: string): boolean => url !== BLANK && !isOwnPage(url) // only these ever get a renderer of their own
 
 let nextTabId = 1 // one counter for all windows: thumbnails and permission prompts are keyed by tab id
@@ -143,6 +149,7 @@ export class TabManager {
   private lastBySpace = new Map<string, number>()
   private pair: [number, number] | null = null // split view: two tabs side by side
   private splitRatio = 0.5
+  private mediaId: number | null = null // the tab the sidebar's mini player controls
   private suppressMenuUntil = 0
   private beforeSettings: number | null = null // the tab the settings were opened from
   private translating = new WeakSet<WebContents>()
@@ -156,13 +163,15 @@ export class TabManager {
   // ───── state ─────
   private info(t: Tab): TabInfo {
     const wc = t.view?.webContents, claude = wc && this.h.claudeMark?.(wc.id)
-    return { ...(claude ? { claude } : {}), ...(t.view && noteIdOf(t.url) !== null ? { paged: true as const } : {}), ...(t.view && t.pdf ? { pdf: true as const } : {}), id: t.id, url: t.url, title: t.title, ...(t.customTitle ? { customTitle: t.customTitle } : {}), sleeping: !t.view && hasPage(t.url), audible: t.audible, muted: t.muted, loading: t.loading, spaceId: t.spaceId, pinId: t.pinId, ...(t.groupId ? { groupId: t.groupId } : {}), priv: t.priv, keepAwake: t.keepAwake, ...(t.themeColor ? { themeColor: t.themeColor } : {}), error: t.error }
+    return { ...(claude ? { claude } : {}), ...(t.view && noteIdOf(t.url) !== null ? { paged: true as const } : {}), ...(t.view && t.pdf ? { pdf: true as const } : {}), id: t.id, url: t.url, title: t.title, ...(t.customTitle ? { customTitle: t.customTitle } : {}), sleeping: !t.view && hasPage(t.url), audible: t.audible, muted: t.muted, loading: t.loading, spaceId: t.spaceId, pinId: t.pinId, ...(t.groupId ? { groupId: t.groupId } : {}), priv: t.priv, keepAwake: t.keepAwake, ...(this.h.unsafeCert?.(t.url) ? { unsafeCert: true } : {}), ...(t.themeColor ? { themeColor: t.themeColor } : {}), error: t.error }
   }
 
   state(): Omit<TabsState, 'spaces' | 'pins' | 'space' | 'priv'> {
     const t = this.current()
     const wc = t?.view?.webContents
+    const m = this.mediaId === null ? undefined : this.tabs.get(this.mediaId)
     return {
+      media: m?.view && m.id !== this.active && !this.pair?.includes(m.id) ? { id: m.id, playing: !m.mediaPaused } : null, // only for a page that is out of sight
       active: this.active,
       tabs: this.order.map((id) => this.info(this.tabs.get(id)!)),
       groups: this.groups,
@@ -292,6 +301,8 @@ export class TabManager {
     this.layoutPeek()
     const t = this.current()
     const rect = this.placeSide(t)
+    const split = !!t && !!this.pair?.includes(t.id) // the two halves span the whole area
+    if (!this.fullscreen) this.h.onPageArea?.(split ? this.rect : rect, !split && rect.width < this.rect.width)
     this.park()
     if (!t?.view) return
     if (this.fullscreen) {
@@ -472,7 +483,7 @@ export class TabManager {
       if (!isMainFrame || code === -3) return // -3 = aborted by a newer navigation or by the user
       if (classifyScheme(failedUrl) === 'ask') { this.externalFrom(failedUrl, t.prevInput ?? 0); return } // "Open in the app" links: no app, no error page
       if (/^https?:/i.test(failedUrl)) t.url = failedUrl
-      t.error = friendlyError(desc)
+      t.error = { ...friendlyError(desc), bypass: bypassFor(desc, failedUrl) }
       t.loading = false
       if (t.id === this.active) this.syncVisibility()
       sync()
@@ -501,9 +512,13 @@ export class TabManager {
       t.url = url
       this.h.onUrl?.(url, wc)
       if (!t.priv) this.h.onVisit(url, t.title, typed)
+      if (this.mediaId === t.id) this.mediaId = null // a new page: the old player's media is gone
       sync() })
     wc.on('did-navigate-in-page', (_e, url) => { this.leave = null; t.url = url; this.h.onUrl?.(url, wc); sync() })
-    wc.on('audio-state-changed', () => { t.audible = wc.isCurrentlyAudible(); sync() })
+    wc.on('audio-state-changed', () => { t.audible = wc.isCurrentlyAudible(); if (t.audible) void this.probeMedia(t, false); sync() })
+    const media = () => { if (this.mediaId === t.id) void this.probeMedia(t, false) }
+    wc.on('media-paused', media)
+    wc.on('media-started-playing', media)
     wc.on('zoom-changed', (_e, dir) => this.zoomOf(wc, dir === 'in' ? 1 : -1)) // Ctrl + mouse wheel; the engine leaves the zooming to us
     wc.on('update-target-url', (_e, url) => { if (url && !t.priv) this.h.onLinkHover?.(this.clean(url), wc.session); void wc.executeJavaScript(linkStatusScript(url)).catch(() => {}) }) // the address under the mouse, like in every browser
     wc.on('render-process-gone', (_e, d) => {
@@ -613,6 +628,7 @@ export class TabManager {
       link: () => [
         { label: 'Link in neuem Tab öffnen', click: () => this.create(this.clean(p.linkURL), true, '', { afterTabId: parentId, link: true }) },
         { label: 'Link als Vorschau öffnen', click: () => this.peek(p.linkURL) },
+        ...(/^https?:/i.test(p.linkURL) ? [{ label: 'Link in geteilter Ansicht öffnen', click: () => { this.splitWith(this.create(this.clean(p.linkURL), false, '', { afterTabId: parentId, link: true, priv })) } }] : []),
         ...(priv ? [] : [{ label: 'Link in privatem Fenster öffnen', click: () => this.create(this.clean(p.linkURL), false, '', { priv: true }) }]),
         { label: 'Link zur Leseliste', click: () => this.h.readLater?.(this.clean(p.linkURL), p.linkText) },
         { label: 'Link-Adresse kopieren', click: copy(this.clean(p.linkURL), 'Link kopiert') },
@@ -804,6 +820,31 @@ export class TabManager {
   private idByWc(wc: WebContents): number | undefined {
     for (const t of this.tabs.values()) if (t.view?.webContents === wc) return t.id
     return undefined
+  }
+
+  // Looks through all frames (players are often embedded) for the page's sound or video.
+  // shortcut: media outside the DOM (new Audio()) is not found, so such a page gets no player; hook play() in the preload if that matters.
+  private async probeMedia(t: Tab, toggle: boolean): Promise<void> {
+    const view = t.view
+    if (!view) return
+    for (const frame of view.webContents.mainFrame.framesInSubtree) {
+      // a frame may be gone by the time it is asked: that throws at once, not as a rejection
+      const ask = async (flip: boolean): Promise<string> => { try { return String(await frame.executeJavaScript(mediaScript(flip), flip)) } catch { return 'none' } }
+      let state = await ask(false)
+      if (state === 'none') continue
+      if (toggle) { const next = await ask(true); if (next !== 'none') state = next }
+      if (t.view !== view) return
+      this.mediaId = t.id
+      t.mediaPaused = state === 'paused'
+      this.h.onChange()
+      return
+    }
+    if (this.mediaId === t.id && t.view === view) { this.mediaId = null; this.h.onChange() }
+  }
+
+  async toggleMedia(): Promise<void> {
+    const t = this.mediaId === null ? undefined : this.tabs.get(this.mediaId)
+    if (t) await this.probeMedia(t, true)
   }
 
   // The speaker icon on a tab is the mute switch. The choice survives a sleep: the view is rebuilt muted.
@@ -1013,6 +1054,7 @@ export class TabManager {
     this.destroyView(t)
     t.loading = false
     t.audible = false
+    if (this.mediaId === id) this.mediaId = null
     this.h.onChange()
     return true
   }
@@ -1410,9 +1452,25 @@ export class TabManager {
     view.setBorderRadius(this.h.cardRadius?.() ?? PAGE_RADIUS)
     this.h.restack?.()
     this.layoutPeek()
+    if (this.h.motion?.()) this.risePeek(view)
     wc.loadURL(this.clean(url)).catch(() => {})
     wc.focus()
     this.h.onChange()
+  }
+
+  // A short rise, so the preview arrives instead of popping in. Only the position moves: the page inside never reflows.
+  private risePeek(view: WebContentsView): void {
+    const start = Date.now()
+    const step = (): void => {
+      if (this.peekView?.view !== view) return
+      const left = Math.max(0, 1 - (Date.now() - start) / 160)
+      this.layoutPeek()
+      if (!left) return
+      const b = view.getBounds()
+      view.setBounds({ ...b, y: b.y + Math.round(24 * left ** 3) })
+      setTimeout(step, 16)
+    }
+    step()
   }
 
   closePeek(): void {

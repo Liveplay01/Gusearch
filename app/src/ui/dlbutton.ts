@@ -1,7 +1,8 @@
 // The download button: absent until something is downloaded, then a ring around the arrow shows the progress. Its card lists
 // the downloads of this run. Fed by the same messages as the toast.
 import type { Toast } from '../shared/types.ts'
-import { canOpen } from '../core/openable.ts'
+import { canOpen, formatSpeed } from '../core/openable.ts'
+import { translateCurrent } from './i18n.ts'
 
 type Deps = {
   invoke: (channel: string, ...args: unknown[]) => Promise<unknown>
@@ -46,6 +47,9 @@ export function mountDownloads(d: Deps): { track: (t: Toast) => void; isOpen: ()
     return b
   }
 
+  // the second line of a running download: what it does, and how fast
+  const state = (t: Toast): string => t.paused ? translateCurrent('Pausiert') : [translateCurrent('Lädt'), formatSpeed(t.speed)].filter(Boolean).join(' · ')
+
   function row(t: Toast): HTMLLIElement {
     const li = document.createElement('li')
     li.className = 'dl-row'
@@ -55,7 +59,7 @@ export function mountDownloads(d: Deps): { track: (t: Toast) => void; isOpen: ()
       Object.assign(name, { type: 'button', id: `dln-${t.id}`, title: 'Datei öffnen' })
       name.addEventListener('click', () => void d.invoke('toast:open-file', t.id))
     }
-    const sub = Object.assign(document.createElement('span'), { className: 'dl-sub', textContent: !t.done ? (t.paused ? 'Pausiert' : 'Lädt') : t.ok ? 'Geladen' : '' })
+    const sub = Object.assign(document.createElement('span'), { className: 'dl-sub', id: `dls-${t.id}`, textContent: !t.done ? state(t) : t.ok ? 'Geladen' : '' })
     const actions = document.createElement('span')
     actions.className = 'msg-actions'
     if (!t.done) actions.append(act(t.paused ? 'Fortsetzen' : 'Pausieren', `dlp-${t.id}`, () => void d.invoke('toast:pause', t.id)), act('Abbrechen', `dlc-${t.id}`, () => void d.invoke('toast:cancel', t.id), 'i-x'))
@@ -76,7 +80,11 @@ export function mountDownloads(d: Deps): { track: (t: Toast) => void; isOpen: ()
     const rows = [...all.values()].slice(-ROWS).reverse()
     const next = JSON.stringify(rows.map((t) => [t.id, t.text, !!t.done, !!t.ok, !!t.paused, t.open]))
     if (next !== shape) { shape = next; list.replaceChildren(...rows.map(row)) }
-    for (const t of rows) if (!t.done) document.getElementById(`dlf-${t.id}`)!.style.setProperty('--p', String(t.progress ?? 0))
+    for (const t of rows) if (!t.done) {
+      document.getElementById(`dlf-${t.id}`)!.style.setProperty('--p', String(t.progress ?? 0))
+      const sub = document.getElementById(`dls-${t.id}`)!
+      if (sub.textContent !== state(t)) sub.textContent = state(t)
+    }
   }
 
   function close(): void {

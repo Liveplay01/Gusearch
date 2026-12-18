@@ -18,7 +18,7 @@ export function friendlyError(desc: string): { title: string; hint: string } {
   if (d.includes('BLOCKED_BY_RESPONSE') || d.includes('BLOCKED_BY_CSP') || d.includes('BLOCKED_BY_XSS')) return { title: 'Von der Seite nicht erlaubt', hint: 'Die Website erlaubt es nicht, so geöffnet zu werden.' }
   if (d.includes('HTTP2') || d.includes('QUIC') || d.includes('SPDY')) return { title: 'Verbindungsfehler', hint: 'Die Verbindung zum Server wurde gestört. Neu laden hilft oft.' }
   if (d.includes('CONTENT_DECODING') || d.includes('INVALID_RESPONSE')) return { title: 'Antwort nicht lesbar', hint: 'Der Server hat eine fehlerhafte Antwort geschickt.' }
-  if (d.includes('CERT') || d.includes('SSL')) return { title: 'Sichere Verbindung nicht möglich', hint: 'Das Zertifikat der Seite ist ungültig. Aus Sicherheitsgründen wird sie nicht geöffnet.' }
+  if (d.includes('CERT') || d.includes('SSL')) return { title: 'Sichere Verbindung nicht möglich', hint: 'Das Zertifikat der Seite fehlt oder ist ungültig. Deshalb bleibt sie vorerst zu.' }
   if (d.includes('BLOCKED_BY_CLIENT')) return { title: 'Vom Blocker verhindert', hint: 'Schalte den Blocker in den Einstellungen aus, wenn du die Seite öffnen willst.' }
   return { title: 'Seite nicht erreichbar', hint: desc.replace(/^net::/i, '') }
 }

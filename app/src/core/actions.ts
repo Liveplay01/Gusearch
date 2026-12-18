@@ -40,6 +40,7 @@ export const ACTIONS = {
   wipe: 'Ctrl+Shift+Delete',
   focus_mode: 'Ctrl+Shift+F',
   link_hints: 'Alt+F',
+  copy_url: 'Ctrl+Shift+C',
 } as const
 export type ActionName = keyof typeof ACTIONS
 
@@ -60,5 +61,6 @@ export const ACTION_LABELS: Record<ActionName, string> = {
   open_file: 'Datei öffnen …', save_page: 'Seite speichern (komplett)', view_source: 'Seitenquelltext anzeigen',
   find_next: 'Nächster Treffer', find_prev: 'Vorheriger Treffer', home: 'Startseite', up_level: 'Eine Ebene höher in der Adresse',
   downloads: 'Downloads', wipe: 'Browserdaten löschen …', focus_mode: 'Fokus-Modus (nur die Seite)', link_hints: 'Links mit der Tastatur anklicken',
+  copy_url: 'Adresse kopieren',
 }
 

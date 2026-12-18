@@ -6,12 +6,14 @@ import { VPN_COUNTRIES } from '../core/vpn.ts'
 import { isHex, pageAccent, PRESETS } from '../core/color.ts'
 import { applyAccent, applyShape, mountWheel } from './accent.ts'
 import { shapeVars } from '../core/looks.ts'
+import { WINDOW_RADIUS, roundedCorners } from '../core/geometry.ts'
 import { completeDomain, displayUrl, isOwnPage, isSecure, isLocal, noteIdOf, SETTINGS_URL } from '../core/address.ts'
 import { offersArchive } from '../core/errors.ts'
 import { PARTS, allowedIn, partById, type Zone } from '../core/layout.ts'
 import type { TabGroup } from '../core/groups.ts'
 import { folderLook, isUnder, pinTree, type PinNode } from '../core/pins.ts'
-import { FOLDER_ICONS, MAX_ESSENTIALS, type FolderLook, type Pin } from '../core/spaces.ts'
+import { awayFromPin } from '../core/pins.ts'
+import { FOLDER_ICONS, MAX_ESSENTIALS, neighbourSpace, type FolderLook, type Pin } from '../core/spaces.ts'
 import { mountExtras } from './extras.ts'
 import { float } from './float.ts'
 import { mountCards } from './cards.ts'
@@ -124,7 +126,7 @@ function syncSegs(): void {
   })
 }
 
-let tabsState: TabsState = { priv: false, split: null, splitRatio: 0.5, peekUrl: null, spaces: [], pins: [], groups: [], space: '', active: null, tabs: [], canBack: false, canForward: false, bookmarked: false, notes: 0, zoom: 100, blocked: 0 }
+let tabsState: TabsState = { priv: false, split: null, splitRatio: 0.5, peekUrl: null, spaces: [], pins: [], groups: [], space: '', active: null, tabs: [], canBack: false, canForward: false, bookmarked: false, notes: 0, zoom: 100, blocked: 0, media: null }
 let cfg: ConfigState | null = null
 const dateLocale = () => cfg?.config.appearance.language === 'en' ? 'en-US' : 'de-DE'
 let screen: Screen = 'browse'
@@ -399,7 +401,17 @@ function rowEl(): HTMLElement {
   el.addEventListener('pointerdown', (e) => { const tid = id(); if (e.button === 0 && tid !== undefined && tabsState.tabs.find((x) => x.id === tid)?.sleeping) void gus.invoke('tab:warm', tid) })
   el.addEventListener('mouseleave', hideCard)
   el.addEventListener('mouseover', (e) => { if ((e.target as Element).closest('button, .state:not(:empty)')) hideCard() }) // their tooltip takes the card's place
-  el.addEventListener('click', () => { hideCard(); if (el.dataset.pin) void gus.invoke('pin:open', el.dataset.pin); else void gus.invoke('tab:activate', id()) })
+  el.addEventListener('click', (e) => {
+    // The marked icon of a pin that left its page leads back. Not in the narrow bar: there the icon is the whole tab.
+    if (el.hasAttribute('data-away') && body.dataset.layout !== 'compact' && (e.target as Element).closest('.fav')) { hideCard(); void gus.invoke('pin:home', id()); return }
+    hideCard(); if (el.dataset.pin) void gus.invoke('pin:open', el.dataset.pin); else void gus.invoke('tab:activate', id())
+  })
+  // Renaming goes through main: it answers after the two activations of the double click, so the page cannot take the caret back.
+  el.addEventListener('dblclick', (e) => {
+    if ((e.target as Element).closest('button, input, .fav, .state')) return
+    if (el.dataset.pin) void gus.invoke('pin:rename-start', el.dataset.pin)
+    else void gus.invoke('tab:rename-start', id())
+  })
   el.addEventListener('auxclick', (e) => { if (e.button === 1) { if (el.dataset.pin) unload(); else shut() } })
   el.addEventListener('contextmenu', (e) => { e.preventDefault(); if (el.dataset.pin) void gus.invoke('menu:pin', el.dataset.pin); else void gus.invoke('menu:tab', id()) })
   if (enterNew) el.setAttribute('data-enter', '')
@@ -435,6 +447,9 @@ function paintRow(el: HTMLElement, t: TabInfo | undefined, pin?: Pin): void {
   setTip(el, t && !t.priv && cardShows() ? '' : t?.customTitle && !pin ? `${t.customTitle} (${t.title || t.url})` : name)
   const loaded = !!pin && !!t && !t.sleeping
   el.toggleAttribute('data-loaded', loaded)
+  const away = !!pin && loaded && awayFromPin(t!.url, pin.url)
+  el.toggleAttribute('data-away', away)
+  setTip(fav!, away ? 'Zurück zur Pin-Seite' : '')
   const closeIcon = loaded ? 'i-minus' : 'i-x'
   if (close!.dataset.icon !== closeIcon) { close!.dataset.icon = closeIcon; close!.replaceChildren(svg(closeIcon)); kick(close!, 'swap', 150) }
   const closeName = !pin ? 'Tab schließen' : loaded ? 'Tab entladen, bleibt angepinnt' : 'Angepinnten Tab entfernen'
@@ -771,7 +786,10 @@ function renderSpaces(): void {
     b.title = s.isolated ? `${s.name} (eigene Cookies und Logins)` : s.name
     if (s.color) b.style.setProperty('--sc', isHex(s.color) ? s.color : PRESETS[s.color] ?? '')
     b.setAttribute('aria-pressed', String(s.id === space))
-    b.addEventListener('click', () => void gus.invoke('space:set', s.id))
+    b.addEventListener('click', () => {
+      slide = Math.sign(spaces.indexOf(s) - spaces.findIndex((x) => x.id === tabsState.space))
+      void gus.invoke('space:set', s.id)
+    })
     return b
   })
   spacesEl.replaceChildren(spacesEl.querySelector('.mark')!, ...btns)
@@ -898,7 +916,7 @@ function renderTopbar(): void {
   const blank = !url || url === 'about:blank'
   const own = isOwnPage(url) // a page of the shell: no address to copy, bookmark or call insecure
   body.toggleAttribute('data-blank', blank)
-  pill.dataset.state = blank ? 'blank' : own || isSecure(url) || isLocal(url) ? 'secure' : 'insecure'
+  pill.dataset.state = blank ? 'blank' : !cur?.unsafeCert && (own || isSecure(url) || isLocal(url)) ? 'secure' : 'insecure'
   $('pill-text').textContent = blank ? 'Suchen oder Adresse eingeben' : displayUrl(url)
   ;($('btn-back') as HTMLButtonElement).disabled = screen !== 'layout' && !tabsState.canBack // a disabled button cannot be picked up, so arranging enables them
   ;($('btn-fwd') as HTMLButtonElement).disabled = screen !== 'layout' && !tabsState.canForward
@@ -926,6 +944,7 @@ function renderTopbar(): void {
   if (!fail || (!loading && retry.dataset.busy === 'loading')) retryIdle() // a retry that fails at once never hides the error page
   $('fail-back').hidden = !tabsState.canBack
   body.toggleAttribute('data-error', !!fail)
+  renderBypass(fail?.bypass)
   if (fail) { $('fail-title').textContent = fail.title; $('fail-hint').textContent = fail.hint; $('fail-archive').hidden = !offersArchive(fail.title) || !/^https?:/i.test(tabsState.tabs.find((t) => t.id === tabsState.active)?.url ?? '') }
   if (blank) renderStart()
   else {
@@ -943,7 +962,7 @@ function renderTopbar(): void {
   siBtn.hidden = blank
   siBtn.dataset.state = pill.dataset.state
   siBtn.firstElementChild!.firstElementChild!.setAttribute('href', pill.dataset.state === 'insecure' ? '#i-warn' : '#i-lock')
-  siBtn.setAttribute('aria-label', pill.dataset.state === 'insecure' ? 'Nicht verschlüsselt. Website-Info und Datenschutz' : 'Verbindung ist verschlüsselt. Website-Info und Datenschutz')
+  siBtn.setAttribute('aria-label', cur?.unsafeCert ? 'Zertifikat ungültig. Website-Info und Datenschutz' : pill.dataset.state === 'insecure' ? 'Nicht verschlüsselt. Website-Info und Datenschutz' : 'Verbindung ist verschlüsselt. Website-Info und Datenschutz')
 
   const peekBar = $('peek-bar')
   setShown(peekBar, !!tabsState.peekUrl)
@@ -1081,6 +1100,27 @@ $('fail-retry').addEventListener('click', () => { // answers at once, and a seco
   void gus.invoke('nav:reload')
 })
 $('fail-archive').addEventListener('click', () => void gus.invoke('cmd:run', 'archive'))
+// "Erweitert": a bad certificate can be let through, a site without https opened unencrypted. Folded again for every other error.
+let bypassOf = ''
+function renderBypass(kind: 'cert' | 'http' | undefined): void {
+  const tab = tabsState.tabs.find((t) => t.id === tabsState.active)
+  const key = kind ? `${tab!.id} ${tab!.url}` : ''
+  $('fail-more').hidden = !kind
+  if (key !== bypassOf) { bypassOf = key; $('fail-adv').hidden = true; $('fail-more').setAttribute('aria-expanded', 'false') }
+  if (!kind) return
+  $('fail-risk').textContent = kind === 'cert'
+    ? 'Jemand könnte die Verbindung mitlesen oder die Seite fälschen. Gib hier keine Passwörter oder Zahlungsdaten ein, wenn du die Seite nicht kennst.'
+    : 'Ohne Verschlüsselung kann jeder im Netz mitlesen, was du hier siehst und eingibst.'
+  $('fail-unsafe').textContent = kind === 'cert' ? 'Trotzdem öffnen (unsicher)' : 'Unverschlüsselt öffnen (http)'
+  $('fail-always').hidden = kind !== 'cert' || !!tab!.priv
+}
+$('fail-more').addEventListener('click', () => {
+  const open = $('fail-adv').hidden
+  $('fail-adv').hidden = !open
+  $('fail-more').setAttribute('aria-expanded', String(open))
+})
+$('fail-unsafe').addEventListener('click', () => void gus.invoke('cert:open', false))
+$('fail-always').addEventListener('click', () => void gus.invoke('cert:open', true))
 $('btn-settings').addEventListener('click', () => void gus.invoke('screen:set', screen === 'settings' ? 'browse' : 'settings'))
 $('zoom').addEventListener('click', () => void gus.invoke('cmd:run', 'zoom_reset'))
 pill.addEventListener('click', () => {
@@ -2522,15 +2562,17 @@ $('toast-reveal').addEventListener('click', () => {
 // ───── page rect: tells main where the page view goes ─────
 const stage = $('stage')
 let lastRect = ''
-// A corner of the page is round only if both of its edges border the frame, not the window's end: then it holds in every arrangement.
+// Which edges of the page border the frame or a panel, not the window's end (core/geometry.ts decides the corners from that).
+// The notes drawer and the notebook beside a PDF are panels inside the stage: the page ends at them.
 const frameEl = document.querySelector<HTMLElement>('.window')!
-function roundCorners(r: DOMRect): string {
+function pageEdges(r: DOMRect, drawer: boolean, book: boolean): string {
   const w = frameEl.getBoundingClientRect()
-  const top = r.top - w.top > 1, bottom = w.bottom - r.bottom > 1, left = r.left - w.left > 1, right = w.right - r.right > 1
-  const round = { tl: top && left, tr: top && right, br: bottom && right, bl: bottom && left }
-  body.style.setProperty('--page-radius', Object.values(round).map((on) => on ? 'var(--radius-md)' : '0').join(' ')) // the shell's own screens
-  for (const side of ['tl', 'tr'] as const) body.style.setProperty(`--page-${side}`, round[side] ? 'var(--radius-md)' : '0px') // the loading bar above the page
-  return Object.entries(round).filter(([, on]) => on).map(([name]) => name).join(' ')
+  const edges = [r.top - w.top > 1 && 'top', (book || r.left - w.left > 1) && 'left', w.bottom - r.bottom > 1 && 'bottom', (drawer || w.right - r.right > 1) && 'right'].filter(Boolean).join(' ')
+  const round = roundedCorners(edges)
+  const of = (c: 'tl' | 'tr' | 'br' | 'bl'): string => (round.includes(c) ? 'var(--radius-window)' : '0px')
+  body.style.setProperty('--page-radius', (['tl', 'tr', 'br', 'bl'] as const).map(of).join(' ')) // the shell's own screens
+  for (const side of ['tl', 'tr'] as const) body.style.setProperty(`--page-${side}`, of(side)) // the loading bar above the page
+  return edges
 }
 function reportRect(): void {
   const r = stage.getBoundingClientRect()
@@ -2538,14 +2580,13 @@ function reportRect(): void {
   const k = (cfg?.config.appearance.ui_scale ?? 100) / 100 // the shell is zoomed; the page view is placed in real window pixels
   const nl = $('note-screen').hasAttribute('data-beside') ? $('note-screen').offsetWidth : 0 // the notebook beside a PDF
   const w = Math.max(0, r.width - nw - nl)
-  const radius = Math.round(12 * shapeVars(cfg?.config.appearance.tab_radius ?? 'round').round) // 12 = --radius-md
-  const corners = radius ? roundCorners(r) : ''
-  if (!radius) roundCorners(r)
+  const radius = Math.round(WINDOW_RADIUS * shapeVars(cfg?.config.appearance.tab_radius ?? 'round').round)
+  const edges = pageEdges(r, nw > 0, nl > 0)
   const color = getComputedStyle(document.documentElement).getPropertyValue('--chrome').trim()
-  const s = `${(r.x + nl) * k},${r.y * k},${w * k},${r.height * k},${corners},${color},${radius}`
+  const s = `${(r.x + nl) * k},${r.y * k},${w * k},${r.height * k},${edges},${color},${radius}`
   if (s === lastRect) return
   lastRect = s
-  void gus.invoke('page:rect', { x: (r.x + nl) * k, y: r.y * k, width: w * k, height: r.height * k, corners, color, radius })
+  void gus.invoke('page:rect', { x: (r.x + nl) * k, y: r.y * k, width: w * k, height: r.height * k, edges, color, radius })
 }
 const onMove = (): void => { reportRect(); cards.paint() } // the message follows the address bar wherever it goes
 const moved = new ResizeObserver(onMove)
@@ -2589,12 +2630,15 @@ gus.on('rename', ({ id, title }: { id: number; title: string }) => {
   const inp = Object.assign(document.createElement('input'), { className: 'tab-rename-input', value: title, maxLength: 80 })
   titleSpan.replaceChildren(inp)
   inp.focus(); inp.select()
+  inp.addEventListener('click', (e) => e.stopPropagation()) // placing the caret must not activate the tab, which takes the focus away
   let done = false
   const finish = (save: boolean) => {
     if (done) return
     done = true
-    if (save) void gus.invoke('tab:rename', id, inp.value)
-    else renderTabs()
+    const name = inp.value
+    inp.remove() // a row that still holds a field is never repainted
+    if (save && name !== title) void gus.invoke('tab:rename', id, name) // unchanged: the tab keeps following the page's title
+    renderTabs()
   }
   inp.addEventListener('keydown', (e) => {
     e.stopPropagation()
@@ -2704,13 +2748,52 @@ window.addEventListener('keydown', (e) => {
 })
 
 // ───── wiring ─────
+// ───── spaces by swipe, and the direction they come in from ─────
+let slide = 0 // set by a swipe or a click on a space, not by the keyboard: that one stays instant
+let swipe = 0, swiped = false, swipeRest: number | undefined
+$('side-el').addEventListener('wheel', (e) => {
+  if (body.dataset.layout === 'top' || tabsState.priv || tabsState.spaces.length < 2 || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return
+  e.preventDefault()
+  clearTimeout(swipeRest)
+  swipeRest = window.setTimeout(() => { swipe = 0; swiped = false }, 200) // one swipe is one step, however long the touchpad keeps rolling
+  if (swiped) return
+  swipe += e.deltaX
+  if (Math.abs(swipe) < 80) return
+  swiped = true
+  slide = Math.sign(swipe)
+  void gus.invoke('space:set', neighbourSpace(tabsState, tabsState.space, slide > 0 ? 1 : -1))
+}, { passive: false })
+
+// ───── mini player for the page that plays out of sight ─────
+function renderMedia(): void {
+  const m = tabsState.media
+  const t = m && tabsState.tabs.find((x) => x.id === m.id)
+  setShown($('media'), !!t)
+  if (!m || !t) return
+  const go = $('media-go')
+  go.textContent = t.customTitle || t.title || displayUrl(t.url)
+  const toggle = $('media-toggle'), mute = $('media-mute')
+  toggle.setAttribute('aria-label', m.playing ? 'Pause' : 'Abspielen')
+  toggle.querySelector('use')!.setAttribute('href', m.playing ? '#i-pause' : '#i-play')
+  mute.setAttribute('aria-label', t.muted ? 'Ton einschalten' : 'Stumm schalten')
+  mute.querySelector('use')!.setAttribute('href', t.muted ? '#i-mute' : '#i-sound')
+}
+$('media-go').addEventListener('click', () => { if (tabsState.media) void gus.invoke('tab:activate', tabsState.media.id) })
+$('media-toggle').addEventListener('click', () => void gus.invoke('media:toggle'))
+$('media-mute').addEventListener('click', () => { if (tabsState.media) void gus.invoke('tab:mute', tabsState.media.id) })
+
 gus.on('tabs', (s: TabsState) => {
+  const left = tabsState.space
   tabsState = s
   renderTabState()
+  if (slide && s.space !== left) {
+    if (motionOn()) tabList.animate([{ opacity: 0, translate: `${slide * 24}px 0` }, { opacity: 1, translate: '0 0' }], { duration: 250, easing: 'cubic-bezier(.22, 1, .36, 1)' }) // --dur-base and --ease-out: the length of the list-swap class that renderTabs plays too
+    slide = 0
+  }
 })
 function renderTabState(): void {
   applyColors()
-  body.toggleAttribute('data-priv', tabsState.priv); renderSpaces(); renderSpaceChip(); renderPins(); renderTabs(); renderTopbar(); renderSpaceSettings(); updateLive()
+  body.toggleAttribute('data-priv', tabsState.priv); renderSpaces(); renderSpaceChip(); renderPins(); renderTabs(); renderTopbar(); renderSpaceSettings(); renderMedia(); updateLive()
   if (!tabOverlay.hidden) renderTabOverlay() // the overview follows the tabs: a tab closed from it leaves the list
   if (shellNotes !== ownNotes()) notes.screen((shellNotes = !shellNotes))
   notes.beside(pdfFront())

@@ -29,7 +29,6 @@ export const EXTRA_COMMANDS: Command[] = [
   { id: 'mute_tab', label: 'Tab stumm schalten oder Ton an' },
   { id: 'hide_element', label: 'Element auf dieser Seite verbergen' },
   { id: 'reset_hidden', label: 'Verborgene Elemente dieser Seite zurücksetzen' },
-  { id: 'copy_url', label: 'Adresse kopieren' },
   { id: 'copy_markdown', label: 'Adresse als Markdown-Link kopieren' },
   { id: 'qr_code', label: 'QR-Code für diese Seite' },
   { id: 'phone', label: 'Handy verbinden (Tabs und Lesezeichen am Handy, Links an den PC)' },

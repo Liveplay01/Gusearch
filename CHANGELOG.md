@@ -4,6 +4,8 @@ Alle Installer liegen auf der [Release-Seite](https://github.com/Liveplay01/Guse
 
 ## Nächste Version
 
+- **Feinheiten:** Ein Pin, der seine Seite verlassen hat, trägt einen Punkt am Symbol, ein Klick darauf führt zurück. Tabs benennst du per Doppelklick um. Geteilte Ansicht tauschen und aufheben geht im Rechtsklick-Menü der Tabs. Die Download-Liste zeigt das Tempo, die Link-Vorschau gleitet herein, und bei Suchtext heißt es „Einfügen und suchen“. Behoben: Nach dem Umbenennen eines Tabs blieb das Eingabefeld stehen.
+- **Vier Handgriffe weniger:** `Strg+Umschalt+C` kopiert die Adresse. Rechtsklick auf einen Link öffnet ihn direkt in der geteilten Ansicht. Ein Wischen mit zwei Fingern über die Seitenleiste wechselt den Space. Spielt eine Seite außer Sicht Ton oder Video, erscheint unten in der Seitenleiste ein kleiner Player mit Pause, Stumm und Sprung zum Tab.
 - **Alles hängt zusammen:** Bilder öffnen sich mit einem Editor (Zuschneiden, Pfeil, Rechteck, Stift, Text, Schwärzen). Zuerst steht das Bild groß und allein, „Bearbeiten“ klappt Werkzeuge, Notizbuch und Randnotizen auf. Eine gezogene Stelle wird zur Notiz. Gespeichert wird immer eine Kopie.
 - Rechtsklick: „Bild zur Notiz“, „Text aus Bild kopieren“, „Als Aufgabe merken“, „Notiz an dieser Videostelle“. Ein Klick auf die Zeit springt dorthin.
 - Notizen folgen heruntergeladenen und umbenannten PDFs und Bildern. Downloads und Bildschirmfotos kennen ihre Herkunftsseite („Herkunft öffnen“). Nach einem Bildschirmfoto führt „Bearbeiten“ in den Editor.

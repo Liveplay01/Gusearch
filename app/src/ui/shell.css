@@ -13,6 +13,7 @@ input { font: inherit; }
   ::-webkit-scrollbar-thumb { min-height: 40px; border: 3px solid transparent; border-radius: calc(8px * var(--round)); background: rgb(128 128 128 / .5) padding-box; }
   ::-webkit-scrollbar-thumb:hover { border-width: 2px; background-color: rgb(128 128 128 / .75); }
 ::selection { background: var(--soft-strong); color: var(--text); }
+button, summary, select { user-select: none; } /* also inside panels whose text can be selected: a label is not text to mark */
 [hidden] { display: none !important; }
 .sprite { position: absolute; }
 .ico { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
@@ -43,6 +44,17 @@ body { --page-radius: 0; } /* ui.ts rounds the corners the frame goes around, se
 
 /* ───── sidebar ───── */
 .side { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 0 10px var(--s1); -webkit-app-region: no-drag; animation: side-in var(--dur-base) var(--ease-out); }
+/* Mini player at the foot of the sidebar: only there while a page plays out of sight. */
+.media { display: flex; align-items: center; gap: 2px; flex: none; margin-top: var(--s1); padding: 3px 3px 3px var(--s3); border-radius: var(--radius-pill); background: var(--soft); animation: pop-in var(--dur-enter) var(--ease-out); }
+.media[hidden] { display: none; }
+.media[data-leaving] { animation: fade-out var(--dur-exit) var(--ease-out) forwards; }
+@media (prefers-reduced-motion: reduce) { .media { animation-name: fade-in; } } /* opacity only: the pill arrives without scaling */
+.media .icon-btn:hover:not(:disabled) { background: var(--soft-strong); } /* the pill is --soft already: hover needs a step darker to show the button edge */
+.media-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-size: var(--t-sm); font-weight: 500; color: var(--text); }
+[data-layout='compact'] .media { justify-content: center; padding: 3px; }
+[data-layout='compact'] :is(.media-title, #media-mute) { display: none; }
+[data-layout='top'] .media { max-width: 240px; margin: 0; }
+
 /* Dünner Streifen am Fensterrand: Hover öffnet die ausgeblendete Seitenleiste wieder. */
 .side-reveal { position: absolute; top: 0; bottom: 0; width: 8px; left: 0; z-index: 20; cursor: default; }
 [data-layout='right'] .side-reveal { left: auto; right: 0; }
@@ -139,6 +151,8 @@ body[data-priv] :is(.pin-line, .pins, .spaces) { display: none !important; }
 .tab[data-claude]:not([aria-selected='true']):hover { background: color-mix(in srgb, var(--claude) 22%, transparent); }
 .tab[data-claude] .fav { position: relative; }
 .tab[data-claude] .fav::after { content: ''; position: absolute; right: -3px; bottom: -3px; width: 8px; height: 8px; border-radius: var(--radius-dot); background: var(--claude); }
+.tab[data-away]:not([data-claude]) .fav { position: relative; cursor: pointer; }
+.tab[data-away]:not([data-claude]) .fav::after { content: ''; position: absolute; right: -3px; bottom: -3px; width: 8px; height: 8px; border-radius: var(--radius-dot); background: var(--text-secondary); box-shadow: 0 0 0 2px var(--surface); }
 .pin[data-claude]::after { display: none; } /* the "awake" dot: a tab Claude is on is awake anyway */
 .tab[data-claude='working'] .fav::after { animation: claude-works 1.4s ease-in-out infinite; }
 @keyframes claude-works { 50% { opacity: .35; transform: scale(.7); } }
@@ -337,6 +351,8 @@ browser-action-list { display: flex; align-items: center; -webkit-app-region: no
 .shelf-item .t { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-sm); }
 .shelf-item .n { font-size: var(--t-xs); color: var(--text-subtle); }
 .fail-actions { display: flex; gap: var(--s2); justify-content: center; flex-wrap: wrap; }
+.fail-adv:not([hidden]) { display: flex; flex-direction: column; align-items: center; gap: var(--s3); width: min(100%, 440px); padding-top: var(--s4); border-top: 1px solid var(--line-soft); }
+.fail-adv p { font-size: var(--t-sm); line-height: 1.6; }
 .start, .fail { border-radius: var(--page-radius); position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: var(--s4); padding: var(--s6); background: var(--surface); text-align: center; }
 [data-screen='browse'][data-blank] .start { display: flex; }
 [data-screen='browse'] .fail:not([hidden]) { display: flex; animation: fail-in 180ms var(--ease-out); }
@@ -788,7 +804,7 @@ body[data-side-leaving][data-layout='top'] .side { animation-name: fade-out; }
 .split-handle::after { content: ''; width: 3px; height: 64px; border-radius: calc(3px * var(--round)); background: var(--line); transform: scaleY(0.5625); transition: background-color var(--dur-fast), transform var(--dur-fast); }
 .split-handle:hover::after, .split-handle.dragging::after { background: var(--text); transform: scaleY(1); }
 
-.notes-drawer { position: absolute; top: 0; right: 0; bottom: 0; width: 300px; display: flex; flex-direction: column; background: var(--chrome); border-left: 1px solid var(--line-soft); box-shadow: var(--shadow-sm); z-index: 3; user-select: text; }
+.notes-drawer { position: absolute; top: 0; right: 0; bottom: 0; width: 300px; display: flex; flex-direction: column; background: var(--chrome); border-left: 1px solid var(--line-soft); box-shadow: var(--shadow-sm); z-index: 3; } /* its notes are selectable (.rich), its title and bar are not */
 .notes-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); padding: var(--s3) var(--s3) var(--s2); }
 .notes-head b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-sm); }
 .notes-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--s2); padding: 0 var(--s3) var(--s2); }

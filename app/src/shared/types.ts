@@ -29,7 +29,8 @@ export type TabInfo = {
   paged?: true // a note tab drawn by a page of its own (main/notepage.ts), over the shell
   pdf?: true // a PDF in our view: the shell puts the notebook and its notes beside it
   themeColor?: string
-  error?: { title: string; hint: string }
+  error?: { title: string; hint: string; bypass?: 'cert' | 'http' }
+  unsafeCert?: boolean // the certificate is bad and was let through: not to be shown as secure
 }
 
 /** An entry of the notebook's right-click menu (ui/notesmenu.ts → main/notesmenu.ts). */
@@ -45,7 +46,8 @@ export type TabsState = {
   pins: Pin[]
   groups: TabGroup[]
   space: string
-  active: number | null; tabs: TabInfo[]; canBack: boolean; canForward: boolean; bookmarked: boolean; notes: number; zoom: number; blocked: number; split: [number, number] | null; splitRatio: number; peekUrl: string | null }
+  active: number | null; tabs: TabInfo[]; canBack: boolean; canForward: boolean; bookmarked: boolean; notes: number; zoom: number; blocked: number; split: [number, number] | null; splitRatio: number; peekUrl: string | null
+  media: { id: number; playing: boolean } | null } // the background tab the sidebar's mini player controls
 
 export type Suggestion = {
   kind: 'go' | 'search' | 'tab' | 'bookmark' | 'history' | 'command' | 'calc' | 'note'
@@ -104,7 +106,7 @@ export type PermissionPrompt = { id: number; origin: string; text: string; insta
 
 export type FindState = { open: boolean; active: number; total: number; focus?: boolean } // focus: asked for again (Ctrl+F), take the field
 
-export type Toast = { id: string; text: string; progress?: number; pausable?: boolean; paused?: boolean; open?: string; done?: boolean; ok?: boolean; undo?: boolean; saved?: boolean; cancellable?: boolean }
+export type Toast = { id: string; text: string; progress?: number; pausable?: boolean; paused?: boolean; open?: string; done?: boolean; ok?: boolean; undo?: boolean; saved?: boolean; cancellable?: boolean; speed?: number } // speed: bytes a second of a running download
 export type { CollectedRow }
 
 export type Screen = 'browse' | 'command' | 'settings' | 'layout' | 'notes'
@@ -139,7 +141,7 @@ export type NotesPayload = {
 
 // Everything the UI may ask main to do. Anything else is rejected in the preload and in main.
 export const INVOKE_CHANNELS = [
-  'tab:new', 'tab:new-private', 'tab:hint', 'tab:warm', 'tab:activate', 'tab:close', 'tab:unload', 'folder:look', 'notes:menu', 'notes:edit', 'notes:tops', 'tab:reopen', 'tab:mute', 'tab:rename', 'tab:split-with', 'win:min', 'win:max', 'win:close', 'win:new',
+  'cert:open', 'tab:new', 'tab:new-private', 'tab:hint', 'tab:warm', 'tab:activate', 'tab:close', 'tab:unload', 'folder:look', 'notes:menu', 'notes:edit', 'notes:tops', 'tab:reopen', 'tab:mute', 'media:toggle', 'tab:rename', 'tab:rename-start', 'pin:rename-start', 'pin:home','tab:split-with', 'win:min', 'win:max', 'win:close', 'win:new',
   'space:set', 'space:menu', 'space:add', 'space:rename', 'space:remove', 'space:isolate', 'space:color', 'space:search-engine', 'space:sleep-after', 'pin:toggle', 'pin:open', 'pin:remove', 'pin:rename', 'folder:rename', 'menu:folder', 'item:move',
   'nav:go', 'nav:back', 'nav:forward', 'nav:reload', 'nav:stop',
   'screen:set', 'page:rect', 'suggest', 'split:ratio', 'peek:keep', 'peek:close', 'clipboard:copy', 'ui:top', 'ui:float', 'shield:menu', 'toast:paint',

@@ -52,7 +52,9 @@ export async function launch({ port, env = {}, pages = {}, args = [], config = '
   const base = config || readFileSync(join(appDir, 'defaults', 'config.toml'), 'utf8')
   writeFileSync(join(profile, 'config.toml'), vpn ? base.replace(/^vpn\s*=\s*false/m, 'vpn = true') : base)
   for (const [name, text] of Object.entries(files)) { mkdirSync(dirname(join(profile, name)), { recursive: true }); writeFileSync(join(profile, name), text) }
+  const hits = [] // every path the app asked the fixture server for
   const server = createServer((req, res) => {
+    hits.push(req.url)
     const html = pages[req.url?.split('?')[0] ?? ''] ?? '<title>404</title>'
     res.writeHead(200, { 'content-type': 'text/html' }).end(html)
   })
@@ -87,7 +89,7 @@ export async function launch({ port, env = {}, pages = {}, args = [], config = '
   }
 
   const h = {
-    ui, browser, origin, profile, errors, pid: proc.pid,
+    ui, browser, origin, profile, errors, hits, pid: proc.pid,
     page: (part) => browser.contexts()[0].pages().find((p) => p.url().includes(part)),
     tabs: () => ui.evaluate(() => [...document.querySelectorAll('.tab:not([data-closing])')].map((e) => ({ title: e.querySelector('.title').textContent, selected: e.getAttribute('aria-selected') === 'true', state: e.dataset.state ?? '' }))),
     screen: () => ui.evaluate(() => document.body.dataset.screen),

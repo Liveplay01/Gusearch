@@ -32,3 +32,13 @@ export function revealNext(open: boolean, side: 'left' | 'right' | 'top', p: { x
   const depth = side === 'left' ? p.x - b.x : side === 'right' ? b.x + b.width - 1 - p.x : p.y - b.y
   return open ? depth < size + 24 : depth <= 3
 }
+
+/** Windows 11 rounds its windows by 8 px; the page does the same (times appearance.tab_radius). */
+export const WINDOW_RADIUS = 8
+
+/** A corner of the page is round only if both of its edges border the frame or a panel, not the window's end. `edges`: "top left". */
+export function roundedCorners(edges: string): ('tl' | 'tr' | 'br' | 'bl')[] {
+  const e = edges.split(' ')
+  const both = { tl: ['top', 'left'], tr: ['top', 'right'], br: ['bottom', 'right'], bl: ['bottom', 'left'] } as const
+  return (Object.keys(both) as (keyof typeof both)[]).filter((k) => both[k].every((x) => e.includes(x)))
+}
