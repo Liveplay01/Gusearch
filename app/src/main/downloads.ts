@@ -30,7 +30,7 @@ export function togglePause(id: string): boolean | undefined {
 
 export function cancelDownload(id: string): void { running.get(id)?.item.cancel() }
 
-export type Download = { name: string; path: string; ts: number }
+export type Download = { name: string; path: string; ts: number; from?: { url: string; title: string } } // the page it was started on
 export type DownloadOpts = { dir: () => string; ask: () => boolean; sort?: () => boolean; parent: () => BaseWindow | undefined; retry?: (id: string, run: () => void) => void }
 
 // The configured folder when it exists or can be made, else the system's Downloads folder.
@@ -44,7 +44,10 @@ export function targetDir(configured: string): string {
 export { safeName }
 
 export function setupDownloads(ses: Session, send: (t: Toast) => void, remember: (id: string, path: string) => void, record?: (d: Download) => void, opts?: DownloadOpts): void {
-  ses.on('will-download', (_e, item: DownloadItem) => {
+  ses.on('will-download', (_e, item: DownloadItem, wc) => {
+    const page = wc && !wc.isDestroyed() ? wc.getURL() : ''
+    // a private tab's session keeps nothing on disk: its page addresses must not end up there either
+    const from = !ses.isPersistent() ? undefined : /^https?:/i.test(page) ? { url: page, title: wc!.getTitle() } : { url: item.getURL(), title: '' }
     const id = `dl${++n}`
     const base = targetDir(opts?.dir() ?? '')
     const fileName = safeName(item.getFilename())
@@ -65,7 +68,7 @@ export function setupDownloads(ses: Session, send: (t: Toast) => void, remember:
       running.delete(id)
       const target = item.getSavePath() || suggested
       name = basename(target)
-      if (state === 'completed') { remember(id, target); record?.({ name, path: target, ts: Date.now() }); send({ id, text: name, done: true, ok: true }) }
+      if (state === 'completed') { remember(id, target); record?.({ name, path: target, ts: Date.now(), from }); send({ id, text: name, done: true, ok: true }) }
       else if (state === 'cancelled') send({ id, text: `${name}: abgebrochen`, done: true, ok: false })
       else {
         const url = item.getURL()

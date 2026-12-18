@@ -132,16 +132,19 @@ body[data-priv] :is(.pin-line, .pins, .spaces) { display: none !important; }
 .tab[data-state='sleeping']:hover { background: color-mix(in srgb, var(--text) 14%, transparent); }
 .tab[data-state='sleeping'] .title { color: var(--text-muted); font-weight: 400; }
 .tab[data-state='sleeping'] .fav { background: transparent; color: var(--text-subtle); filter: grayscale(1); opacity: .5; }
-/* Claude is here: a ring and a dot in Claude's own colour, so it never reads as "selected" or "playing". The dot pulses while it works. */
+/* Claude is here: a ring in Claude's own colour, so it never reads as "selected" or "playing". A tab row adds a dot on
+   its icon, which pulses while it works. An essential is too small for both: it has the ring alone, which breathes. */
 .tab[data-claude], .pin[data-claude] { --claude: #c8633f; box-shadow: inset 0 0 0 1.5px var(--claude); }
 .tab[data-claude]:not([aria-selected='true']) { background: color-mix(in srgb, var(--claude) 14%, transparent); }
 .tab[data-claude]:not([aria-selected='true']):hover { background: color-mix(in srgb, var(--claude) 22%, transparent); }
-.tab[data-claude] .fav, .pin[data-claude] { position: relative; }
-.tab[data-claude] .fav::after, .pin[data-claude]::before { content: ''; position: absolute; right: -3px; bottom: -3px; width: 8px; height: 8px; border-radius: var(--radius-dot); background: var(--claude); }
-.pin[data-claude]::before { right: 3px; top: 3px; bottom: auto; }
-.tab[data-claude='working'] .fav::after, .pin[data-claude='working']::before { animation: claude-works 1.4s ease-in-out infinite; }
+.tab[data-claude] .fav { position: relative; }
+.tab[data-claude] .fav::after { content: ''; position: absolute; right: -3px; bottom: -3px; width: 8px; height: 8px; border-radius: var(--radius-dot); background: var(--claude); }
+.pin[data-claude]::after { display: none; } /* the "awake" dot: a tab Claude is on is awake anyway */
+.tab[data-claude='working'] .fav::after { animation: claude-works 1.4s ease-in-out infinite; }
 @keyframes claude-works { 50% { opacity: .35; transform: scale(.7); } }
-@media (prefers-reduced-motion: reduce) { .tab[data-claude='working'] .fav::after, .pin[data-claude='working']::before { animation: breathe 1.4s ease-in-out infinite !important; } } /* opacity only, like the loading tab */
+.pin[data-claude='working'] { animation: claude-ring 1.4s ease-in-out infinite; }
+@keyframes claude-ring { 50% { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--claude) 30%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .tab[data-claude='working'] .fav::after { animation: breathe 1.4s ease-in-out infinite !important; } .pin[data-claude='working'] { animation: claude-ring 2.8s ease-in-out infinite !important; } } /* colour and opacity only, nothing moves */
 .tab .state { display: grid; place-items: center; width: 24px; height: 24px; flex: none; color: var(--text-subtle); }
 .tab[data-state='audio'] .state { color: var(--accent-text); }
 .tab .state:empty { display: none; }
@@ -407,11 +410,12 @@ button.dl-name:hover { text-decoration: underline; }
 body[data-screen='command'] #site { visibility: hidden; }
 .overlay { position: fixed; inset: 0; z-index: 10; background: var(--scrim); -webkit-app-region: no-drag; }
 .cmd { position: absolute; left: var(--cmd-x, 50%); top: var(--cmd-y, 12%); width: var(--cmd-w, min(660px, 88%)); translate: -50% 0; border-radius: calc(22px * var(--round)); background: var(--surface); box-shadow: var(--shadow-float), 0 0 0 1px var(--line); } /* x, y, w are set from the address bar's position */
-.cmd-field { display: flex; align-items: center; gap: var(--s3); height: 52px; padding: 0 20px; } /* field and list are one card */
-.cmd-field svg { color: var(--text-muted); }
-.cmd-field input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: var(--text); font-size: var(--t-lg); caret-color: var(--text); user-select: text; }
-.cmd-field input::placeholder { color: var(--text-subtle); }
-.cmd-list { position: relative; isolation: isolate; anchor-scope: --cmd-sel; padding: var(--s2); border-top: 1px solid var(--line-soft); max-height: min(60vh, var(--cmd-room, 60vh)); overflow: auto; }
+.cmd-field { display: flex; align-items: flex-start; gap: var(--s3); min-height: 52px; padding: 0 20px; } /* field and list are one card */
+.cmd-field svg { flex: none; align-self: flex-start; margin-top: 18px; color: var(--text-muted); } /* stays with the first line */
+/* A long entry wraps and the field grows downwards, up to six lines; after that it scrolls. */
+.cmd-field textarea { flex: 1; min-width: 0; field-sizing: content; box-sizing: content-box; max-height: 144px; margin: 14px 0; padding: 0; border: 0; outline: 0; resize: none; overflow-y: auto; overflow-wrap: anywhere; background: none; color: var(--text); font: inherit; font-size: var(--t-lg); line-height: 24px; caret-color: var(--text); user-select: text; }
+.cmd-field textarea::placeholder { color: var(--text-subtle); }
+.cmd-list { position: relative; isolation: isolate; anchor-scope: --cmd-sel; padding: var(--s2); border-top: 1px solid var(--line-soft); max-height: min(60vh, calc(var(--cmd-room, 60vh) - var(--cmd-grown, 0px))); overflow: auto; }
 /* one surface under the picked row, gliding from row to row */
 .cmd-list::after { content: ''; position: absolute; z-index: -1; position-anchor: --cmd-sel; top: anchor(top); left: anchor(left); right: anchor(right); bottom: anchor(bottom); border-radius: calc(12px * var(--round)); background: var(--soft); pointer-events: none; transition: top var(--dur-enter) var(--ease-out), bottom var(--dur-enter) var(--ease-out); }
 /* an address bar in the lower half of the window: the field stays where the bar is, the suggestions open upwards */
@@ -531,10 +535,14 @@ body[data-screen='command'] #site { visibility: hidden; }
 .wheel-ring:focus-visible .wheel-knob, .wheel-sv:focus-visible .wheel-knob { outline: 2px solid var(--text); outline-offset: 2px; }
 .wheel-side { display: grid; gap: var(--s3); justify-items: start; }
 .wheel-side .field { width: 9.5rem; font-family: var(--mono); text-transform: uppercase; }
-.switch { position: relative; width: 44px; height: 26px; flex: none; border-radius: var(--radius-pill); background: var(--soft-strong); transition: background-color var(--dur-fast); }
-.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: var(--radius-dot); background: var(--surface); box-shadow: var(--shadow-sm); transition: translate var(--dur-base) var(--ease-spring); }
-.switch[aria-checked='true'] { background: var(--accent); }
-.switch[aria-checked='true']::after { translate: 18px 0; }
+/* on/off: a round button with the symbol of what it switches (switches.ts), filled with the accent when on. The word beside it says the same without colour. */
+.switch { position: relative; display: inline-grid; place-items: center; width: 40px; height: 40px; margin-left: 34px; flex: none; border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--soft); color: var(--text-secondary); transition: background-color var(--dur-fast), color var(--dur-fast), transform var(--dur-fast) var(--ease-out); }
+.switch .ico { width: 18px; height: 18px; }
+.switch::before { content: 'aus'; position: absolute; right: calc(100% + 8px); color: var(--text-muted); font-size: var(--t-sm); font-weight: 500; }
+.switch[aria-checked='true'] { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.switch[aria-checked='true']::before { content: 'an'; }
+[lang='en'] .switch::before { content: 'off'; }
+[lang='en'] .switch[aria-checked='true']::before { content: 'on'; }
 .field { width: 100%; min-height: 40px; padding: 0 var(--s4); border-radius: var(--radius-pill); border: 1px solid var(--line); background: var(--chrome); color: var(--text); font-family: var(--mono); font-size: var(--t-sm); }
 .field:focus-visible { outline-offset: 0; border-color: var(--text); }
 .field[aria-invalid='true'], .field[aria-invalid='true']:hover { border-color: var(--destructive); }
@@ -728,9 +736,6 @@ body[data-side-leaving][data-layout='top'] .side { animation-name: fade-out; }
 .icon-btn.swap svg { animation: icon-swap 220ms var(--ease-out); }
 
 /* settings controls */
-.switch::after { transition: translate var(--dur-base) var(--ease-settle), scale var(--dur-fast) var(--ease-out); transform-origin: left center; }
-.switch[aria-checked='true']::after { transform-origin: right center; }
-.switch:active::after { scale: 1.2 1; } /* the knob stretches while pressed; scale, not width, so no layout work */
 .swatch { transition: transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-base) var(--ease-spring); }
 .swatch[aria-pressed='true'] { outline: 0; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .12), 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
 .seg { position: relative; }
@@ -751,6 +756,9 @@ body[data-side-leaving][data-layout='top'] .side { animation-name: fade-out; }
 .pill-wrap .pill { width: auto; flex: 1; min-width: 0; }
 .pill[data-state='blank'] { justify-content: flex-start; padding-left: var(--s2); } /* empty: only the magnifier, in the left corner, where the lock sits on a page */
 .pill[data-state='blank'] #pill-text { visibility: hidden; }
+.pill-notes { display: inline-flex; flex: none; align-items: center; gap: 3px; min-height: 24px; height: 24px; padding: 0 6px; border-radius: var(--radius-pill); color: var(--accent-text); font-size: var(--t-xs); font-weight: 600; -webkit-app-region: no-drag; }
+.pill-notes[hidden], [data-layout='compact'] #blocks-sidebar .pill-notes { display: none; }
+.pill-notes .ico { width: 14px; height: 14px; }
 .pill-info-btn { position: relative; color: var(--text-subtle); }
 .si-hosts { display: grid; gap: 2px; margin: 0 0 var(--s3); padding: var(--s2) var(--s3); border-radius: var(--radius-sm); background: var(--soft); font-size: var(--t-xs); color: var(--text-muted); }
 .si-hosts div { display: flex; justify-content: space-between; gap: var(--s3); }
@@ -1097,13 +1105,20 @@ body[data-moving] { cursor: grabbing; user-select: none; }
 .s-main .row { flex-wrap: wrap; gap: var(--s2) var(--s4); min-height: 56px; padding: var(--s2) 0; }
 .s-main .row:not(.stack) > .lbl { flex: 1 1 220px; min-width: 0; }
 .s-main .row:not(.stack) > :not(.lbl):last-child { margin-left: auto; max-width: 100%; }
+.s-main .row:not(.stack) > .switch:last-child { margin-left: 34px; } /* room for the word an/aus, which stands left of the button */
 .s-main .row .lbl small { line-height: 1.45; text-wrap: pretty; }
 .s-main .seg { flex-wrap: wrap; max-width: 100%; border-radius: calc(20px * var(--round)); }
 /* one card per section, two beside each other where the window has the room */
-.s-main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 560px)); justify-content: center; align-content: start; align-items: start; gap: var(--s4); }
-.s-main section { min-width: 0; padding: 0 var(--s4) var(--s1); border: 1px solid var(--line); border-radius: calc(16px * var(--round)); }
-.s-main h3 { margin: 0; padding: var(--s3) 0 var(--s2); font-size: var(--t-md); font-weight: 600; }
-.s-main section > :last-child, .s-main .more:last-child > .row:last-child { border-bottom: 0; }
+.s-main { display: grid; grid-template-columns: minmax(0, 620px); justify-content: center; align-content: start; align-items: start; gap: var(--s4); }
+.s-main section { min-width: 0; padding: 0 var(--s4) var(--s2); border: 1px solid var(--line); border-radius: calc(20px * var(--round)); }
+.s-main h3 { margin: 0; padding: var(--s3) 0 var(--s1); color: var(--text-muted); font-size: var(--t-sm); font-weight: 600; }
+/* rows inside a card need no rules between them; choices are single round pills, the chosen one in ink */
+.s-main section .row { border: 0; }
+.s-main section .row .seg { gap: 6px; padding: 0; border-radius: 0; background: none; }
+.s-main section .row .seg .thumb { display: none; }
+.s-main section .row .seg button { min-height: 36px; padding: 0 14px; border: 1px solid var(--line); background: var(--soft); box-shadow: none; }
+.s-main section .row .seg button[aria-pressed='true'] { border-color: var(--text); background: var(--text); color: var(--surface); box-shadow: none; }
+.s-main section .row .seg.icons button { width: 40px; height: 40px; padding: 0; }
 /* quiet buttons: a page full of actions must not be a page full of black pills */
 .s-main :is(.ghost, .ghost.solid) { border: 1px solid var(--line); background: var(--surface); color: var(--text); }
 .s-main :is(.ghost, .ghost.solid):hover:not(:disabled) { background: var(--soft); }
@@ -1128,7 +1143,7 @@ body[data-immersive] .s-preview :is(.m-side, .m-bar) { display: none; }
 @media (min-width: 1040px) {
   .settings[data-at='aussehen']:not([data-searching]) .s-main { grid-template-columns: minmax(0, 520px) minmax(300px, 500px); }
   .settings[data-at='aussehen']:not([data-searching]) section { grid-column: 1; }
-  .settings[data-at='aussehen']:not([data-searching]) .s-preview { grid-column: 2; grid-row: 1 / span 4; position: sticky; top: 0; width: 100%; }
+  .settings[data-at='aussehen']:not([data-searching]) .s-preview { grid-column: 2; grid-row: 1 / span 5; position: sticky; top: 0; width: 100%; }
 }
 .s-main .row .lbl small:empty { display: none; }
 .lbl .cur { margin-left: var(--s2); color: var(--text-muted); font-weight: 400; }
@@ -1198,9 +1213,7 @@ body[data-immersive] .s-preview :is(.m-side, .m-bar) { display: none; }
   [data-liquid] :is(.find, .zoom):not([data-leaving]) { animation: drop-in 520ms var(--ease-wobble); }
   [data-liquid] .overlay[data-leaving] .cmd { animation: cmd-out var(--dur-exit) var(--ease-out) forwards; }
 
-  /* Controls: the switch knob stretches like a drop and wobbles into place; presses spring back. */
-  [data-liquid] .switch::after { transition: translate 560ms var(--ease-wobble), scale 160ms var(--ease-out); }
-  [data-liquid] .switch:active::after { scale: 1.4 .88; }
+  /* Controls: presses spring back. */
   [data-liquid] :is(.icon-btn, .ghost, .chips button, .new-tab) { transition: background-color var(--dur-fast), color var(--dur-fast), transform .5s var(--ease-wobble); }
   [data-liquid] :is(.icon-btn, .ghost, .chips button, .new-tab):active:not(:disabled) { transform: scale(.92); transition-duration: var(--dur-fast), var(--dur-fast), 120ms; }
 

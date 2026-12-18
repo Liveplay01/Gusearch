@@ -1,11 +1,11 @@
 // "Gesammelt": everything the user kept on purpose, in one place: highlights, page notes and the reading list.
 // Pure. Used by the command bar search and by the Markdown export.
 import { displayUrl, isOwnPage, noteUrl } from './address.ts'
-import { noteTitle, plainLines, type NotesStore } from './notes.ts'
+import { anchorLabel, noteTitle, plainLines, type NotesStore } from './notes.ts'
 import type { ReadItem } from './readlater.ts'
 import { foldAll } from './fold.ts'
 
-export type CollectedRow = { kind: 'highlight' | 'note' | 'read'; url: string; title: string; text: string; ts: number }
+export type CollectedRow = { kind: 'highlight' | 'note' | 'read'; url: string; title: string; text: string; ts: number; noteId?: string }
 
 const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
 
@@ -16,8 +16,12 @@ export function collected(notes: NotesStore, read: ReadItem[], titleOf: (url: st
     const url = n.url ?? noteUrl(n.id)
     const title = n.url ? titleOf(n.url) || n.title || displayUrl(n.url) : noteTitle(n) || 'Notiz'
     const own = plainLines(n.text).join(' ')
-    if (n.quote) rows.push({ kind: 'highlight', url, title, text: own ? `${n.quote} — ${own}` : n.quote, ts: n.updated })
-    else if (own) rows.push({ kind: 'note', url, title, text: own, ts: n.updated })
+    const of = n.url ? { noteId: n.id } : {}
+    if (n.quote) rows.push({ ...of, kind: 'highlight', url, title, text: own ? `${n.quote} — ${own}` : n.quote, ts: n.updated })
+    else {
+      const said = [anchorLabel(n), own].filter(Boolean).join(' — ')
+      if (said) rows.push({ ...of, kind: 'note', url, title, text: said, ts: n.updated })
+    }
   }
   for (const r of read) rows.push({ kind: 'read', url: r.u, title: r.t || displayUrl(r.u), text: '', ts: r.ts })
   return rows.sort((a, b) => b.ts - a.ts)

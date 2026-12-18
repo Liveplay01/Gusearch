@@ -124,7 +124,7 @@ function syncSegs(): void {
   })
 }
 
-let tabsState: TabsState = { priv: false, split: null, splitRatio: 0.5, peekUrl: null, spaces: [], pins: [], groups: [], space: '', active: null, tabs: [], canBack: false, canForward: false, bookmarked: false, zoom: 100, blocked: 0 }
+let tabsState: TabsState = { priv: false, split: null, splitRatio: 0.5, peekUrl: null, spaces: [], pins: [], groups: [], space: '', active: null, tabs: [], canBack: false, canForward: false, bookmarked: false, notes: 0, zoom: 100, blocked: 0 }
 let cfg: ConfigState | null = null
 const dateLocale = () => cfg?.config.appearance.language === 'en' ? 'en-US' : 'de-DE'
 let screen: Screen = 'browse'
@@ -902,6 +902,9 @@ function renderTopbar(): void {
   $('pill-text').textContent = blank ? 'Suchen oder Adresse eingeben' : displayUrl(url)
   ;($('btn-back') as HTMLButtonElement).disabled = screen !== 'layout' && !tabsState.canBack // a disabled button cannot be picked up, so arranging enables them
   ;($('btn-fwd') as HTMLButtonElement).disabled = screen !== 'layout' && !tabsState.canForward
+  const marker = $('pill-notes') // what was written about this page shows where the page is named
+  marker.hidden = !tabsState.notes || blank
+  marker.lastElementChild!.textContent = String(tabsState.notes)
   const star = $('btn-star')
   star.setAttribute('aria-pressed', String(tabsState.bookmarked))
   star.setAttribute('aria-label', tabsState.bookmarked ? 'Lesezeichen entfernen' : 'Lesezeichen setzen')
@@ -960,6 +963,7 @@ $('btn-reload').addEventListener('click', () => {
   void gus.invoke(loading ? 'nav:stop' : 'nav:reload')
 })
 $('btn-star').addEventListener('click', () => void gus.invoke('bookmark:toggle'))
+$('pill-notes').addEventListener('click', () => $('btn-notes').click()) // the same panel as the notes button, placed or not
 $('btn-sidebar').addEventListener('click', toggleSidebar)
 $('btn-sidebar-open').addEventListener('click', toggleSidebar)
 // Seitenleiste am Fensterrand per Hover wieder einblenden (nur wenn sie ausgeblendet ist; Main-Prozess-Owned data-reveal wird nicht angerührt)
@@ -1195,7 +1199,7 @@ gus.on('permission', showPermission)
 
 // ───── command bar ─────
 const overlay = $('overlay')
-const cmdInput = $<HTMLInputElement>('cmd-input')
+const cmdInput = $<HTMLTextAreaElement>('cmd-input')
 const cmdList = $('cmd-list')
 let rows: Suggestion[] = []
 let sel = 0
@@ -1309,6 +1313,8 @@ function commit(i: number, newTab: boolean, ctrl = false): void {
   if (r.kind === 'calc') { void gus.invoke('clipboard:copy', r.url); closeCommand(); return }
   if (r.kind === 'command') void gus.invoke('cmd:run', r.url)
   else if (r.kind === 'tab' && r.tabId !== undefined) void gus.invoke('tab:activate', r.tabId)
+  else if (r.noteId && !newTab) void gus.invoke('notes:scroll', r.noteId)
+  else if (r.pinId && !newTab) void gus.invoke('pin:open', r.pinId)
   else void gus.invoke('nav:go', r.kind === 'go' || r.kind === 'search' ? r.url : r.url, newTab)
 }
 
@@ -1324,6 +1330,7 @@ async function cancelCommand(): Promise<void> {
 
 cmdInput.addEventListener('input', (e) => {
   const t = (e as InputEvent).inputType ?? ''
+  if (/[\r\n]/.test(cmdInput.value)) cmdInput.value = cmdInput.value.replace(/\s*[\r\n]+\s*/g, ' ') // pasted lines are one entry
   completing = !(e as InputEvent).isComposing && (t === 'insertText' || t === 'insertFromPaste') && cmdInput.selectionStart === cmdInput.value.length
   void refresh()
 })
@@ -1387,6 +1394,9 @@ function growCommand(): void {
   overlay.querySelector('.cmd-field')!.animate([{ height: `${pill.height}px`, translate: `0 ${(FIELD - pill.height) / 2}px` }, {}], timing)
 }
 window.addEventListener('resize', () => { if (screen === 'command') placeCommand() })
+// A grown field takes its room from the list, so the card never leaves the window.
+const cmdField = overlay.querySelector<HTMLElement>('.cmd-field')!
+new ResizeObserver(() => cmdField.parentElement!.style.setProperty('--cmd-grown', `${Math.max(0, cmdField.offsetHeight - FIELD)}px`)).observe(cmdField)
 
 // ───── screens ─────
 // A note tab with a page of its own covers the shell. A second copy underneath would go stale and show through
@@ -2139,7 +2149,7 @@ async function paintLibrary(fresh: boolean): Promise<void> {
     }))
     return
   }
-  const listed = await gus.invoke<{ url: string; title: string; ts: number }[]>('lib:list', libKind, q)
+  const listed = await gus.invoke<{ url: string; title: string; ts: number; notes?: number }[]>('lib:list', libKind, q)
   if (n !== libSeq) return
   const rows = listed.filter((r) => !removed(r.url))
   const kind = libKind, now = new Date()
@@ -2151,7 +2161,7 @@ async function paintLibrary(fresh: boolean): Promise<void> {
     const open = document.createElement('button')
     open.className = 'lib-open'
     const time = kind === 'history' ? `${new Date(r.ts).toLocaleTimeString(dateLocale(), { hour: '2-digit', minute: '2-digit' })} · ` : ''
-    open.append(Object.assign(document.createElement('b'), { textContent: r.title || displayUrl(r.url) }), Object.assign(document.createElement('small'), { textContent: time + displayUrl(r.url) }))
+    open.append(Object.assign(document.createElement('b'), { textContent: r.title || displayUrl(r.url) }), Object.assign(document.createElement('small'), { textContent: time + displayUrl(r.url) + (r.notes ? ` · ${r.notes === 1 ? '1 Notiz' : `${r.notes} Notizen`}` : '') }))
     if (libKind === 'download') open.addEventListener('click', () => void gus.invoke('download:reveal', r.url)) // a download opens its folder, not a tab
     else extras.linkTo(open, r.url, true)
     const rm = libX(`${r.title || displayUrl(r.url)} entfernen`)

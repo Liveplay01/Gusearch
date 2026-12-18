@@ -3,11 +3,11 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { launch, until } from './harness.mjs'
 
 const running = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
-const childrenOf = (id) => execFileSync('powershell', ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "Name='electron.exe'" | Where-Object { $_.CommandLine -match '--profile=${id}' -and $_.CommandLine -notmatch '--type=' } | ForEach-Object { $_.ProcessId }`], { encoding: 'utf8' }).split(/\s+/).filter(Boolean).map(Number)
+const childrenOf = (id) => execFileSync('powershell', ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "Name='${basename(process.env.GUS_E2E_EXE || 'electron.exe')}'" | Where-Object { $_.CommandLine -match '--profile=${id}' -and $_.CommandLine -notmatch '--type=' } | ForEach-Object { $_.ProcessId }`], { encoding: 'utf8' }).split(/\s+/).filter(Boolean).map(Number)
 
 test('switching the profile hands the window to a new process without asking', { skip: process.platform !== 'win32' }, async () => {
   const h = await launch({ port: 9477 })

@@ -37,7 +37,7 @@ export function mountWidgets(gus: Gus, start: HTMLElement): { element: (b: Block
   let shown = false
   let beats = 0
   let today = new Date().toDateString()
-  const month = { offset: 0 } // the calendar's paging
+  const month = { offset: 0, day: '' } // the calendar's paging and the opened day
 
   const list = (rows: WidgetRow[], none: string, open: (r: WidgetRow) => void, extra?: (r: WidgetRow) => HTMLElement): HTMLElement => {
     if (!rows.length) return empty(none)
@@ -73,12 +73,20 @@ export function mountWidgets(gus: Gus, start: HTMLElement): { element: (b: Block
     const todos = parseTodos(read('widget:todo'))
     const save = (next: Todo[]): void => { write('widget:todo', JSON.stringify(next)); mirrorStore(gus); drawTodo(body) }
     const input = field('text', 'Neue Aufgabe')
+    const tasks = data?.tasks ?? [] // open boxes of the notes: ticked here or there, one and the same
+    const fromNotes = tasks.map((task) => {
+      const box = make('input', { type: 'checkbox', ariaLabel: task.text })
+      box.addEventListener('change', () => void gus.invoke('widgets:task-done', task.noteId, task.line, task.text).then(refresh))
+      const open = make('button', { type: 'button', className: 'w-row', title: t('Notiz öffnen') }, make('span', { textContent: task.text }), make('small', { textContent: t('Notiz') }))
+      open.addEventListener('click', () => void gus.invoke('notes:open', task.noteId))
+      return make('li', { className: 'w-todo w-task' }, box, open)
+    })
     body.replaceChildren(
-      todos.length ? make('ul', { className: 'w-list' }, ...todos.map((todo, i) => {
+      todos.length || fromNotes.length ? make('ul', { className: 'w-list' }, ...todos.map((todo, i) => {
         const box = make('input', { type: 'checkbox', checked: todo.done })
         box.addEventListener('change', () => save(todos.map((x, j) => (j === i ? { ...x, done: box.checked } : x))))
         return make('li', { className: 'w-todo' }, make('label', {}, box, make('span', { textContent: todo.t })), iconButton('x', 'Löschen', () => save(todos.filter((_, j) => j !== i))))
-      })) : empty('Noch keine Aufgabe.'),
+      }), ...fromNotes) : empty('Noch keine Aufgabe.'),
       form(() => { if (input.value.trim()) { save([...todos, { t: input.value.trim(), done: false }]); body.querySelector<HTMLInputElement>('.field')?.focus() } }, input))
   }
 
@@ -92,10 +100,31 @@ export function mountWidgets(gus: Gus, start: HTMLElement): { element: (b: Block
       make('div', { className: 'w-cal' },
         ...weekdays.map((d) => make('small', { textContent: d })),
         ...monthGrid(at.getFullYear(), at.getMonth()).map((d) => {
-          const cell = make('span', { textContent: d ? String(d) : '' })
+          const date = d ? `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}` : ''
+          const on = date ? entries().filter((e) => e.date === date) : []
+          const cell = on.length
+            ? make('button', { type: 'button', textContent: String(d), title: on.map((e) => e.title).join(', ') })
+            : make('span', { textContent: d ? String(d) : '' })
+          if (on.length) {
+            cell.dataset.has = ''
+            cell.setAttribute('aria-expanded', String(month.day === date))
+            cell.addEventListener('click', () => { month.day = month.day === date ? '' : date; drawCalendar(body); body.querySelector<HTMLElement>('.w-cal [aria-expanded="true"]')?.focus() })
+          }
           if (d === now.getDate() && !month.offset) cell.dataset.today = ''
           return cell
-        })))
+        })),
+      ...entries().filter((e) => e.date === month.day && month.day.startsWith(`${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}`)).map((e) => {
+        const row = make('button', { type: 'button', className: 'w-row', title: e.title }, make('span', { textContent: e.title }))
+        if (e.url) row.addEventListener('click', () => void gus.invoke('nav:go', e.url, false))
+        return row
+      }))
+  }
+
+  // What the calendar marks: snoozed tabs (from main) and the countdown's day.
+  function entries(): { date: string; title: string; url?: string }[] {
+    let saved: { title?: unknown; date?: unknown } = {}
+    try { saved = JSON.parse(read('widget:countdown') ?? '{}') ?? {} } catch { /* damaged: nothing to mark */ }
+    return [...(data?.days ?? []), ...(typeof saved.date === 'string' ? [{ date: saved.date, title: String(saved.title ?? '') }] : [])]
   }
 
   function drawCountdown(body: HTMLElement, editing = false): void {
@@ -106,7 +135,7 @@ export function mountWidgets(gus: Gus, start: HTMLElement): { element: (b: Block
     const days = daysUntil(date, new Date())
     if (editing || days === null) {
       const name = field('text', 'Worauf wartest du?', title), when = field('date', 'Datum', date)
-      body.replaceChildren(form(() => { write('widget:countdown', JSON.stringify({ title: name.value.trim(), date: when.value })); mirrorStore(gus); drawCountdown(body) }, name, when, make('button', { className: 'ghost solid', textContent: t('Speichern') })))
+      body.replaceChildren(form(() => { write('widget:countdown', JSON.stringify({ title: name.value.trim(), date: when.value })); mirrorStore(gus); drawCountdown(body); for (const c of cards.values()) if (c.kind === 'calendar') drawCalendar(c.body) }, name, when, make('button', { className: 'ghost solid', textContent: t('Speichern') })))
       return
     }
     const line = days === 0 ? t('Heute') : days > 0 ? `${t(days === 1 ? 'Tag bis' : 'Tage bis')} ${title}` : `${t(days === -1 ? 'Tag seit' : 'Tage seit')} ${title}`
@@ -152,7 +181,13 @@ export function mountWidgets(gus: Gus, start: HTMLElement): { element: (b: Block
   }
   async function refresh(): Promise<void> {
     data = await gus.invoke<WidgetData>('widgets:data')
-    for (const c of cards.values()) feed(c)
+    for (const c of cards.values()) {
+      // tasks and calendar draw themselves, and again only when their part of the data changed
+      const own = c.kind === 'todo' ? data.tasks : c.kind === 'calendar' ? entries() : null
+      if (!own) { feed(c); continue }
+      const key = JSON.stringify(own)
+      if (key !== c.seen) { c.seen = key; draw(c) }
+    }
   }
 
   // One slow heartbeat for all of them, and only while the start page is on screen.

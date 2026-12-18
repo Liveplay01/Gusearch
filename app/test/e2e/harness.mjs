@@ -58,7 +58,8 @@ export async function launch({ port, env = {}, pages = {}, args = [], config = '
   })
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
   const origin = `127.0.0.1:${server.address().port}`
-  const proc = spawn(electron, ['.', ...args], { cwd: appDir, env: { ...process.env, GUS_USER_DATA: profile, GUS_TEST_PORT: String(port), ...env }, stdio: 'ignore' })
+  const packaged = process.env.GUS_E2E_EXE // run against a built app instead of the sources
+  const proc = spawn(packaged || electron, packaged ? args : ['.', ...args], { cwd: appDir, env: { ...process.env, GUS_USER_DATA: profile, GUS_TEST_PORT: String(port), ...env }, stdio: 'ignore' })
   let browser
   let ui
   try {

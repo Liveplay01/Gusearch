@@ -2,6 +2,7 @@
 // Only that one extension reaches these, and the debugger only the normal tabs of the main session.
 import { ipcMain, webContents, WebContentsView, type BaseWindow, type ServiceWorkerMain, type Session, type WebContents } from 'electron'
 import { join } from 'node:path'
+import { webAuthFlow, type AuthFlow } from './authflow.ts'
 import { SCROLLBAR_CSS } from '../core/scrollbar.ts'
 
 export const CLAUDE_ID = 'fcoeoabgfenejglbffodgkkbkcdhcgfn'
@@ -38,6 +39,7 @@ export function setupClaude(ses: Session, host: ClaudeHost): { close: () => void
   let nextRequest = 1
   let panel: { view: WebContentsView; tab: WebContents; id: number } | null = null
   let worker: ServiceWorkerMain | null = null
+  const signingIn = new Set<number>() // hidden sign-in pages: no bridge there, so claude.ai answers with a redirect
 
   const emit = (name: string, args: unknown[]): void => {
     try { worker?.send('claude:event', name, args) } catch { /* the worker stopped */ }
@@ -95,6 +97,7 @@ export function setupClaude(ses: Session, host: ClaudeHost): { close: () => void
 
   const calls: Record<string, (...a: any[]) => unknown> = {
     noop: () => ({}),
+    'identity.auth': (o: AuthFlow) => webAuthFlow(ses, `https://${CLAUDE_ID}.chromiumapp.org/`, o ?? {}, (id) => signingIn.add(id)),
     'panel.options': (o: { tabId?: number; path?: string; enabled?: boolean }) => {
       if (o.tabId !== undefined && o.path) paths.set(o.tabId, o.path)
       if (o.enabled === false && panel && (o.tabId === undefined || o.tabId === panel.id)) closePanel()
@@ -139,7 +142,7 @@ export function setupClaude(ses: Session, host: ClaudeHost): { close: () => void
     return run(method, args)
   })
   ipcMain.on('claude:installed', (e) => {
-    const on = e.sender.session === ses && !!ses.extensions.getExtension(CLAUDE_ID)
+    const on = e.sender.session === ses && !signingIn.has(e.sender.id) && !!ses.extensions.getExtension(CLAUDE_ID)
     e.returnValue = on // write-only: reading it back gives undefined
     host.log(`claude.ai page loaded, bridge ${on ? 'on' : 'off'}`)
   })

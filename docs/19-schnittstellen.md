@@ -88,3 +88,7 @@ Das ist derselbe Weg, den die Tests in `app/test/e2e/` nutzen. Es zeigt auch die
 
 - Alles Sichtbare ist Text: `config.toml`, `custom.css`, Bausteine, Themes. Siehe [10-anpassen.md](10-anpassen.md) und [14-bausteine.md](14-bausteine.md).
 - Beim Start gilt `GUS_USER_DATA=<Ordner>` für ein eigenes Profil, zum Beispiel für Tests.
+
+## Notizen lesen (seit 2026-12-18)
+
+`GET /v1/notes?q=` und das MCP-Werkzeug `list_notes`, nur mit `[api] notes = true` (Einstellungen → Schnittstellen → „Notizen lesen“). Notizen aus privaten Tabs und zu Dateien auf der Festplatte sind nie dabei.

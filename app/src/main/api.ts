@@ -13,6 +13,7 @@ export type ApiHost = {
   port: () => number
   token: () => string
   control: () => boolean
+  notes: () => { id: string; text: string; url?: string; title?: string; quote?: string; updated: number }[] | null // null: switched off
   tabs: () => ApiTab[] // normal tabs only: private ones never appear
   open: (url: string, active: boolean) => number
   activate: (id: number) => boolean
@@ -121,6 +122,7 @@ export class ApiServer {
       if (path === '/v1/navigate' && m === 'POST') return reply(200, this.ops.navigate(webUrl(b.url), tabId(b.tabId)))
       if (path === '/v1/page' && m === 'GET') return reply(200, await this.ops.page(tabId(q.get('tabId')), q.get('format') ?? 'text'))
       if (path === '/v1/screenshot' && m === 'GET') return reply(200, Buffer.from((await this.ops.screenshot(tabId(q.get('tabId')))).data, 'base64'), 'image/png')
+      if (path === '/v1/notes' && m === 'GET') return reply(200, this.ops.notes(q.get('q') ?? ''))
       if (path === '/v1/bookmarks' && m === 'GET') return reply(200, this.ops.bookmarks())
       if (path === '/v1/bookmarks' && m === 'POST') return reply(201, this.ops.addBookmark(webUrl(b.url), typeof b.title === 'string' ? b.title.slice(0, 200) : ''))
       if (path === '/v1/commands' && m === 'GET') { if (!this.h.control()) throw new ApiError(403, 'Steuern ist aus: [api] allow_control = true'); return reply(200, this.ops.commands()) }
@@ -142,7 +144,7 @@ export class ApiServer {
 }
 
 const ENDPOINTS = [
-  'GET /v1/tabs', 'POST /v1/tabs {url, active?}', 'POST /v1/tabs/:id/activate', 'DELETE /v1/tabs/:id', 'POST /v1/navigate {url, tabId?}',
+  'GET /v1/notes?q= ([api] notes)', 'GET /v1/tabs', 'POST /v1/tabs {url, active?}', 'POST /v1/tabs/:id/activate', 'DELETE /v1/tabs/:id', 'POST /v1/navigate {url, tabId?}',
   'GET /v1/page?tabId=&format=text|links|html', 'GET /v1/screenshot?tabId= (PNG)', 'GET /v1/bookmarks', 'POST /v1/bookmarks {url, title?}', 'GET /v1/history?q=&limit=',
   'GET /v1/commands (allow_control)', 'POST /v1/command {id} (allow_control)', 'POST /v1/group {tabIds, name} (allow_control)', 'POST /v1/eval {code, tabId?} (allow_control)', 'POST /v1/click {selector, tabId?} (allow_control)', 'POST /v1/type {selector, text, tabId?} (allow_control)', 'POST /mcp (Model Context Protocol)',
 ]
@@ -170,6 +172,12 @@ function makeOps(h: ApiHost) {
   }
   return {
     tabs: () => h.tabs(),
+    notes: (query: string) => {
+      const all = h.notes()
+      if (!all) throw new ApiError(403, 'Notizen sind aus: [api] notes = true')
+      const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+      return all.filter((n) => words.every((w) => `${n.text} ${n.quote ?? ''} ${n.title ?? ''} ${n.url ?? ''}`.toLowerCase().includes(w))).slice(0, 200)
+    },
     open: (url: string, active: boolean) => ({ id: h.open(url, active) }),
     activate: (id: number) => { if (!h.activate(id)) throw new ApiError(404, `Tab ${id} gibt es nicht`); return { ok: true } },
     close: (id: number) => { if (!h.close(id)) throw new ApiError(404, `Tab ${id} gibt es nicht`); return { ok: true } },
@@ -199,6 +207,7 @@ function makeTools(o: ReturnType<typeof makeOps>): Tool[] {
   const tool = (name: string, description: string, props: Json, required: string[], run: (a: Json) => Promise<ToolResult> | ToolResult, control = false): Tool =>
     ({ name, description, control, inputSchema: { type: 'object', properties: props, required }, run: async (a) => run(a) })
   return [
+    tool('list_notes', 'Liest die Notizen des Benutzers, optional nach Wörtern gefiltert. Nur wenn [api] notes eingeschaltet ist.', { query: { type: 'string' } }, [], (a) => json(o.notes(typeof a.query === 'string' ? a.query : ''))),
     tool('list_tabs', 'Listet die offenen Tabs (ID, Adresse, Titel, welcher vorne ist). Private Tabs fehlen.', {}, [], () => json(o.tabs())),
     tool('open_url', 'Öffnet eine Webadresse (http/https) in einem neuen Tab.', { url: { type: 'string' }, active: { type: 'boolean', description: 'Tab nach vorne holen (Standard: ja)' } }, ['url'], (a) => json(o.open(webUrl(a.url), a.active !== false))),
     tool('navigate', 'Lädt eine Adresse in einem vorhandenen Tab.', { url: { type: 'string' }, ...tabProp }, ['url'], (a) => json(o.navigate(webUrl(a.url), idOf(a)))),

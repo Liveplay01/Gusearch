@@ -4,6 +4,17 @@ Alle Installer liegen auf der [Release-Seite](https://github.com/Liveplay01/Guse
 
 ## Nächste Version
 
+- **Alles hängt zusammen:** Bilder öffnen sich mit einem Editor (Zuschneiden, Pfeil, Rechteck, Stift, Text, Schwärzen). Zuerst steht das Bild groß und allein, „Bearbeiten“ klappt Werkzeuge, Notizbuch und Randnotizen auf. Eine gezogene Stelle wird zur Notiz. Gespeichert wird immer eine Kopie.
+- Rechtsklick: „Bild zur Notiz“, „Text aus Bild kopieren“, „Als Aufgabe merken“, „Notiz an dieser Videostelle“. Ein Klick auf die Zeit springt dorthin.
+- Notizen folgen heruntergeladenen und umbenannten PDFs und Bildern. Downloads und Bildschirmfotos kennen ihre Herkunftsseite („Herkunft öffnen“). Nach einem Bildschirmfoto führt „Bearbeiten“ in den Editor.
+- Das Aufgaben-Widget zeigt die offenen Kästchen aus Notizen, der Kalender markiert Countdown und zurückgestellte Tabs.
+- Texterkennung von Windows, lokal: Gescannte PDFs lassen sich markieren, Bilder in Notizen sind durchsuchbar.
+- Verlauf und Leseliste zeigen die Zahl der Notizen. Skripte lesen Notizen nur mit `[api] notes = true`.
+- **Gemerktes findet sich wieder:** Hat eine Seite Notizen, steht ihre Zahl in der Adressleiste, ein Klick öffnet sie. Ein Treffer unter „Gesammelt“ führt zum offenen Tab (oder öffnet ihn), zur Stelle und zur Notiz. Die Suche findet auch angeheftete Seiten und Essentials, die gerade geschlossen sind.
+- Die Suchleiste wächst bei langem Text nach unten, bis zu sechs Zeilen.
+- Ein Essential, an dem Claude arbeitet, trägt nur noch den Rahmen, keine Punkte mehr.
+- Behoben: Claude for Chrome blieb nach einem Neustart nicht angemeldet.
+- Behoben: Randnotizen sprangen beim Schreiben durcheinander, sobald die Spalte voll war. Im Notizbuch bleibt die offene Notiz an ihrem Platz.
 - **Feinschliff bei Bedienung und Rückmeldung:** In der Ablage und in den Einstellungen kommst du mit der Tastatur weiter: Pfeiltasten und Entf in Listen, Alt+← (oder die Zurück-Taste der Maus) eine Einstellungsseite zurück, und nach Esc liegt der Fokus wieder dort, wo du herkamst.
 - Gelöschtes aus der Ablage lässt sich ein paar Sekunden lang rückgängig machen. Der Verlauf ist nach Tagen gruppiert und zeigt die Uhrzeit. Fertige Downloads wie PDF, Bilder oder Texte öffnest du mit einem Klick auf den Namen.
 - Neu laden, Zurück und eine neue Adresse fragen im Gusearch-Design nach, bevor Eingaben auf der Seite verloren gehen. Links und Formulare der Seite selbst zeigen weiter die Windows-Abfrage.

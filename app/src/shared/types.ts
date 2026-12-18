@@ -45,10 +45,12 @@ export type TabsState = {
   pins: Pin[]
   groups: TabGroup[]
   space: string
-  active: number | null; tabs: TabInfo[]; canBack: boolean; canForward: boolean; bookmarked: boolean; zoom: number; blocked: number; split: [number, number] | null; splitRatio: number; peekUrl: string | null }
+  active: number | null; tabs: TabInfo[]; canBack: boolean; canForward: boolean; bookmarked: boolean; notes: number; zoom: number; blocked: number; split: [number, number] | null; splitRatio: number; peekUrl: string | null }
 
 export type Suggestion = {
   kind: 'go' | 'search' | 'tab' | 'bookmark' | 'history' | 'command' | 'calc' | 'note'
+  noteId?: string // a kept note of a page: the hit opens the page with that note beside it
+  pinId?: string // a pinned page: the hit goes to its tab
   title: string
   url: string
   tabId?: number
@@ -149,13 +151,13 @@ export const INVOKE_CHANNELS = [
   'sync:status', 'sync:enable', 'sync:now', 'sync:force', 'sync:group', 'sync:disable', 'sync:wipe', 'sync:key', 'sync:takeover',
   'menu:tab', 'menu:tab-list', 'menu:pin', 'menu:address', 'menu:start', 'menu:start-link', 'keys:capture', 'custom:open', 'profile:open',
   'ext:list', 'ext:install', 'ext:remove', 'ext:enable', 'ext:details', 'ext:options', 'ext:store', 'ext:update', 'ext:auto', 'side:width',
-  'menu:main', 'menu:shell', 'menu:pick', 'ask:pick', 'widgets:data', 'widgets:read-done', 'widgets:stored', 'widgets:store', 'weather:get', 'start:get', 'start:shelf', 'tab:card', 'stats:get', 'import:detect', 'import:run', 'cookies:ext-start', 'cookies:ext-wait', 'cookies:ext-folder', 'welcome:state', 'welcome:done', 'start:links-set', 'start:pick-image', 'start:clear-image', 'api:info', 'api:rotate', 'peek:open',
+  'menu:main', 'menu:shell', 'menu:pick', 'ask:pick', 'widgets:data', 'widgets:read-done', 'widgets:task-done', 'widgets:stored', 'widgets:store', 'weather:get', 'start:get', 'start:shelf', 'tab:card', 'stats:get', 'import:detect', 'import:run', 'cookies:ext-start', 'cookies:ext-wait', 'cookies:ext-folder', 'welcome:state', 'welcome:done', 'start:links-set', 'start:pick-image', 'start:clear-image', 'api:info', 'api:rotate', 'peek:open',
   'qr:get', 'phone:stop', 'notes:get', 'notes:list', 'notes:read', 'notes:put', 'notes:meta', 'notes:image', 'notes:typing', 'notes:remove', 'notes:scroll', 'notes:new', 'notes:open', 'notes:shot', 'notes:shot-data', 'notes:copy', 'notes:export', 'collected:list',
   'site:info', 'site:toggle-blocker', 'site:toggle-dusk', 'site:toggle-js', 'site:set-zoom', 'site:toggle-awake', 'site:toggle-history', 'site:clear-permissions', 'site:clear',
   'profile:state', 'profile:menu', 'profile:create', 'profile:rename', 'profile:color', 'profile:switch', 'profile:remove',
   'update:state', 'update:check', 'update:install', 'default:status', 'default:open', 'repair:scan', 'repair:run',
   'snap:list', 'snap:save', 'snap:open', 'snap:remove',
-  'test:blank-tab', 'test:highlight', 'test:page-click', // handler exists only when GUS_TEST_PORT is set: opens a blank tab
+  'test:blank-tab', 'test:image', 'test:task', 'test:highlight', 'test:page-click', // handler exists only when GUS_TEST_PORT is set: opens a blank tab
   'test:essential', // handler exists only when GUS_TEST_PORT is set: turns a pin into an essential and back
   'test:external', // handler exists only when GUS_TEST_PORT is set: the last link that asked to open another app
   'test:lib', // handler exists only when GUS_TEST_PORT is set: is the library window visible

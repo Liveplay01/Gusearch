@@ -85,6 +85,7 @@ recent = true              # Ohne Lesezeichen: zuletzt besuchte Seiten auf der S
 enabled = false
 port = 7788                # HTTP: /v1/… (REST) und /mcp (Model Context Protocol)
 allow_control = false      # true = auch klicken, tippen und JavaScript auf Seiten ausführen
+notes = false              # true = Skripte dürfen deine Notizen lesen (nie die aus privaten Tabs oder zu Dateien)
 remote_debugging = false   # true = Chrome-DevTools-Port (für Playwright, Puppeteer, Selenium). Wirkt nach einem Neustart
 debug_port = 9222
 

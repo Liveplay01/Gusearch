@@ -33,5 +33,5 @@ Diese Seiten halten den Stand zu einem bestimmten Zeitpunkt fest und können üb
 
 - Recherche: [Engines](01-recherche-engines.md), [Referenzen](02-recherche-referenzen.md), [Vergleich mit Search](16-vergleich-search.md), [Quellen](quellen.md)
 - Ergebnisse: [Phase 0](07-phase0-ergebnisse.md), [Phase 1](08-phase1-ergebnisse.md), [Phase 2 und 3](09-phase2-3-ergebnisse.md)
-- Verbesserungen: [Alltag](17-alltag.md), [Gefühl und Wert](20-gefuehl.md), [Ausbau](22-ausbau.md), [Dreißig Verbesserungen](23-verbesserungen.md), [Verlauf und Ideen](24-verlauf-knoepfe-ideen.md), [Nutzerwünsche](26-nutzerwuensche.md)
+- Verbesserungen: [Alltag](17-alltag.md), [Gefühl und Wert](20-gefuehl.md), [Ausbau](22-ausbau.md), [Dreißig Verbesserungen](23-verbesserungen.md), [Verlauf und Ideen](24-verlauf-knoepfe-ideen.md), [Nutzerwünsche](26-nutzerwuensche.md), [Vernetzung](30-vernetzung.md)
 - [Offene Fragen](06-offene-fragen.md)
