@@ -152,6 +152,15 @@ export const PIP = `(async () => {
   return 'on'
 })()`
 
+// The sidebar's mini player. Answers 'playing', 'paused' or 'none'. Clips under 30 s (message pings) and muted background videos do not count.
+export const mediaScript = (toggle: boolean) => `(async () => {
+  const all = [...document.querySelectorAll('video,audio')].filter((x) => x.readyState > 0 && !x.muted && !x.ended && !(x.duration < 30) && (!x.paused || x.currentTime > 0))
+  const m = all.find((x) => !x.paused) || all[0]
+  if (!m) return 'none'
+  if (${toggle}) { if (m.paused) await m.play(); else m.pause() }
+  return m.paused ? 'paused' : 'playing'
+})()`
+
 export const AUTO_PIP_ENTER = `(async () => {
   if (document.pictureInPictureElement) return 'already'
   const v = [...document.querySelectorAll('video')].find((x) => !x.paused && !x.ended && x.readyState > 2 && !x.disablePictureInPicture)

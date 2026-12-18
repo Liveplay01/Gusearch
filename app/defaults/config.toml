@@ -61,6 +61,7 @@ tracker_blocker = true     # Tracker blockieren
 update_lists = true   # Filterlisten alle zwei Tage neu laden (easylist.to und GitHub)
 clean_links = true         # utm_*, fbclid, gclid und ähnliche Tracking-Anhängsel aus Adressen und Links entfernen
 block_popups = true        # neue Fenster nur direkt nach einem Klick oder Tastendruck erlauben
+cert_exceptions = ""       # Websites, die auch mit ungültigem Zertifikat öffnen, durch Komma getrennt: "nas.local, 192.168.0.1"
 send_gpc = true            # sendet das Signal „Global Privacy Control“ (Sec-GPC) an Websites
 fingerprint_shield = true # verfälscht Canvas-, Audio- und GPU-Merkmale und meldet gleiche Hardware an jede Seite. Kann Spiele, Grafik-Editoren und Seiten mit Bot-Schutz stören (erst nach Neuladen der Seite wirksam)
 block_third_party_cookies = true   # Cookies nur an die Seite in der Adressleiste, nicht an eingebettete Fremdseiten. Kann Logins in Einbettungen (Zahlung, Kommentare) brechen

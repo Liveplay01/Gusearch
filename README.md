@@ -181,6 +181,7 @@ Gusearch orientiert sich an zwei Browsern, die wir sehr mögen: [**Zen**](https:
 | `Strg` + `T` / `W` | Neuer Tab / Tab schließen |
 | `Strg` + `Umschalt` + `T` | Geschlossenen Tab zurückholen |
 | `Strg` + `Umschalt` + `E` | Neue Notiz |
+| `Strg` + `Umschalt` + `C` | Adresse kopieren |
 | `Strg` + `B` | Seitenleiste ein und aus |
 | `Strg` + `Alt` + `←` / `→` | Space wechseln |
 | `Strg` + `,` | Einstellungen |

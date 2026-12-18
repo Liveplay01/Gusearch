@@ -3,13 +3,13 @@ import { canOpen } from '../core/openable.ts'
 import { notesMenu } from './notesmenu.ts'
 import * as electron from 'electron'
 import { net, webFrameMain } from 'electron'
-import { displayUrl, isOwnPage, NOTE_PAGE, noteIdOf, noteUrl, SETTINGS_URL } from '../core/address.ts'
+import { displayUrl, isOwnPage, NOTE_PAGE, noteIdOf, noteUrl, resolveInput, SETTINGS_URL } from '../core/address.ts'
 import { makeNotePage } from './notepage.ts'
 import { asPng, fileBytes, pdfAddText, pdfBlankPages, pdfPageImage, pdfPrint, pdfRenderAll, pdfSetDark, pdfTextReady, pictureActions, showImageView, showPdfView } from './pdfview.ts'
 import { readPicture } from './ocr.ts'
 import { addSource, parseSources, sourceOf, type Source } from '../core/sources.ts'
 import type { Action } from '../imgview/view.ts'
-import { app, powerMonitor, screen as displays, clipboard, ClipboardItem, BaseWindow, Menu, dialog, nativeImage, WebContentsView, globalShortcut, ipcMain, nativeTheme, session, shell, protocol, webContents, type WebContents } from 'electron'
+import { app, powerMonitor, screen as displays, clipboard, ClipboardItem, BaseWindow, Menu, dialog, nativeImage, WebContentsView, globalShortcut, ipcMain, nativeTheme, session, shell, protocol, webContents, systemPreferences, type WebContents } from 'electron'
 import { appendFileSync, watch, readFileSync, readdirSync, existsSync, writeFileSync, mkdirSync, copyFileSync, rmSync, renameSync, statSync } from 'node:fs'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -31,7 +31,7 @@ import { effectiveProxy, VPN_COUNTRIES, VPN_OFF } from '../core/vpn.ts'
 import { Vpn } from './vpn.ts'
 import { SCROLLBAR_CSS } from '../core/scrollbar.ts'
 import { paintToast, restackToast, CARD_SLOTS, type ToastPaint } from './toastview.ts'
-import { fullscreenCorners, paintCorners, restackCorners } from './corners.ts'
+import { frameCorners, fullscreenCorners, placeCorners, restackCorners } from './corners.ts'
 import { translate } from '../ui/i18n.ts'
 import { DUSK_CSS, PDF_VIEWER, duskOn, pdfDarkScript, toggleDusk } from '../core/dusk.ts'
 import { bookmarksToHtml, historyToJson } from '../core/exporter.ts'
@@ -61,7 +61,8 @@ import { askBox, askPicked, installMenus, menuPicked } from './menus.ts'
 import { cancelDownload, setupDownloads, targetDir, togglePause, uniquePath, type Download } from './downloads.ts'
 import { Extensions } from './extensions.ts'
 import { storeExtension } from '../core/extid.ts'
-import { fitRect, revealNext, roundRect } from '../core/geometry.ts'
+import { fitRect, revealNext, roundRect, WINDOW_RADIUS } from '../core/geometry.ts'
+import { parseSites, siteHost } from '../core/certs.ts'
 import { Blocker } from './blocker.ts'
 import { BraveBlocker, braveLiveName } from './brave.ts'
 import { CLAUDE_ID, claudePreloads, setupClaude } from './claude.ts'
@@ -159,7 +160,10 @@ try {
 // Tabs of one website share one renderer process: about 14 MB less for each further tab of a site (measured, docs/16). The site stays isolated from other sites.
 if (shareProcesses && !process.env.GUS_SEPARATE_PROCESSES) app.commandLine.appendSwitch('process-per-site')
 
-if (!process.env.GUS_TEST_PORT && !app.requestSingleInstanceLock()) app.quit()
+// A second start only hands its command line to the running one (event second-instance) and ends at once: quit() would let the
+// rest of this start run on, and a window showed for a moment. Tests run side by side, so only one of them asks for the lock.
+const primary = (!!process.env.GUS_TEST_PORT && !process.env.GUS_TEST_LOCK) || app.requestSingleInstanceLock()
+if (!primary) app.exit(0)
 
 let win: BaseWindow
 let ui: WebContentsView
@@ -179,6 +183,8 @@ let dusk: string[] = [] // hosts whose pages are forced dark
 let jsOffHosts: string[] = [] // hosts with JS disabled via site inspector
 let siteZoom: Record<string, number> = {} // exact host -> zoom percent, selected in the site inspector
 let awakeHosts: string[] = [] // hosts that must not be put to sleep
+const certSession = new Set<string>() // bad certificate let through until the browser closes
+const certUsed = new Set<string>() // hosts that really came with a bad one: never shown as secure
 let noHistoryHosts: string[] = [] // hosts whose visits are not written to the history
 let blockerOffHosts: string[] = [] // sites on which the blocker stands down (site inspector)
 let notes: NotesStore = emptyNotes()
@@ -845,7 +851,7 @@ function buildSiteInfo(): SiteInfoState | null {
   return {
     url,
     host: host || url,
-    secure: url.startsWith('https:'),
+    secure: url.startsWith('https:') && !certUsed.has(siteHost(url)),
     local: host === 'localhost' || host === '127.0.0.1' || url.startsWith('file:'),
     blocked: wc ? blocker.blocked(wc.id) : 0,
     blockedHosts: wc ? blocker.top(wc.id) : [],
@@ -942,7 +948,7 @@ function openNoteTab(id: string, here = false): void {
 // A blank note tab in front is used again instead of piling up empty ones.
 function newNote(): void {
   const cur = noteIdOf(tabs.current()?.url ?? '')
-  openNoteTab(cur && !notes.notes.some((n) => n.id === cur) ? cur : newNoteId(Date.now()))
+  openNoteTab(cur && !notes.notes.some((n) => n.id === cur) ? cur : newNoteId(Date.now()), true) // a note tab in front shows it itself: nothing reloads
 }
 const collectedRows = (): CollectedRow[] => collected(notes, readLater, (u) => data.bookmarks.all().find((b) => b.u === u)?.t ?? '')
 const writeNotes = () => data.write('notes.json', JSON.stringify(notes))
@@ -1285,6 +1291,7 @@ function run(a: ActionName): void {
     case 'fullscreen': win.setFullScreen(!win.isFullScreen()); break // the shell stays; html fullscreen (video) is separate
     case 'devtools': { const wc = tabs.currentWc(); if (wc) { if (wc.isDevToolsOpened()) wc.closeDevTools(); else wc.openDevTools({ mode: 'detach' }) } break }
     case 'pin_tab': if (cur) togglePin(cur.id); break
+    case 'copy_url': if (cur && /^https?:/i.test(cur.url)) copied(cur.url); else tell('Das geht nur auf einer Webseite'); break
     case 'next_space': tabs.setSpace(neighbourSpace(ws, cur?.spaceId ?? ws.spaces[0]!.id, 1)); break
     case 'prev_space': tabs.setSpace(neighbourSpace(ws, cur?.spaceId ?? ws.spaces[0]!.id, -1)); break
     case 'search_tabs': setScreen('command', '? '); break
@@ -1749,7 +1756,7 @@ function forgetHistory(n: number, what: string): void {
 // Memory per tab in MB, for the "%" list. Tabs of one site can share a process: then they show the same number.
 // Small pictures of tabs that were left, for the card when the pointer rests on a tab. In memory only, a few KB each, gone with the tab.
 const thumbs = new Map<number, string>()
-const PAGE_ONLY = new Set(['copy_url', 'copy_markdown', 'screenshot', 'screenshot_region', 'save_pdf', 'dusk', 'hide_element', 'reset_hidden', 'reader', 'pip', 'translate', 'archive', 'read_later', 'site_root'])
+const PAGE_ONLY = new Set(['copy_markdown','screenshot', 'screenshot_region', 'save_pdf', 'dusk', 'hide_element', 'reset_hidden', 'reader', 'pip', 'translate', 'archive', 'read_later', 'site_root'])
 function takeThumb(id: number, wc: Electron.WebContents): void {
   if (!wc || wc.isDestroyed()) return // a page that closed itself leaves its view without one
   void wc.capturePage(undefined, { stayHidden: true }).then((img) => {
@@ -2026,11 +2033,6 @@ async function runCommand(id: string): Promise<void> {
       return
     }
     case 'export_tabs': await exportTo('Offene Tabs exportieren', 'tabs.html', 'html', () => bookmarksToHtml(tabs.list().filter((t) => !t.priv && /^https?:/i.test(t.url)).map((t) => ({ u: t.url, t: t.customTitle || t.title, ts: Date.now() })))); return
-    case 'copy_url': {
-      const u = tabs.current()?.url // the tab's own address also works while the page is still loading
-      if (u && /^https?:/i.test(u)) { clipboard.writeText(u); send('toast', { id: 'copy' + Date.now(), text: 'Adresse kopiert', done: true, ok: false }) }
-      return
-    }
     case 'copy_markdown': {
       const t = tabs.current()
       if (t && /^https?:/i.test(t.url)) {
@@ -2775,6 +2777,7 @@ function registerIpc(): void {
   on('tab:close', (id) => { thumbs.delete(num(id)); tabs.close(num(id)) })
   on('tab:reopen', () => { const n = Math.max(1, undoBatch); undoBatch = 0; for (let i = 0; i < n; i++) tabs.reopen() }) // after a tidy-up one click brings all of them back
   on('tab:mute', (id) => tabs.toggleMute(num(id)))
+  on('media:toggle', () => void tabs.toggleMedia())
   on('win:min', () => win.minimize())
   on('win:max', () => { if (win.isMaximized()) win.unmaximize(); else win.maximize() })
   on('win:close', () => win.close())
@@ -2791,6 +2794,19 @@ function registerIpc(): void {
   on('nav:forward', () => tabs.forward())
   on('nav:reload', () => tabs.reload())
   on('nav:stop', () => tabs.stop())
+  // "Erweitert" on the error page. The address comes from the tab's own error, never from the caller.
+  on('cert:open', (always) => {
+    const t = tabs.list().find((x) => x.id === tabs.current()?.id)
+    const host = t?.error?.bypass ? siteHost(t.url) : ''
+    if (!t || !host) return
+    if (t.error!.bypass === 'http') { tabs.navigate(t.url.replace(/^https:/i, 'http:'), t.id); return }
+    certSession.add(host)
+    if (always === true && !t.priv) { // a private tab leaves nothing on disk
+      const list = parseSites(config.privacy.cert_exceptions)
+      if (!list.includes(host)) setConfigValue('privacy', 'cert_exceptions', [...list, host].join(', '))
+    }
+    tabs.reload()
+  })
   on('screen:set', (s, prefill) => { if (s === 'browse' || s === 'command' || s === 'settings' || s === 'layout') {
     if (s === 'browse' && screen === 'settings') tabs.closeSettings() // the shell asks to leave the settings
     else setScreen(s, typeof prefill === 'string' ? str(prefill) : undefined)
@@ -2798,8 +2814,8 @@ function registerIpc(): void {
   on('page:rect', (r) => {
     const o = r as Record<string, unknown>
     const rect = roundRect({ x: num(o.x), y: num(o.y), width: num(o.width), height: num(o.height) })
-    tabs.setRect(rect)
-    paintCorners(win, rect, str(o.corners, 20), str(o.color, 60), Math.max(0, Math.min(32, Math.round(num(o.radius)))))
+    frameCorners(win, str(o.edges, 30), str(o.color, 60), Math.max(0, Math.min(32, Math.round(num(o.radius)))))
+    tabs.setRect(rect) // lays the page out, which paints the corners (onPageArea)
     restackToast(win)
   })
   on('tab:card', (id) => {
@@ -2877,7 +2893,7 @@ function registerIpc(): void {
         ...(t.priv || t.pinId || !/^https?:/i.test(t.url) ? [] : [{ label: 'Zu Essentials hinzufügen', click: () => { togglePin(t.id); const pinId = tabs.list().find((x) => x.id === t.id)?.pinId; if (pinId) toggleEssential(pinId, true) } }]),
         ...(t.priv || t.pinId || !web ? [] : [{ label: 'In Pin-Ordner anpinnen', submenu: folderSubmenu(t.spaceId, undefined, (folder) => moveItem({ kind: 'tab', id: t.id }, { zone: 'pinned', folder })) }]),
         { label: 'Tab umbenennen', click: () => send('rename', { id: t.id, title: t.customTitle || t.title || '' }) },
-        { label: 'In geteilter Ansicht öffnen', enabled: tabs.active !== null && tabs.active !== t.id && tabs.list().some((x) => x.id === tabs.active && x.spaceId === t.spaceId && x.priv === t.priv), click: () => tabs.splitWith(t.id) },
+        ...(splitItems(t.id).length ? splitItems(t.id) : [{ label: 'In geteilter Ansicht öffnen', enabled: tabs.active !== null && tabs.active !== t.id && tabs.list().some((x) => x.id === tabs.active && x.spaceId === t.spaceId && x.priv === t.priv), click: () => tabs.splitWith(t.id) }]),
         ...(t.priv || t.pinId ? [] : [{ label: 'Tab-Gruppe', submenu: groupSubmenu(t) }]),
         ...(t.priv || ws.spaces.length < 2 ? [] : [{ label: 'In Space verschieben', submenu: ws.spaces.filter((s) => s.id !== t.spaceId).map((s) => ({ label: s.name, click: () => tabs.moveTab(t.id, s.id) })) }]),
       ],
@@ -2942,9 +2958,10 @@ function registerIpc(): void {
     const cur = tabs.current()
     const web = !!cur && /^https?:/i.test(cur.url)
     const clip = (await clipboard.readText()).trim()
+    const searches = resolveInput(clip)?.kind === 'search'
     Menu.buildFromTemplate([
-      { label: 'Einfügen und öffnen', enabled: !!clip && clip.length < 2000, click: () => { tabs.navigate(clip); setScreen('browse') } },
-      { label: 'Einfügen und in neuem Tab öffnen', enabled: !!clip && clip.length < 2000, click: () => { tabs.create(clip, true); setScreen('browse') } },
+      { label: searches ? 'Einfügen und suchen' : 'Einfügen und öffnen', enabled: !!clip && clip.length < 2000, click: () => { tabs.navigate(clip); setScreen('browse') } },
+      { label: searches ? 'Einfügen und in neuem Tab suchen' : 'Einfügen und in neuem Tab öffnen', enabled: !!clip && clip.length < 2000, click: () => { tabs.create(clip, true); setScreen('browse') } },
       { type: 'separator' },
       { label: 'Adresse kopieren', enabled: web, click: () => copied(cur!.url) },
       { label: 'Adresse ohne Tracking kopieren', enabled: web, click: () => copied(cleanUrl(cur!.url), 'Adresse ohne Tracking kopiert') },
@@ -2956,6 +2973,17 @@ function registerIpc(): void {
       { label: 'Website-Info und Datenschutz', enabled: web, click: () => void runCommand('site_info') },
     ]).popup()
   })
+  const splitItems = (id: number): Electron.MenuItemConstructorOptions[] => tabs.splitPair()?.includes(id)
+    ? [{ label: 'Seiten tauschen', click: () => void tabs.swapSplit() }, { label: 'Teilung aufheben', click: () => void tabs.toggleSplit() }]
+    : []
+  on('pin:home', (id) => {
+    const t = tabs.list().find((x) => x.id === num(id))
+    const pin = ws.pins.find((p) => p.id === t?.pinId)
+    if (t && pin) { tabs.navigate(pin.url, t.id); tabs.activate(t.id); if (screen !== 'browse') setScreen('browse') }
+  })
+  // 3 double click on a row renames it
+  on('tab:rename-start', (id) => { const t = tabs.list().find((x) => x.id === num(id)); if (t) typeInShell('rename', { id: t.id, title: t.customTitle || t.title || '' }) })
+  on('pin:rename-start', (id) => typeInShell('pin-rename', { id: str(id, 20) }))
   on('menu:pin', (id) => {
     const pin = ws.pins.find((p) => p.id === id)
     if (!pin) return
@@ -2966,6 +2994,7 @@ function registerIpc(): void {
     const items: Electron.MenuItemConstructorOptions[] = [
       { label: 'Öffnen', click: () => openPin(pin.id) },
       ...(t && (t.audible || t.muted) ? [{ label: t.muted ? 'Ton einschalten' : 'Stumm schalten', click: () => tabs.toggleMute(t.id) }] : []),
+      ...(t ? splitItems(t.id) : []),
       ...(t && t.url !== pin.url ? [{ label: 'Zurück zur Pin-Seite', click: () => { tabs.navigate(pin.url, t.id); tabs.activate(t.id) } }, { label: 'Pin auf die aktuelle Seite setzen', click: () => { ws = setPinUrl(ws, pin.id, t.url, t.title); saveWorkspace() } }] : []),
       sep,
       pin.essential
@@ -3594,6 +3623,8 @@ function openWindow(state: SavedWindow, first: boolean, priv = false): Shell {
   s.tabs = new TabManager(boundTo(s, {
     win: w, ui: u,
     sessionFor,
+    onPageArea: (area, panel) => placeCorners(w, area, panel),
+    unsafeCert: (url) => certUsed.has(siteHost(url)),
     spaceId: () => ws.spaces[0]!.id,
     priv,
     openPrivate: (url) => openPrivate(url),
@@ -3604,7 +3635,7 @@ function openWindow(state: SavedWindow, first: boolean, priv = false): Shell {
       void privSes.clearStorageData(); void privSes.clearCache()
     },
     blockedCount: (id) => blocker.blocked(id),
-    cardRadius: () => Math.round(12 * shapeVars(config.appearance.tab_radius).round),
+    cardRadius: () => Math.round(WINDOW_RADIUS * shapeVars(config.appearance.tab_radius).round),
     claudeMark: (id) => claude?.mark(id),
     notePage: (id) => {
       const ses = session.fromPartition('persist:main') // the one the extensions are in
@@ -3662,6 +3693,7 @@ function openWindow(state: SavedWindow, first: boolean, priv = false): Shell {
     readLater: (url, title) => addToReadLater(url, title),
     focusBlock,
     onLeave: takeThumb,
+    motion: () => !config.appearance.fast_mode && !systemPreferences.getAnimationSettings().prefersReducedMotion,
     pinLinksPeek: () => config.tabs.pin_links === 'peek',
     gesture: (strokes) => gestureTarget(strokes, config.gestures, (id) => id in ACTIONS || ALL_COMMANDS.some((c) => c.id === id)),
     runGesture: (id) => { if (id in ACTIONS) run(id as ActionName); else void runCommand(id) },
@@ -3996,6 +4028,14 @@ function updateJumpList(): void {
   try { app.setUserTasks(jumpTasks(ws.spaces, process.execPath)) } catch { /* the shell refused: no jump list */ }
 }
 app.on('window-all-closed', () => app.quit())
+// Without preventDefault the engine refuses the certificate, which is the rule. Exceptions: asked for on the error page, or listed.
+app.on('certificate-error', (e, _wc, url, _error, _certificate, callback) => {
+  const host = siteHost(url)
+  if (!certSession.has(host) && !parseSites(config.privacy.cert_exceptions).includes(host)) return
+  e.preventDefault()
+  certUsed.add(host)
+  callback(true)
+})
 app.on('will-quit', () => { try { if (data) data.flushVisits() } catch { /* the history is a convenience, not a must */ } globalShortcut.unregisterAll(); saveStats(); saveUsage(); void api?.stop(); phone?.stop(); vpn?.stop() })
 
 // HTTP login prompts (basic auth). One window per server and realm, however many requests ask at once.
@@ -4091,6 +4131,7 @@ function loadProfileFiles(): void {
 }
 
 app.whenReady().then(async () => {
+  if (!primary) return
   applyStaged(app.getPath('userData')) // before any session opens its storage
   T('ready')
   data = new Data(app.getPath('userData'))

@@ -1,7 +1,8 @@
-// A corner of the page is round only where the frame goes around it; a corner at the window's edge stays square. A page view
+// A corner of the page is round only where the frame or a panel goes around it; a corner at the window's edge stays square. A page view
 // can only round all four, so it stays square and tiny views paint the rounding over it, in the colour of the window frame.
 import { WebContentsView, session, type BaseWindow } from 'electron'
 import { join } from 'node:path'
+import { roundedCorners } from '../core/geometry.ts'
 
 type Corner = 'tl' | 'tr' | 'br' | 'bl'
 type Rect = { x: number; y: number; width: number; height: number }
@@ -32,10 +33,26 @@ export function fullscreenCorners(win: BaseWindow, full: boolean): void {
   else restackCorners(win)
 }
 
-/** `corners` names the round ones ("tl bl"); the shell knows where its frame is. */
-export function paintCorners(win: BaseWindow, r: Rect, corners: string, color: string, R: number): void {
-  const names = corners.split(' ')
-  const want = (Object.keys(AT) as Corner[]).filter((k) => names.includes(k))
+// What the shell last said about its frame, and what was painted for it: the side panel moves the page without the shell knowing.
+const frames = new WeakMap<BaseWindow, { edges: string; color: string; R: number; painted?: string }>()
+
+/** `edges`: those of the page that border the frame ("top left"); the shell knows where its frame is. */
+export function frameCorners(win: BaseWindow, edges: string, color: string, R: number): void {
+  frames.set(win, { ...frames.get(win), edges, color, R })
+}
+
+/** Paints the corners of the page where it really is. `panel`: a side panel borders it on the right. */
+export function placeCorners(win: BaseWindow, r: Rect, panel: boolean): void {
+  const f = frames.get(win)
+  if (!f) return
+  const names = f.R ? roundedCorners(panel ? `${f.edges} right` : f.edges) : []
+  const painted = [r.x, r.y, r.width, r.height, names.join(' '), f.color, f.R].join()
+  if (painted === f.painted) return
+  f.painted = painted
+  paintCorners(win, r, names, f.color, f.R)
+}
+
+function paintCorners(win: BaseWindow, r: Rect, want: Corner[], color: string, R: number): void {
   let c = patches.get(win)
   if (!c) {
     if (!want.length) return

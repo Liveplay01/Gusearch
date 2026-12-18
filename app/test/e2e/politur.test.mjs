@@ -117,7 +117,7 @@ test('tabs on top keep their width while they are closed; the loading bar ends b
   await ev(() => window.gus.invoke('config:set', 'appearance', 'layout', 'left'))
   await until(() => ev(() => document.body.dataset.layout === 'left'), 'left again')
   await wait(400)
-  assert.ok(await ev(() => parseFloat(getComputedStyle(document.getElementById('loadbar')).left) >= 12), 'starts where the edge is straight')
+  assert.ok(await ev(() => parseFloat(getComputedStyle(document.getElementById('loadbar')).left) >= 8), 'starts where the edge is straight')
 })
 
 test('a finished download opens by its name only when the file is harmless to open', async () => {

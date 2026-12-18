@@ -8,6 +8,10 @@ export const cleanFolderName = (n: string): string => n.trim().replace(/\s+/g, '
 export const cleanFolder = (path: unknown): string[] =>
   Array.isArray(path) ? path.flatMap((n) => (typeof n === 'string' && cleanFolderName(n) ? [cleanFolderName(n)] : [])).slice(0, MAX_FOLDER_DEPTH) : []
 
+// Has the pin's tab left the pinned page? Scheme, "www.", a trailing slash and the part after # do not count: redirects and apps change those on their own.
+const pageKey = (u: string): string => { try { const x = new URL(u); return x.host.replace(/^www\./, '') + x.pathname.replace(/\/+$/, '') + x.search } catch { return u } }
+export const awayFromPin = (url: string, pinned: string): boolean => /^https?:/i.test(url) && pageKey(url) !== pageKey(pinned)
+
 export const isUnder = (folder: string[] | undefined, path: string[]): boolean => path.every((n, i) => folder?.[i] === n)
 const sameFolder = (a: string[], b: string[]): boolean => a.length === b.length && isUnder(a, b)
 const inFolder = (p: Pin, spaceId: string, path: string[]): boolean => !p.essential && p.spaceId === spaceId && isUnder(p.folder, path)

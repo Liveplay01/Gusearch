@@ -14,7 +14,7 @@ after(() => h?.close())
 const tab = async (title) => (await h.tabs()).find((t) => t.title === title)
 const row = (title) => h.ui.locator('.tab:not([data-closing])', { hasText: title })
 const radius = () => h.ui.evaluate(() => document.body.style.getPropertyValue('--page-radius'))
-const R = 'var(--radius-md)'
+const R = 'var(--radius-window)', Z = '0px'
 
 // A real click (the popup guard ignores synthetic ones), once the page under it is there.
 async function clickPage(x, y, button) {
@@ -50,8 +50,8 @@ test('tabs from links never fall asleep; others still do', async () => {
 })
 
 test('only the corner inside the frame is round, in every arrangement', async () => {
-  assert.equal(await radius(), `${R} 0 0 0`, 'tabs left')
-  for (const [layout, want] of [['right', `0 ${R} 0 0`], ['top', '0 0 0 0'], ['left', `${R} 0 0 0`]]) {
+  assert.equal(await radius(), `${R} ${Z} ${Z} ${Z}`, 'tabs left')
+  for (const [layout, want] of [['right', `${Z} ${R} ${Z} ${Z}`], ['top', `${Z} ${Z} ${Z} ${Z}`], ['left', `${R} ${Z} ${Z} ${Z}`]]) {
     await h.ui.evaluate((v) => window.gus.invoke('config:set', 'appearance', 'layout', v), layout)
     await until(async () => (await radius()) === want, `${layout}: ${want}`)
   }

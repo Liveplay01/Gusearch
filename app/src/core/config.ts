@@ -7,6 +7,7 @@ import { validateKeyword, type Keyword } from './keywords.ts'
 import { validateRewrite, type Rewrite } from './rewrite.ts'
 import { parseGestures } from './gestures.ts'
 import { DEFAULT_BLOCK, validHostList } from './focus.ts'
+import { validSiteList } from './certs.ts'
 import { DEFAULT_ENDPOINT, validEndpoint } from './summarize.ts'
 import { validProxy } from './proxy.ts'
 import { validCountry, VPN_COUNTRIES } from './vpn.ts'
@@ -23,7 +24,7 @@ export type Config = {
   api: { enabled: boolean; port: number; allow_control: boolean; notes: boolean; remote_debugging: boolean; debug_port: number }
   search: { engine: string; mail: string; translate: string; auto_translate: boolean; builtin_keywords: boolean }
   tabs: { auto_sleep: boolean; sleep_after_minutes: number; restore_session: boolean; sleep_pinned: boolean; close_after_hours: number; auto_pip: boolean; mouse_gestures: boolean; new_tab: 'page' | 'float'; home: string; tidy_after_hours: number; pin_links: 'tab' | 'peek'; share_site_process: boolean; background_sleep_minutes: number }
-  privacy: { https_upgrade: boolean; blocker: boolean; tracker_blocker: boolean; clean_links: boolean; block_popups: boolean; proxy: string; update_lists: boolean; vpn: boolean; vpn_country: string; send_gpc: boolean; fingerprint_shield: boolean; block_third_party_cookies: boolean; clear_on_exit: boolean; screen_time: boolean; preconnect: boolean; passwords: boolean; drm: boolean }
+  privacy: { https_upgrade: boolean; blocker: boolean; tracker_blocker: boolean; clean_links: boolean; block_popups: boolean; proxy: string; update_lists: boolean; vpn: boolean; vpn_country: string; send_gpc: boolean; fingerprint_shield: boolean; block_third_party_cookies: boolean; clear_on_exit: boolean; screen_time: boolean; preconnect: boolean; passwords: boolean; drm: boolean; cert_exceptions: string }
   web: { spellcheck: string }
   downloads: { dir: string; ask: boolean; sort: boolean }
   update: { check: boolean; nightly: boolean; repo: string }
@@ -53,6 +54,7 @@ type Rule =
   | { t: 'radius'; def: string }
   | { t: 'url'; def: string }
   | { t: 'hosts'; def: string }
+  | { t: 'sites'; def: string }
   | { t: 'endpoint'; def: string }
   | { t: 'text'; max: number; def: string }
   | { t: 'langs'; def: string }
@@ -116,6 +118,7 @@ const SCHEMA: Record<string, Record<string, Rule>> = {
     update_lists: { t: 'bool', def: true },
     clean_links: { t: 'bool', def: true },
     block_popups: { t: 'bool', def: true },
+    cert_exceptions: { t: 'sites', def: '' },
     proxy: { t: 'proxy', def: '' },
     vpn: { t: 'bool', def: false },
     vpn_country: { t: 'country', def: '' },
@@ -196,6 +199,7 @@ function check(rule: Rule, v: unknown): string | null {
     case 'endpoint': return validEndpoint(v) ? null : 'erwartet eine https-Adresse'
     case 'text': return typeof v === 'string' && v.length <= rule.max ? null : `höchstens ${rule.max} Zeichen`
     case 'hosts': return validHostList(v) ? null : 'erwartet Websites, durch Komma getrennt, z. B. "youtube.com, reddit.com"'
+    case 'sites': return validSiteList(v) ? null : 'erwartet Websites oder IP-Adressen, durch Komma getrennt, z. B. "nas.local, 192.168.0.1"'
     case 'url': return typeof v === 'string' && (v === '' || /^(https?:\/\/|file:\/\/)\S+$/i.test(v)) && v.length <= 500 ? null : 'erwartet leer oder eine Adresse mit https://'
     case 'repo': return typeof v === 'string' && validRepo(v) ? null : 'erwartet "Besitzer/Name" eines GitHub-Projekts'
     case 'langs': return typeof v === 'string' && /^([a-z]{2,3}(-[A-Za-z]{2,4})?)?(\s*,\s*[a-z]{2,3}(-[A-Za-z]{2,4})?)*$/.test(v.trim()) ? null : 'erwartet leer oder Sprachcodes wie "de,en-US"'

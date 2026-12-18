@@ -40,6 +40,8 @@
   <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17.2v.1"/></symbol>
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></symbol>
   <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 10v4h3.5L12 18V6L7.5 10zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 6l10 6-10 6z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></symbol>
   <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 4l2.5 5.2 5.7.8-4.1 4 1 5.7L12 17l-5.1 2.7 1-5.7-4.1-4 5.7-.8z"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 14.5a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3h0a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5h0a1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8v0a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></symbol>
   <symbol id="i-enter" viewBox="0 0 24 24"><path d="M20 5v7a3 3 0 0 1-3 3H5M9 11l-4 4 4 4"/></symbol>
@@ -138,6 +140,12 @@
         <button class="icon-btn" id="btn-new-note" aria-label="Neue Notiz" title="Neue Notiz"><svg class="ico lg"><use href="#i-note-new"/></svg></button>
         <button class="icon-btn" id="btn-settings" aria-label="Einstellungen"><svg class="ico lg"><use href="#i-gear"/></svg></button>
       </div>
+    </div>
+
+    <div class="media" id="media" data-hook="media" role="group" aria-label="Wiedergabe" hidden>
+      <button class="media-title" id="media-go" title="Zum Tab wechseln"></button>
+      <button class="icon-btn sm" id="media-toggle" aria-label="Pause"><svg class="ico"><use href="#i-pause"/></svg></button>
+      <button class="icon-btn sm" id="media-mute" aria-label="Stumm schalten"><svg class="ico"><use href="#i-sound"/></svg></button>
     </div>
 
   </aside>
@@ -281,7 +289,11 @@
         <svg class="ico lg"><use href="#i-warn"/></svg>
         <h1 id="fail-title"></h1>
         <p id="fail-hint"></p>
-        <div class="fail-actions"><button class="ghost solid" id="fail-retry">Erneut versuchen</button><button class="ghost" id="fail-back" hidden>Zurück</button><button class="ghost" id="fail-archive" hidden>Archivierte Version ansehen</button></div>
+        <div class="fail-actions"><button class="ghost solid" id="fail-retry">Erneut versuchen</button><button class="ghost" id="fail-back" hidden>Zurück</button><button class="ghost" id="fail-archive" hidden>Archivierte Version ansehen</button><button class="ghost" id="fail-more" aria-expanded="false" aria-controls="fail-adv" hidden>Erweitert</button></div>
+        <div class="fail-adv" id="fail-adv" hidden>
+          <p id="fail-risk"></p>
+          <div class="fail-actions"><button class="ghost" id="fail-unsafe">Trotzdem öffnen (unsicher)</button><button class="ghost" id="fail-always" hidden>Für diese Website immer erlauben</button></div>
+        </div>
       </div>
 
       <div class="settings" id="settings" hidden>
@@ -513,6 +525,8 @@
             <h3>Verbindung</h3>
             <div class="row"><div class="lbl"><b>Immer https</b><small>Macht aus http:// in der Adressleiste automatisch https://. Gilt nicht für Links auf Seiten und nicht für lokale Adressen</small></div>
               <button class="switch" role="switch" aria-checked="false" aria-label="http zu https aufwerten" data-set="privacy.https_upgrade" data-bool></button></div>
+            <div class="row stack"><div class="lbl"><label for="cert-sites"><b>Zertifikat ignorieren</b></label><small id="cert-msg">Diese Websites öffnen auch mit ungültigem Zertifikat. Durch Komma getrennt. Entfernte gelten ab dem nächsten Start wieder als unsicher</small></div>
+              <input class="field" id="cert-sites" data-set="privacy.cert_exceptions" data-msg="cert-msg" placeholder="nas.local, 192.168.0.1" spellcheck="false" autocomplete="off"></div>
             <div class="row"><div class="lbl"><b>VPN (Tor)</b><small id="vpn-msg"></small>
               <div class="prog-bar" id="vpn-bar" role="progressbar" aria-label="VPN wird geladen" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div></div>
               <button class="switch" role="switch" aria-checked="false" aria-label="VPN" data-set="privacy.vpn" data-bool></button></div>
