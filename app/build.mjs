@@ -25,6 +25,8 @@ await build({ ...common, entryPoints: ['src/preload/note.ts'], outfile: 'dist/no
 // The PDF view is one script that main injects (main/pdfview.ts): pdf.js, its worker's source and the image decoders inside.
 await build({ ...common, entryPoints: ['src/pdfview/view.ts'], outfile: 'dist/pdfview.js', platform: 'browser', format: 'iife', globalName: 'gusPdf', target: 'chrome140', minify: true, loader: { '.wasm': 'binary' }, define: { PDF_WORKER: JSON.stringify(readFileSync('node_modules/pdfjs-dist/build/pdf.worker.min.mjs', 'utf8')), 'import.meta.url': '""' } })
 cpSync('src/pdfview/view.css', 'dist/pdfview.css')
+await build({ ...common, entryPoints: ['src/imgview/view.ts'], outfile: 'dist/imgview.js', platform: 'browser', format: 'iife', globalName: 'gusImg', target: 'chrome140', minify: true })
+cpSync('src/imgview/view.css', 'dist/imgview.css')
 cpSync('src/ui/index.html', 'dist/ui/index.html')
 cpSync('src/ui/toast.html', 'dist/ui/toast.html')
 cpSync('src/ui/corner.html', 'dist/ui/corner.html')

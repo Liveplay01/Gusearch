@@ -16,6 +16,7 @@ import type { ApiInfo, ConfigState, DefaultBrowserState, ProfileState, RepairId,
 import { float } from './float.ts'
 import { translateCurrent } from './i18n.ts'
 import { drawBrowser } from './preview.ts'
+import { decorateSwitches } from './switches.ts'
 import { PANEL_SNAPS, SIDEBAR_SNAPS, snap } from '../core/geometry.ts'
 
 export type Ctx = {
@@ -44,6 +45,7 @@ const BG_NAMES: [string, string][] = [['none', 'Schlicht'], ['dawn', 'Morgenrot'
 
 export function mountExtras(ctx: Ctx) {
   const { gus } = ctx
+  decorateSwitches()
   const cfg = () => ctx.getCfg()
   const dateLocale = () => cfg()?.config.appearance.language === 'en' ? 'en-US' : 'de-DE'
   const accentHex = (): string => { const a = cfg()?.config.appearance.accent; return a && isHex(a) ? a : PRESETS[a ?? ''] ?? PRESETS.orange! }
@@ -709,6 +711,7 @@ export function mountExtras(ctx: Ctx) {
     const b = cfg()?.blocks.find((x) => x.id === `ext-${extId}`)
     if (!b) return null
     const sw = el('button', { className: 'switch', type: 'button' })
+    sw.dataset.icon = 'pin'
     sw.setAttribute('role', 'switch')
     sw.setAttribute('aria-checked', String(b.enabled))
     sw.setAttribute('aria-label', `${b.name} anpinnen`)

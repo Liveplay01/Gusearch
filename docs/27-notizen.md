@@ -31,6 +31,10 @@ Ein PDF öffnet sich im Notiz-Screen: links das Notizbuch, in der Mitte das Doku
 - Markierungen liegen in den Notizen, nicht in der PDF-Datei.
 - Grenzen: keine CMaps und Standardschriften gebündelt (manche CJK-PDFs brauchen sie), Passwort-PDFs bleiben im Chromium-Viewer. Unter 1150 px Fensterbreite wird das Notizbuch ausgeblendet.
 
+## Bilder und Videos
+
+Ein Bild öffnet sich groß und allein. „Bearbeiten“ klappt den Editor auf und legt Notizbuch und Randnotizen daneben (`app/src/imgview/`); Esc klappt alles wieder ein. „Stelle“ zieht ein Rechteck auf, daran hängt eine Notiz. Rechtsklick auf ein Video legt eine Notiz zum Zeitpunkt an. Details und Grenzen: `30-vernetzung.md`.
+
 ## Ordnen
 
 Die Liste gruppiert nach Website, „Ohne Seite“ zuletzt. Ordner sitzen im Filterknopf neben der Suche. Ein Ordner besteht, solange eine Notiz darin liegt. Löschen fragt einmal nach und ist dann endgültig.

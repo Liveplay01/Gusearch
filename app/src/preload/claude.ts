@@ -39,7 +39,7 @@ function extensionApis(b: typeof bridge, id: string): void {
       get: api('groups.get'), query: api('groups.query'), update: api('groups.update'), move: api('noop'),
       onCreated: event(), onUpdated: event(), onRemoved: event(), onMoved: event(),
     })
-    add('identity', { getRedirectURL: (path = '') => `https://${id}.chromiumapp.org/${path}`, launchWebAuthFlow: () => Promise.reject(new Error('launchWebAuthFlow is not available in Gusearch')) })
+    add('identity', { getRedirectURL: (path = '') => `https://${id}.chromiumapp.org/${path}`, launchWebAuthFlow: api('identity.auth') })
     return
   }
   const onEvent = c.debugger.onEvent, onDetach = c.debugger.onDetach

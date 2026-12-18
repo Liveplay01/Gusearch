@@ -4,7 +4,8 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { launch, until } from './harness.mjs'
 
-test('the repair panel scans, runs a safe no-op, and rejects an unknown repair id', async () => {
+// A built app outside the install folder rightly reports the shortcuts and registry entries of the installed one.
+test('the repair panel scans, runs a safe no-op, and rejects an unknown repair id', { skip: !!process.env.GUS_E2E_EXE }, async () => {
   const h = await launch({ port: 9491 })
   try {
     await h.ui.click('#btn-settings')

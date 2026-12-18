@@ -20,7 +20,7 @@ export { ACTIONS, type ActionName }
 export type Config = {
   appearance: { language: 'de' | 'en'; theme: 'light' | 'dark' | 'system' | 'schedule'; dark_from: string; dark_until: string; style: 'solid' | 'aero' | 'mica' | 'acrylic' | 'glass'; accent: string; accent_from_page: boolean; sidebar_tint: 'off' | 'soft' | 'bold'; icon: 'accent' | 'white' | 'black'; tab_radius: string | number; layout: 'left' | 'right' | 'compact' | 'top'; density: 'compact' | 'normal' | 'roomy'; ui_scale: number; sidebar_width: number; panel_width: number; shortcut_hints: boolean; pdf_dark: boolean; theme_css: string; fast_mode: boolean; liquid: boolean; hide_controls: boolean; collapse_bar: boolean; scroll_hide_bar: boolean; immersive: boolean }
   start: { background: 'none' | 'dawn' | 'ocean' | 'forest' | 'dusk' | 'graphite' | 'image'; links: 'bookmarks' | 'custom' | 'off'; clock: boolean; shelf: boolean; recent: boolean }
-  api: { enabled: boolean; port: number; allow_control: boolean; remote_debugging: boolean; debug_port: number }
+  api: { enabled: boolean; port: number; allow_control: boolean; notes: boolean; remote_debugging: boolean; debug_port: number }
   search: { engine: string; mail: string; translate: string; auto_translate: boolean; builtin_keywords: boolean }
   tabs: { auto_sleep: boolean; sleep_after_minutes: number; restore_session: boolean; sleep_pinned: boolean; close_after_hours: number; auto_pip: boolean; mouse_gestures: boolean; new_tab: 'page' | 'float'; home: string; tidy_after_hours: number; pin_links: 'tab' | 'peek'; share_site_process: boolean; background_sleep_minutes: number }
   privacy: { https_upgrade: boolean; blocker: boolean; tracker_blocker: boolean; clean_links: boolean; block_popups: boolean; proxy: string; update_lists: boolean; vpn: boolean; vpn_country: string; send_gpc: boolean; fingerprint_shield: boolean; block_third_party_cookies: boolean; clear_on_exit: boolean; screen_time: boolean; preconnect: boolean; passwords: boolean; drm: boolean }
@@ -150,6 +150,7 @@ const SCHEMA: Record<string, Record<string, Rule>> = {
     enabled: { t: 'bool', def: false },
     port: { t: 'int', min: 1024, max: 65535, def: 7788 },
     allow_control: { t: 'bool', def: false },
+    notes: { t: 'bool', def: false },
     remote_debugging: { t: 'bool', def: false },
     debug_port: { t: 'int', min: 1024, max: 65535, def: 9222 },
   },

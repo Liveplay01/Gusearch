@@ -8,6 +8,8 @@ export type WidgetRow = { title: string; note: string; url?: string; path?: stri
 export type WidgetData = {
   private: boolean // a private window gets no personal data at all
   readlater: WidgetRow[]; snoozed: WidgetRow[]; downloads: WidgetRow[]; marks: WidgetRow[]
+  tasks: { noteId: string; line: number; text: string }[] // open check boxes of the notes
+  days: { date: string; title: string; url?: string }[] // what the calendar marks, date as YYYY-MM-DD
   focus: { until: number; minutes: number }
   screentime: { on: boolean; total: string; top: WidgetRow[] }
 }

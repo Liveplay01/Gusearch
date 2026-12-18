@@ -5,7 +5,10 @@ import * as electron from 'electron'
 import { net, webFrameMain } from 'electron'
 import { displayUrl, isOwnPage, NOTE_PAGE, noteIdOf, noteUrl, SETTINGS_URL } from '../core/address.ts'
 import { makeNotePage } from './notepage.ts'
-import { pdfRenderAll, pdfSetDark, pdfTextReady, showPdfView } from './pdfview.ts'
+import { asPng, fileBytes, pdfAddText, pdfBlankPages, pdfPageImage, pdfPrint, pdfRenderAll, pdfSetDark, pdfTextReady, pictureActions, showImageView, showPdfView } from './pdfview.ts'
+import { readPicture } from './ocr.ts'
+import { addSource, parseSources, sourceOf, type Source } from '../core/sources.ts'
+import type { Action } from '../imgview/view.ts'
 import { app, powerMonitor, screen as displays, clipboard, ClipboardItem, BaseWindow, Menu, dialog, nativeImage, WebContentsView, globalShortcut, ipcMain, nativeTheme, session, shell, protocol, webContents, type WebContents } from 'electron'
 import { appendFileSync, watch, readFileSync, readdirSync, existsSync, writeFileSync, mkdirSync, copyFileSync, rmSync, renameSync, statSync } from 'node:fs'
 import { execFileSync, spawn } from 'node:child_process'
@@ -17,7 +20,7 @@ import { ApiServer } from './api.ts'
 import { PhoneServer } from './phone.ts'
 import { pickLanHost } from '../core/phone.ts'
 import { basename, dirname, join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { hasKey, loadConfig, migrateDefaults, restoreTabsByDefault, patchToml, type Config, type Issue } from '../core/config.ts'
 import { ACTIONS, type ActionName } from '../core/actions.ts'
 import { PRESETS, isHex, nearestPreset } from '../core/color.ts'
@@ -33,7 +36,7 @@ import { translate } from '../ui/i18n.ts'
 import { DUSK_CSS, PDF_VIEWER, duskOn, pdfDarkScript, toggleDusk } from '../core/dusk.ts'
 import { bookmarksToHtml, historyToJson } from '../core/exporter.ts'
 import { qrSvg } from '../core/qr.ts'
-import { addQuote, cleanNote, emptyNotes, imageLine, imagesOf, newNoteId, normalizePageKey, noteFileName, noteMarkdown, noteTitle, pageNotes, parseNotes, plainLines, putNote, setFolder, reconcile, removeNote, type NotesStore } from '../core/notes.ts'
+import { addAnchored, addQuote, anchorLabel, cleanArea, openTasks, stampPrint, tickTask, cleanNote, emptyNotes, imageLine, imagesOf, newNoteId, normalizePageKey, noteFileName, noteMarkdown, noteTitle, pageNotes, parseNotes, plainLines, putNote, setFolder, reconcile, removeNote, type NotesStore } from '../core/notes.ts'
 import { createSnapshot, parseSnapshots, type Snapshot } from '../core/snapshots.ts'
 import { suggest } from '../core/suggest.ts'
 import { ALIASES } from '../core/actions.ts'
@@ -55,7 +58,7 @@ import { shapeVars } from '../core/looks.ts'
 import { Data } from './data.ts'
 import { TabManager, type TabHost } from './tabs.ts'
 import { askBox, askPicked, installMenus, menuPicked } from './menus.ts'
-import { cancelDownload, setupDownloads, togglePause, uniquePath, type Download } from './downloads.ts'
+import { cancelDownload, setupDownloads, targetDir, togglePause, uniquePath, type Download } from './downloads.ts'
 import { Extensions } from './extensions.ts'
 import { storeExtension } from '../core/extid.ts'
 import { fitRect, revealNext, roundRect } from '../core/geometry.ts'
@@ -75,7 +78,7 @@ import { isRepairId } from '../core/repair.ts'
 import { buildRequest, parseReply } from '../core/summarize.ts'
 import { isBlocked, parseHosts, remainingText } from '../core/focus.ts'
 import { hintLabels } from '../core/hints.ts'
-import { EXTRACT_TEXT, linkHintsScript, OPENSEARCH, PICKER, READER, PIP, READ_ALOUD, REGION, markAtScript, markPassagesScript, markTopsScript, scrollPassageScript, SELECTION_CONTEXT, unmarkScript } from './pagescripts.ts'
+import { EXTRACT_TEXT, linkHintsScript, OPENSEARCH, PICKER, READER, PIP, READ_ALOUD, REGION, markAtScript, markPassagesScript, markTopsScript, scrollPassageScript, SELECTION_CONTEXT, unmarkScript, markAreasScript, seekScript, VIDEO_TIME } from './pagescripts.ts'
 import { apiCommands, canRunViaApi } from '../core/apicommands.ts'
 import { gestureTarget } from '../core/gestures.ts'
 import { suggestKey, templateFromOpenSearch, withBuiltinKeywords } from '../core/keywords.ts'
@@ -305,7 +308,7 @@ function iconVariant(): string { const i = config.appearance.icon; return i === 
 // folder. Written once per colour; the shortcuts keep the same path and only its content changes.
 let shortcutIconVariant = ''
 function syncShortcutIcon(): void {
-  if (!app.isPackaged || process.platform !== 'win32') return
+  if (!app.isPackaged || process.platform !== 'win32' || process.env.GUS_TEST_PORT) return // tests leave the person's shortcuts alone
   const local = process.env.LOCALAPPDATA
   const variant = iconVariant()
   if (!local || shortcutIconVariant === variant) return
@@ -655,23 +658,179 @@ function applySiteRules(wc: Electron.WebContents): void {
   } catch { /* debugger may already be attached (e.g. DevTools) */ }
   const jump = () => {
     if (!passageWanted || passageWanted.url !== normalizePageKey(url) || wc.isDestroyed()) return
-    void wc.executeJavaScript(scrollPassageScript(passageWanted.id), true).then((found) => { if (found) passageWanted = null }).catch(() => {})
+    void goToNote(wc, passageWanted.id).then((found) => { if (found) passageWanted = null })
   }
   void markPage(wc, url).then(jump)
   setTimeout(() => { if (!wc.isDestroyed() && wc.getURL() === url) void markPage(wc, url).then(jump) }, 1500) // text that a script brings in later
 }
-// A PDF gets our own view; its text arrives page by page, the marks follow once it is there.
-function showPdf(wc: Electron.WebContents): Promise<boolean> {
-  const shown = showPdfView(wc, pdfDark(), config.appearance.language === 'en')
-  void shown.then(async (yes) => {
-    if (!yes) return
-    const url = wc.getURL()
-    await pdfTextReady(wc)
-    if (wc.isDestroyed()) return
+// PDFs and pictures get our own view. true: the shell puts the notebook and the margin notes beside it right away.
+async function showDocument(wc: Electron.WebContents): Promise<boolean> {
+  const en = config.appearance.language === 'en'
+  const url = wc.getURL()
+  if (await showPdfView(wc, pdfDark(), en)) {
+    void afterPdf(wc, url)
+    return true
+  }
+  const picture = await showImageView(wc, nativeTheme.shouldUseDarkColors, en, process.platform === 'win32')
+  if (!picture) return false
+  setPrint(wc, url, picture.print)
+  void pictureActions(wc, (a) => pictureAction(wc, a))
+  void documentReady(wc, url)
+  return false // the picture alone at first; the notebook comes when its menu is unfolded
+}
+async function afterPdf(wc: Electron.WebContents, url: string): Promise<void> {
+  await pdfTextReady(wc)
+  if (wc.isDestroyed() || wc.getURL() !== url) return
+  const print = await pdfPrint(wc)
+  if (typeof print === 'string') setPrint(wc, url, print)
+  await documentReady(wc, url)
+  // Scanned pages get the text that Windows reads in them, so passages can be marked there too.
+  const blank = await pdfBlankPages(wc)
+  let added = false
+  for (const n of Array.isArray(blank) && process.platform === 'win32' ? blank.filter((x): x is number => Number.isInteger(x)).slice(0, 40) : []) {
+    const image = await pdfPageImage(wc, n)
+    if (wc.isDestroyed() || wc.getURL() !== url) return
+    const read = typeof image === 'string' && image.startsWith('data:image/png;base64,') ? await readPicture(Buffer.from(image.slice(22), 'base64')) : null
+    if (!read || wc.isDestroyed() || wc.getURL() !== url) continue
+    await pdfAddText(wc, n, read.lines)
+    added = true
+  }
+  if (added) await documentReady(wc, url)
+}
+async function documentReady(wc: Electron.WebContents, url: string): Promise<void> {
+  if (wc.isDestroyed() || wc.getURL() !== url) return
+  const print = printOf(wc, url)
+  if (print) {
+    const stamped = stampPrint(notes, url, print)
+    if (stamped !== notes) { notes = stamped; saveNotes() }
+    if (pageNotes(notes, url, print).length) { send('notes-changed'); pushTabs() }
+  }
+  await markPage(wc, url)
+  if (passageWanted && passageWanted.url === normalizePageKey(url) && await goToNote(wc, passageWanted.id)) passageWanted = null
+}
+// The fingerprint of the document a tab shows: notes of another copy of it belong here too.
+const prints = new WeakMap<Electron.WebContents, { url: string; print: string }>()
+const setPrint = (wc: Electron.WebContents, url: string, print: string): void => { if (/^[a-z0-9]{16,64}$/i.test(print)) prints.set(wc, { url: normalizePageKey(url), print }) }
+function printOf(wc: Electron.WebContents | null | undefined, url: string): string | undefined {
+  const p = wc ? prints.get(wc) : undefined
+  return p && p.url === normalizePageKey(url) ? p.print : undefined
+}
+const notesHere = (url: string, wc = tabs.currentWc()) => pageNotes(notes, url, printOf(wc, url))
+
+let sources: Source[] = []
+const rememberSource = (path: string, url: string, title: string): void => {
+  if (noHistoryHosts.some((h) => hostMatches(hostOf(url), h))) return // a site without history leaves no trace here either
+  const next = addSource(sources, path, url, title)
+  if (next !== sources) { sources = next; data.write('sources.json', JSON.stringify(sources)) }
+}
+// Origins are addresses of visited pages: whatever clears history clears them too.
+const forgetSources = (gone: (s: Source) => boolean): void => {
+  const next = sources.filter((s) => !gone(s))
+  if (next.length !== sources.length) { sources = next; data.write('sources.json', JSON.stringify(sources)) }
+}
+/** The page a local file came from, when it was downloaded or captured here. */
+function sourceOfUrl(url: string): Source | undefined {
+  if (!url.startsWith('file:')) return undefined
+  try { return sourceOf(sources, fileURLToPath(url.split('#')[0]!)) } catch { return undefined }
+}
+function openSource(): void {
+  const from = sourceOfUrl(tabs.current()?.url ?? '')
+  if (from) tabs.create(from.url, true); else tell('Zu dieser Datei ist keine Herkunftsseite bekannt')
+}
+
+const pngOf = (dataUrl: string): Buffer | null => (dataUrl.startsWith('data:image/png;base64,') && dataUrl.length < 90_000_000 ? Buffer.from(dataUrl.slice(22), 'base64') : null)
+const copyPicture = (png: Buffer): Promise<void> => clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) })])
+
+// What was asked for in the picture view.
+async function pictureAction(wc: Electron.WebContents, a: Action): Promise<void> {
+  if (a.type === 'menu') { tabs.setBeside(wc, a.open === true); return }
+  const url = wc.getURL()
+  const tab = tabs.current()
+  const priv = !!tab?.priv
+  const title = wc.getTitle()
+  if (a.type === 'area') {
+    const res = addAnchored(notes, url, title, { area: cleanArea(a.area), print: printOf(wc, url) }, Date.now(), priv)
+    if (!res?.note.area) return
+    notes = res.store
+    saveNotes()
     await markPage(wc, url)
-    if (passageWanted && passageWanted.url === normalizePageKey(url) && await wc.executeJavaScript(scrollPassageScript(passageWanted.id), true).catch(() => false)) passageWanted = null
-  })
-  return shown
+    send('notes', buildNotesPayload(res.note.id))
+    return
+  }
+  const png = pngOf(String(a.data))
+  if (!png) return
+  if (a.type === 'copy') { await copyPicture(png).then(() => tell('Bild kopiert'), () => tell('Kopieren fehlgeschlagen')) }
+  else if (a.type === 'save') {
+    const stem = fileSafe(title.replace(/\.[a-z0-9]+$/i, '') || 'Bild')
+    const file = uniquePath(targetDir(config.downloads.dir), `${stem} bearbeitet.png`)
+    try { writeFileSync(file, png) } catch { tell('Bild nicht gespeichert: Der Download-Ordner ist nicht beschreibbar'); return }
+    const from = sourceOfUrl(url) ?? { url, title }
+    if (!priv) rememberSource(file, from.url, from.title)
+    savedToast(file)
+  } else if (a.type === 'ocr') await copyText(png)
+  else if (a.type === 'note') notePicture(nativeImage.createFromBuffer(png), sourceOfUrl(url) ?? { url, title }, priv)
+}
+/** A picture becomes part of the plain note of the page it belongs to. */
+function notePicture(img: Electron.NativeImage, from: { url: string; title: string }, priv: boolean): void {
+  const name = storeImage(img)
+  if (!name) { tell('Dieses Bild lässt sich nicht in eine Notiz legen'); return }
+  appendToPageNote(from, imageLine(name), priv)
+  tell('Bild liegt in der Notiz zur Seite')
+}
+function appendToPageNote(from: { url: string; title: string }, line: string, priv: boolean): void {
+  const url = normalizePageKey(from.url)
+  const prev = url ? notes.notes.find((n) => n.url === url && !n.quote && !n.area && n.time === undefined) : undefined
+  const r = putNote(notes, { id: prev?.id ?? newNoteId(Date.now()), text: prev?.text ? `${prev.text}\n${line}` : line, ...(url ? { url, title: prev?.title ?? from.title } : {}), local: priv || undefined }, Date.now())
+  notes = r.store
+  saveNotes()
+  send('notes-changed')
+}
+async function copyText(png: Buffer): Promise<void> {
+  tell('Lese den Text im Bild …')
+  const read = await readPicture(png)
+  if (read?.text) copied(read.text, 'Text aus dem Bild kopiert')
+  else tell(read ? 'Im Bild steht kein lesbarer Text' : 'Texterkennung von Windows ist nicht verfügbar')
+}
+// Right click on a picture in a page.
+async function imageCommand(wc: Electron.WebContents, what: 'note' | 'ocr', src: string): Promise<void> {
+  const url = wc.getURL()
+  const tab = tabs.current()
+  // only a page from this disk may point at a file on it: a web page must not get one read into a note or the clipboard
+  const got = src.startsWith('file:') && !url.startsWith('file:') ? null : await fileBytes(wc, src)
+  const png = got ? await asPng(wc, got) : null
+  if (!png) { tell('Dieses Bild lässt sich nicht lesen'); return }
+  if (what === 'ocr') await copyText(png)
+  else notePicture(nativeImage.createFromBuffer(png), sourceOfUrl(url) ?? { url, title: tab?.title ?? '' }, !!tab?.priv)
+}
+function taskFromSelection(wc: Electron.WebContents, text: string): void {
+  const cur = tabs.current()
+  const line = text.replace(/\s+/g, ' ').trim().slice(0, 300)
+  if (!line) return
+  appendToPageNote({ url: wc.getURL(), title: cur?.title ?? '' }, `- [ ] ${line}`, !!cur?.priv)
+  tell('Als Aufgabe gemerkt')
+}
+// The moment of a video becomes a note.
+async function videoNote(wc: Electron.WebContents): Promise<void> {
+  const cur = tabs.current()
+  const url = wc.getURL()
+  let time = -1
+  for (const frame of wc.mainFrame.framesInSubtree) {
+    time = Number(await frame.executeJavaScript(VIDEO_TIME).catch(() => -1))
+    if (time >= 0) break
+  }
+  const res = time >= 0 ? addAnchored(notes, url, cur?.title ?? '', { time }, Date.now(), !!cur?.priv) : null
+  if (!res) { tell('Hier läuft kein Video'); return }
+  notes = res.store
+  saveNotes()
+  send('notes', buildNotesPayload(res.note.id))
+}
+/** To the passage, box or moment of a note. false: not there (yet). */
+async function goToNote(wc: Electron.WebContents, id: string): Promise<boolean> {
+  const n = notes.notes.find((x) => x.id === id)
+  if (!n || wc.isDestroyed()) return false
+  if (n.time === undefined) return !!await wc.executeJavaScript(scrollPassageScript(id), true).catch(() => false)
+  for (const frame of wc.mainFrame.framesInSubtree) if (await frame.executeJavaScript(seekScript(n.time), true).catch(() => false)) return true
+  return false
 }
 
 function buildSiteInfo(): SiteInfoState | null {
@@ -708,16 +867,20 @@ function buildNotesPayload(focus?: string): NotesPayload {
   return {
     url: normalizePageKey(url),
     title: cur?.customTitle || cur?.title || hostOf(url) || 'Notizen',
-    notes: pageNotes(notes, url),
+    notes: notesHere(url),
     ...(focus ? { focus } : {}),
   }
 }
 let passageWanted: { id: string; url: string } | null = null // where to scroll once that page is there
-const marksOf = (url: string) => pageNotes(notes, url).flatMap((n) => (n.quote ? [{ id: n.id, quote: n.quote, prefix: n.prefix, suffix: n.suffix }] : []))
+const marksOf = (url: string, wc?: Electron.WebContents) => notesHere(url, wc).flatMap((n) => (n.quote ? [{ id: n.id, quote: n.quote, prefix: n.prefix, suffix: n.suffix }] : []))
+const areasOf = (url: string, wc?: Electron.WebContents) => notesHere(url, wc).flatMap((n) => (n.area ? [{ id: n.id, area: n.area }] : []))
 async function markPage(wc: Electron.WebContents, url = wc.getURL()): Promise<void> {
-  const marks = marksOf(url)
-  if (!marks.length || wc.isDestroyed()) return
-  await wc.executeJavaScript(markPassagesScript(marks), true).catch(() => {})
+  if (wc.isDestroyed()) return
+  const marks = marksOf(url, wc)
+  const areas = areasOf(url, wc)
+  if (!marks.length && !areas.length) return
+  if (areas.length) await wc.executeJavaScript(markAreasScript(areas), true).catch(() => {})
+  if (marks.length) await wc.executeJavaScript(markPassagesScript(marks), true).catch(() => {})
   send('notes-changed') // margin notes beside the page find their passages again
 }
 // The selection in a page becomes a note tied to that passage.
@@ -737,21 +900,36 @@ function highlightSelection(wc: Electron.WebContents, text: string, write: boole
 }
 // A picture file goes away with the last note that shows it.
 function dropImages(text: string): void {
-  for (const name of imagesOf(text)) if (!notes.notes.some((n) => n.text.includes(name))) rmSync(data.path(`shots/${name}`), { force: true })
+  for (const name of imagesOf(text)) if (!notes.notes.some((n) => n.text.includes(name))) for (const f of [name, `${name}.txt`]) rmSync(data.path(`shots/${f}`), { force: true })
+}
+// What the recognition reads in a note's picture is kept beside it, for the search only.
+const pictureTexts = new Map<string, string>()
+function pictureText(name: string): string {
+  let text = pictureTexts.get(name)
+  if (text === undefined) {
+    try { text = readFileSync(data.path(`shots/${name}.txt`), 'utf8') } catch { return '' }
+    pictureTexts.set(name, text)
+  }
+  return text
 }
 // Pictures taken out of a note while editing stay until the next start, so undo can bring them back.
 function sweepImages(): void {
   const used = new Set(notes.notes.flatMap((n) => imagesOf(n.text)))
   let files: string[] = []
   try { files = readdirSync(data.path('shots')) } catch { return }
-  for (const f of files) if (!used.has(f)) rmSync(data.path(`shots/${f}`), { force: true })
+  for (const f of files) if (!used.has(f.replace(/\.txt$/, ''))) rmSync(data.path(`shots/${f}`), { force: true })
 }
 // Stores a picture as PNG; the name goes into the note's Markdown.
 function storeImage(img: Electron.NativeImage): string {
   if (img.isEmpty()) return ''
   const name = `${newNoteId(Date.now())}.png`
   mkdirSync(data.path('shots'), { recursive: true })
-  writeFileSync(data.path(`shots/${name}`), (img.getSize().width > 1600 ? img.resize({ width: 1600 }) : img).toPNG())
+  const png = (img.getSize().width > 1600 ? img.resize({ width: 1600 }) : img).toPNG()
+  writeFileSync(data.path(`shots/${name}`), png)
+  void readPicture(png).then((read) => {
+    if (!read?.text || !existsSync(data.path(`shots/${name}`))) return
+    writeFileSync(data.path(`shots/${name}.txt`), read.text)
+  })
   return name
 }
 function openNoteTab(id: string, here = false): void {
@@ -768,7 +946,14 @@ function newNote(): void {
 }
 const collectedRows = (): CollectedRow[] => collected(notes, readLater, (u) => data.bookmarks.all().find((b) => b.u === u)?.t ?? '')
 const writeNotes = () => data.write('notes.json', JSON.stringify(notes))
-const saveNotes = () => { writeNotes(); sync?.kick(); toNotePages('notes-changed') }
+// Notes made on a PDF or picture that is open carry its fingerprint.
+function stampCurrent(): void {
+  const wc = tabs?.currentWc()
+  const url = wc && !wc.isDestroyed() ? wc.getURL() : ''
+  const print = printOf(wc, url)
+  if (print) notes = stampPrint(notes, url, print)
+}
+const saveNotes = () => { stampCurrent(); writeNotes(); sync?.kick(); toNotePages('notes-changed'); pushTabs() } // the address bar counts the page's notes
 const saveSnapshots = () => data.write('snapshots.json', JSON.stringify(snapshots))
 
 function hostOf(url: string): string {
@@ -1325,17 +1510,25 @@ function onKey(input: Electron.Input): boolean {
 // The list of finished downloads (Verlauf > Downloads). Private tabs' downloads are listed too: the file is on disk either way.
 let downloads: Download[] = []
 function recordDownload(d: Download): void {
-  downloads = [d, ...downloads.filter((x) => x.path !== d.path)].slice(0, 200)
+  const { from, ...entry } = d
+  if (from) rememberSource(entry.path, from.url, from.title)
+  downloads = [entry, ...downloads.filter((x) => x.path !== entry.path)].slice(0, 200)
   data.write('downloads.json', JSON.stringify(downloads))
 }
 
 const fileSafe = (s: string) => s.replace(/[^\w.-]/g, '_')
 const stamp = () => new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')
 // A file the user asked for (picture, PDF): the toast can reveal it in the folder.
-function savedToast(file: string): void {
+function savedToast(file: string, open?: { label: string; run: () => void }): void {
   const id = 'saved' + Date.now()
   revealable.set(id, file)
-  toast({ id, text: basename(file), done: true, ok: true, saved: true })
+  if (open) toastActions.set(id, open.run)
+  toast({ id, text: basename(file), done: true, ok: true, saved: true, ...(open ? { open: open.label } : {}) })
+}
+// A screenshot keeps its page as its origin, and the button under it opens the editor.
+function capturedToast(file: string, wc: Electron.WebContents): void {
+  if (!tabs.current()?.priv) rememberSource(file, wc.getURL(), wc.getTitle())
+  savedToast(file, { label: 'Bearbeiten', run: () => { tabs.create(pathToFileURL(file).href, true) } })
 }
 async function exportTo(title: string, name: string, ext: string, produce: (file: string) => string): Promise<void> {
   const r = await dialog.showSaveDialog(win as never, { title, defaultPath: join(app.getPath('downloads'), name), filters: [{ name: ext.toUpperCase(), extensions: [ext] }] })
@@ -1740,9 +1933,9 @@ async function runCommand(id: string): Promise<void> {
     case 'tabs_loud': setScreen('command', '@laut '); return
     case 'tabs_asleep': setScreen('command', '@schlaf '); return
     case 'tabs_dupes': setScreen('command', '@doppelt '); return
-    case 'history_hour': forgetHistory(data.history.removeSince(Date.now() - 3_600_000), 'der letzten Stunde'); return
-    case 'history_today': forgetHistory(data.history.removeSince(new Date().setHours(0, 0, 0, 0)), 'von heute'); return
-    case 'history_site': if (host) forgetHistory(data.history.removeHost(host), `von ${host}`); return
+    case 'history_hour': forgetSources((s) => (s.ts ?? 0) >= Date.now() - 3_600_000); forgetHistory(data.history.removeSince(Date.now() - 3_600_000), 'der letzten Stunde'); return
+    case 'history_today': forgetSources((s) => (s.ts ?? 0) >= new Date().setHours(0, 0, 0, 0)); forgetHistory(data.history.removeSince(new Date().setHours(0, 0, 0, 0)), 'von heute'); return
+    case 'history_site': if (host) { forgetSources((s) => hostOf(s.url) === host); forgetHistory(data.history.removeHost(host), `von ${host}`) } return
     case 'bookmark_all': {
       const sp = tabs.current()?.spaceId
       let n = 0
@@ -1865,7 +2058,7 @@ async function runCommand(id: string): Promise<void> {
         const buf = Buffer.from(res.data, 'base64')
         const file = uniquePath(app.getPath('downloads'), `Gusearch ${fileSafe(host)} voll ${stamp()}.png`)
         writeFileSync(file, buf)
-        savedToast(file)
+        capturedToast(file, wc)
       } catch {
         toast({ id: 'sf' + Date.now(), text: 'Vollbild-Aufnahme fehlgeschlagen', done: true, ok: false })
       } finally {
@@ -2030,7 +2223,7 @@ async function runCommand(id: string): Promise<void> {
     case 'open_profile': void shell.openPath(data.dir); return
     case 'clear_history': {
       if (!await sure('Verlauf löschen?', 'Alle Einträge dieses Profils. Das lässt sich nicht rückgängig machen.', 'Löschen')) return
-      data.history.clear(); data.saveHistory(); sync?.allowDelete('history'); usage = {}; usageDirty = true; saveUsage(); tell('Verlauf gelöscht')
+      data.history.clear(); data.saveHistory(); sync?.allowDelete('history'); usage = {}; usageDirty = true; saveUsage(); forgetSources(() => true); tell('Verlauf gelöscht')
       return
     }
     case 'clear_data': { // cookies and cache only: a wider wipe would also take the extensions' own storage
@@ -2073,7 +2266,7 @@ async function runCommand(id: string): Promise<void> {
       const file = uniquePath(app.getPath('downloads'), `Gusearch ${fileSafe(host || 'Datei')} ${stamp()}.png`)
       try { writeFileSync(file, img.toPNG()) } catch { tell('Bild nicht gespeichert: Der Download-Ordner ist nicht beschreibbar'); return }
       void clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(img.toPNG())], { type: 'image/png' }) })]).catch(() => {}) // the file is saved either way
-      savedToast(file)
+      capturedToast(file, wc)
       return
     }
     case 'screenshot_region': {
@@ -2085,9 +2278,11 @@ async function runCommand(id: string): Promise<void> {
       const file = uniquePath(app.getPath('downloads'), `Gusearch ${fileSafe(host)} Ausschnitt ${stamp()}.png`)
       writeFileSync(file, img.toPNG())
       void clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(img.toPNG())], { type: 'image/png' }) })]).catch(() => {})
-      savedToast(file)
+      capturedToast(file, wc)
       return
     }
+    case 'video_note': { if (wc) await videoNote(wc); return }
+    case 'open_source': openSource(); return
     case 'save_pdf': {
       if (!wc) return
       const file = uniquePath(app.getPath('downloads'), `Gusearch ${fileSafe(host || 'Datei')} ${stamp()}.pdf`)
@@ -2330,6 +2525,8 @@ function makeApi(): ApiServer {
     port: () => config.api.port,
     token: apiToken,
     control: () => config.api.allow_control,
+    // never the notes of private tabs or of files on this disk (both are "local")
+    notes: () => (config.api.notes ? notes.notes.filter((n) => !n.local).sort((a, b) => b.updated - a.updated).map(({ id, text, url, title, quote, updated }) => ({ id, text, url, title, quote, updated })) : null),
     tabs: () => readNormal(() => tabs.list().filter((t) => !t.priv).map((t) => ({ id: t.id, url: t.url, title: t.customTitle || t.title, active: t.id === tabs.active, sleeping: t.sleeping, space: ws.spaces.find((s) => s.id === t.spaceId)?.name ?? '' }))),
     open: (url, active) => inNormalWindow(() => { const id = tabs.create(url, active); if (!active) tabs.ensureView(id); if (active && screen !== 'browse') setScreen('browse'); return id }),
     activate: (id) => readNormal(() => { if (!normal(id)) return false; tabs.activate(id); if (screen !== 'browse') setScreen('browse'); return true }),
@@ -2612,7 +2809,7 @@ function registerIpc(): void {
     const kb = w && !w.isDestroyed() ? app.getAppMetrics().find((m) => m.pid === w.getOSProcessId())?.memory.workingSetSize : undefined
     return { thumb: thumbs.get(t.id) ?? null, mb: kb ? Math.round(kb / 1024) : null, sleeping: t.sleeping }
   })
-  on('suggest', (q) => str(q, URL_MAX).length > 4096 ? [] : warmUp(str(q, URL_MAX), suggest(str(q, URL_MAX), { tabs: tabs.list().filter((t) => !isOwnPage(t.url)), history: data.history, bookmarks: data.bookmarks, engine: config.search.engine, httpsUpgrade: config.privacy.https_upgrade, recent: config.start.recent, keywords: config.keywords, tabText: tabs.contentMap(), readLater, snoozed, collected: collectedRows(), downloads, memory: String(q).trim().startsWith('%') ? memoryMap() : undefined, now: Date.now() })))
+  on('suggest', (q) => str(q, URL_MAX).length > 4096 ? [] : warmUp(str(q, URL_MAX), suggest(str(q, URL_MAX), { tabs: tabs.list().filter((t) => !isOwnPage(t.url)), history: data.history, bookmarks: data.bookmarks, engine: config.search.engine, httpsUpgrade: config.privacy.https_upgrade, recent: config.start.recent, keywords: config.keywords, tabText: tabs.contentMap(), readLater, snoozed, collected: collectedRows(), pins: tabs.current()?.priv ? [] : ws.pins, downloads, memory: String(q).trim().startsWith('%') ? memoryMap() : undefined, now: Date.now() })))
   on('find:start', (text, matchCase) => { find = { open: true, active: 0, total: 0 }; findCase = matchCase === true; tabs.stopFind(); tabs.find(str(text, 512), true, false, findCase) }) // a new search: Chromium keeps the case rule of a running one
   on('find:next', (fwd) => { const t = tabs.currentWc(); if (t && find.total) t.findInPage('', { forward: fwd !== false, findNext: true, matchCase: findCase }) })
   on('sidebar:hidden', (side) => watchHiddenSide(ui.webContents, side))
@@ -2650,6 +2847,8 @@ function registerIpc(): void {
       ui.webContents.sendInputEvent({ type: 'keyUp', keyCode, modifiers })
     })
     on('test:blank-tab', () => { tabs.create('about:blank', true) }) // the app starts without a tab; tests want one
+    on('test:image', async (what, src) => { const wc = tabs.currentWc(); if (wc) await imageCommand(wc, what === 'ocr' ? 'ocr' : 'note', str(src, 30_000_000)) })
+    on('test:task', (text) => { const wc = tabs.currentWc(); if (wc) taskFromSelection(wc, str(text, 20_000)) })
     on('test:highlight', (text) => { const wc = tabs.currentWc(); if (wc) highlightSelection(wc, str(text, 20_000), false) }) // the context menu is native
     on('test:page-click', (x, y, button) => { // CDP clicks skip before-mouse-event, sendInputEvent goes the way of a real one
       const wc = tabs.currentWc()
@@ -2826,7 +3025,8 @@ function registerIpc(): void {
       : kind === 'download'
         ? downloads.map((d) => ({ url: d.path, title: d.name, ts: d.ts }))
         : data.history.recent(500).map((v) => ({ url: v.u, title: v.t, ts: v.ts }))
-    return rows.filter((r) => `${r.title} ${r.url}`.toLowerCase().includes(q)).slice(0, 100)
+    const found = rows.filter((r) => `${r.title} ${r.url}`.toLowerCase().includes(q)).slice(0, 100)
+    return kind === 'download' ? found : found.map((r) => { const count = pageNotes(notes, r.url).length; return count ? { ...r, notes: count } : r })
   })
   on('collected:list', (query) => {
     const q = str(query, 200).trim().split(/\s+/).filter(Boolean)
@@ -2975,16 +3175,18 @@ function registerIpc(): void {
     ]).popup()
   })
   on('widgets:data', (): WidgetData => {
-    const empty: WidgetData = { private: !!here?.priv, readlater: [], snoozed: [], downloads: [], marks: [], focus: { until: 0, minutes: config.focus.minutes }, screentime: { on: config.privacy.screen_time, total: '', top: [] } }
+    const empty: WidgetData = { private: !!here?.priv, readlater: [], snoozed: [], downloads: [], marks: [], tasks: [], days: [], focus: { until: 0, minutes: config.focus.minutes }, screentime: { on: config.privacy.screen_time, total: '', top: [] } }
     if (empty.private) return empty // nothing personal reaches a private window
     const now = new Date(), day = dayKey(now), seconds = totalOf(usage[day])
     const row = (title: string, url: string, note = hostOf(url).replace(/^www\./, '')): WidgetRow => ({ title: title || displayUrl(url), note, url })
     return {
       ...empty,
-      readlater: readLater.slice(0, 5).map((x) => row(x.t, x.u)),
+      readlater: readLater.slice(0, 5).map((x) => { const count = pageNotes(notes, x.u).length; return row(x.t, x.u, `${hostOf(x.u).replace(/^www\./, '')}${count ? ` · ${count === 1 ? '1 Notiz' : `${count} Notizen`}` : ''}`) }),
       snoozed: [...snoozed].sort((a, b) => a.due - b.due).slice(0, 5).map((x) => row(x.title, x.url, dueLabel(x.due, now))),
       downloads: downloads.slice(0, 5).map((d) => ({ title: d.name, note: existsSync(d.path) ? '' : 'nicht mehr da', path: d.path })),
       marks: notes.notes.filter((n) => n.quote && n.url).sort((a, b) => b.ts - a.ts).slice(0, 3).map((n) => ({ title: n.quote!, note: n.title || displayUrl(n.url!), noteId: n.id })),
+      tasks: openTasks(notes, 8),
+      days: snoozed.map((x) => ({ date: dayKey(new Date(x.due)), title: x.title || displayUrl(x.url), url: x.url })),
       focus: { until: focusUntil, minutes: config.focus.minutes },
       screentime: { on: config.privacy.screen_time, total: seconds < 60 ? '' : formatSpan(seconds), top: seconds < 60 ? [] : topHosts(usage, day, 3).map((x) => ({ title: x.host, note: formatSpan(x.seconds) })) },
     }
@@ -2993,6 +3195,14 @@ function registerIpc(): void {
   on('widgets:store', (values) => {
     const text = JSON.stringify(widgetValues(values))
     if (text !== data.read('widgets.json')) data.write('widgets.json', text)
+  })
+  on('widgets:task-done', (noteId, line, text) => {
+    if (here?.priv) return
+    const next = tickTask(notes, { noteId: str(noteId, 80), line: Number(line) || 0, text: str(text, 50_000) }, Date.now())
+    if (next.notes.every((n, i) => n === notes.notes[i])) return
+    notes = next
+    saveNotes()
+    send('notes-changed')
   })
   on('widgets:read-done', (url) => { if (here?.priv) return; readLater = removeRead(readLater, str(url, 4096)); saveReadLater() })
   // Weather is asked for only by the widget, with a place the user typed. Kept for half an hour; offline the last answer stays.
@@ -3049,7 +3259,7 @@ function registerIpc(): void {
   on('start:clear-image', () => { try { rmSync(data.path('start-bg.jpg'), { force: true }) } catch { /* already gone */ } if (config.start.background === 'image') setConfigValue('start', 'background', 'none'); return startData() })
   on('api:info', () => apiInfo())
   on('api:rotate', () => { data.write('api-token', tokenFrom(randomBytes(32))); return apiInfo() })
-  on('history:clear', () => { data.history.clear(); data.saveHistory(); sync?.allowDelete('history'); usage = {}; usageDirty = true; saveUsage() })
+  on('history:clear', () => { data.history.clear(); data.saveHistory(); sync?.allowDelete('history'); usage = {}; usageDirty = true; saveUsage(); forgetSources(() => true) })
   on('qr:get', () => {
     const t = tabs.current()
     if (!t || !/^https?:/i.test(t.url)) return null
@@ -3064,8 +3274,8 @@ function registerIpc(): void {
     return notes.notes.map((n): NoteRow => {
       const [title = '', ...rest] = plainLines(n.text)
       const image = imagesOf(n.text)[0]
-      const hay = `${n.text} ${n.quote ?? ''} ${n.title ?? ''} ${n.url ?? ''} ${n.folder ?? ''}`.toLowerCase()
-      return { id: n.id, title: (title || n.quote || '').slice(0, 80), preview: rest.join(' ').slice(0, 120), ...(image ? { image } : {}), url: n.url, folder: n.folder, updated: n.updated, hit: words.every((w) => hay.includes(w)) }
+      const hay = `${n.text} ${n.quote ?? ''} ${n.title ?? ''} ${n.url ?? ''} ${n.folder ?? ''} ${imagesOf(n.text).map(pictureText).join(' ')}`.toLowerCase()
+      return { id: n.id, title: (title || n.quote || anchorLabel(n)).slice(0, 80), preview: rest.join(' ').slice(0, 120), ...(image ? { image } : {}), url: n.url, folder: n.folder, updated: n.updated, hit: words.every((w) => hay.includes(w)) }
     })
   })
   on('notes:read', (id) => notes.notes.find((n) => n.id === str(id, 80)) ?? null)
@@ -3098,7 +3308,7 @@ function registerIpc(): void {
     notes = removeNote(notes, n.id)
     saveNotes()
     dropImages(n.text)
-    if (n.quote) void tabs.currentWc()?.executeJavaScript(unmarkScript(n.id), true).catch(() => {})
+    if (n.quote || n.area) void tabs.currentWc()?.executeJavaScript(unmarkScript(n.id), true).catch(() => {})
     tabs.titleOwnPage(noteUrl(n.id), 'Neue Notiz')
   })
   on('notes:copy', (id) => {
@@ -3132,11 +3342,25 @@ function registerIpc(): void {
   on('notes:scroll', (id) => {
     const n = notes.notes.find((x) => x.id === str(id, 80))
     if (!n?.url) return
+    // Another copy of the same document in front (a downloaded PDF): the passage is here, no need to leave.
+    const front = tabs.currentWc()
+    if (n.print && front && !front.isDestroyed() && printOf(front, front.getURL()) === n.print) {
+      if (screen !== 'browse') setScreen('browse')
+      void goToNote(front, n.id)
+      send('notes', buildNotesPayload(n.id))
+      return
+    }
+    // The page (its open tab, if there is one) with the note beside it, at the passage.
+    const here = () => normalizePageKey(tabs.current()?.url ?? '') === n.url
+    if (!here()) {
+      const open = tabs.list().find((t) => normalizePageKey(t.url) === n.url)
+      if (open) tabs.activate(open.id); else tabs.create(n.url, true)
+    }
+    if (screen !== 'browse') setScreen('browse')
     const wc = tabs.currentWc()
-    if (wc && normalizePageKey(wc.getURL()) === n.url) { void wc.executeJavaScript(scrollPassageScript(n.id), true).catch(() => {}); return }
-    passageWanted = n.quote ? { id: n.id, url: n.url } : null
-    tabs.create(n.url, true)
-    setScreen('browse')
+    if (wc && !wc.isLoading() && normalizePageKey(wc.getURL()) === n.url) void goToNote(wc, n.id)
+    else passageWanted = n.quote || n.area || n.time !== undefined ? { id: n.id, url: n.url } : null
+    send('notes', buildNotesPayload(n.id))
   })
   on('notes:new', () => newNote())
   on('notes:open', (id, here) => { const n = str(id, 80); if (cleanNote({ id: n, text: '' })) openNoteTab(n, here === true) })
@@ -3396,7 +3620,7 @@ function openWindow(state: SavedWindow, first: boolean, priv = false): Shell {
     onMainNavigation: (id) => blocker.reset(id),
     onLinkHover: (url, ses) => preconnectOrigin(url, undefined, ses),
     onUrl: (url, wc) => offerExtension(url, wc),
-    onPageReady: (wc) => { applySiteRules(wc); return showPdf(wc) },
+    onPageReady: (wc) => { applySiteRules(wc); return showDocument(wc) },
     onFavicon: (wc, urls, priv) => { if (!priv) { const h = hostOf(wc.getURL()); if (h) void favicons.fetchFor(h, urls, wc.session) } },
     onViewCreated: (wc) => { wc.setWebRTCIPHandlingPolicy(webRtcPolicy()); ext.addTab(wc, w) },
     onActivated: (wc) => { ext.selectTab(wc); denyPendingExcept(wc.id); offerExtension(wc.getURL(), wc) },
@@ -3417,9 +3641,13 @@ function openWindow(state: SavedWindow, first: boolean, priv = false): Shell {
     mouseGestures: () => config.tabs.mouse_gestures,
     onOpenCommand: () => setScreen('command', ''),
     onContextHighlight: highlightSelection,
+    onContextTask: taskFromSelection,
+    onImage: (wc, what, src) => { void imageCommand(wc, what, src) },
+    onVideoNote: (wc) => { void videoNote(wc) },
+    sourceKnown: (url) => !!sourceOfUrl(url),
     // A click on a marked passage opens its note. Read from main with a trusted mouse event: pages get no channel into the browser.
     onPageClick: (wc, x, y) => {
-      if (!marksOf(wc.getURL()).length) return
+      if (!marksOf(wc.getURL(), wc).length && !areasOf(wc.getURL(), wc).length) return
       const zoom = wc.getZoomFactor() || 1
       void wc.executeJavaScript(markAtScript(x / zoom, y / zoom)).then((id: string) => { if (id && notes.notes.some((n) => n.id === id)) send('notes', buildNotesPayload(id)) }).catch(() => {})
     },
@@ -3451,6 +3679,7 @@ function openWindow(state: SavedWindow, first: boolean, priv = false): Shell {
     onKey: (input) => onKey(input) || (!capturing && ext.command(input, tabs.currentWc()!)),
     onFullscreen: (on) => { w.setFullScreen(on); u.setVisible(!on); tabs.setFullscreen(on); fullscreenCorners(w, on) },
     isBookmarked: (u) => data.bookmarks.has(u),
+    noteCount: (u) => notesHere(u).length,
     settingsOpen: () => screen === 'settings' || screen === 'layout', // both replace the page
     restack: () => { restackCorners(w); restackToast(w) },
   }))
@@ -3763,7 +3992,7 @@ function openFromArgv(argv: string[]): void {
 
 // Windows: right-click on the taskbar icon offers the same entries. Only in the installed app (a dev run would point at electron.exe).
 function updateJumpList(): void {
-  if (process.platform !== 'win32' || !app.isPackaged) return
+  if (process.platform !== 'win32' || !app.isPackaged || process.env.GUS_TEST_PORT) return
   try { app.setUserTasks(jumpTasks(ws.spaces, process.execPath)) } catch { /* the shell refused: no jump list */ }
 }
 app.on('window-all-closed', () => app.quit())
@@ -3878,6 +4107,7 @@ app.whenReady().then(async () => {
     if (notes.notes.length) writeNotes()
     sweepImages()
   } catch { notes = emptyNotes(); if (savedNotes) data.write('notes.broken.json', savedNotes) } // no sweep: the pictures may belong to the broken file
+  try { sources = parseSources(JSON.parse(data.read('sources.json') ?? '[]')) } catch { sources = [] }
   try { snapshots = parseSnapshots(JSON.parse(data.read('snapshots.json') ?? '[]')) } catch { snapshots = [] }
   try { usage = parseUsage(JSON.parse(data.read('usage.json') ?? '{}')) } catch { usage = {} }
   favicons = new Favicons(data.dir, (host) => send('favicon', host))
@@ -3943,6 +4173,7 @@ app.whenReady().then(async () => {
         if (wc) void markPage(wc)
         send('notes-changed')
       toNotePages('notes-changed')
+        pushTabs()
       }
       // What was changed here while the pass ran stays; the next pass sends it.
       data.bookmarks.load(keepEdits(before.bookmarks, data.bookmarks.all(), s.bookmarks, (b) => b.u))

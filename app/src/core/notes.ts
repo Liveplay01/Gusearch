@@ -10,9 +10,14 @@ export type Note = {
   quote?: string // the passage on the page, with the text around it to find it again
   prefix?: string
   suffix?: string
+  area?: Area // a part of a picture, instead of a passage
+  time?: number // seconds into the page's video
+  print?: string // fingerprint of the document: its notes follow a downloaded or renamed copy
   folder?: string // a folder exists as long as a note is in it
   local?: boolean // made in a private tab: never synced
 }
+/** Left, top, width, height as parts of the picture, 0 to 1. */
+export type Area = [number, number, number, number]
 export type NotesStore = { notes: Note[] }
 export type Passage = { quote: string; prefix?: string; suffix?: string }
 
@@ -23,7 +28,24 @@ const QUOTE_MAX = 4000 // a few paragraphs: a shorter cut would mark only the st
 
 export const emptyNotes = (): NotesStore => ({ notes: [] })
 export const newNoteId = (now: number): string => `n${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`
-export const isEmptyNote = (n: Note): boolean => !n.text.trim() && !n.quote
+export const isEmptyNote = (n: Note): boolean => !n.text.trim() && !n.quote && !n.area && n.time === undefined
+
+export function cleanArea(raw: unknown): Area | undefined {
+  if (!Array.isArray(raw) || raw.length !== 4 || !raw.every((v) => typeof v === 'number' && Number.isFinite(v))) return undefined
+  const [x, y, w, h] = raw as Area
+  const cut = (v: number) => Math.min(1, Math.max(0, v))
+  const out: Area = [cut(x), cut(y), Math.min(cut(w), 1 - cut(x)), Math.min(cut(h), 1 - cut(y))]
+  return out[2] > 0 && out[3] > 0 ? out : undefined
+}
+/** 754 → "12:34", 3754 → "1:02:34". */
+export function clock(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds))
+  const mm = String(Math.floor(s / 60) % 60)
+  const ss = String(s % 60).padStart(2, '0')
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${mm.padStart(2, '0')}:${ss}` : `${mm}:${ss}`
+}
+/** What a note without words is called after what it hangs on. */
+export const anchorLabel = (n: Note): string => (n.time !== undefined ? `▶ ${clock(n.time)}` : n.area ? 'Bildstelle' : '')
 export const imagesOf = (text: string): string[] => [...text.matchAll(IMAGE)].map((m) => m[1]!)
 export const imageLine = (name: string): string => `![](gusimg:${name})`
 
@@ -58,6 +80,9 @@ export function cleanNote(raw: unknown): Note | null {
     quote,
     prefix: quote ? str(o.prefix, 40) : undefined,
     suffix: quote ? str(o.suffix, 40) : undefined,
+    area: cleanArea(o.area),
+    time: typeof o.time === 'number' && Number.isFinite(o.time) && o.time >= 0 ? Math.floor(o.time) : undefined,
+    print: typeof o.print === 'string' && /^[a-z0-9]{16,64}$/i.test(o.print) ? o.print : undefined,
     folder: str(typeof o.folder === 'string' ? o.folder.trim() : '', 60),
     local: o.local === true || url.startsWith('file:') || undefined, // a path on this disk means nothing elsewhere, and says a lot
   }
@@ -91,9 +116,50 @@ export function addQuote(s: NotesStore, url: string, title: string, p: Passage, 
   return r.note ? { store: r.store, note: r.note } : null
 }
 
-export function pageNotes(s: NotesStore, url: string): Note[] {
+export function pageNotes(s: NotesStore, url: string, print?: string): Note[] {
   const key = normalizePageKey(url)
-  return key ? s.notes.filter((n) => n.url === key).sort((a, b) => a.ts - b.ts) : []
+  return key ? s.notes.filter((n) => n.url === key || (!!print && n.print === print)).sort((a, b) => a.ts - b.ts) : []
+}
+
+/** Gives the notes of a document its fingerprint. Not a change of the note: `updated` stays. */
+export function stampPrint(s: NotesStore, url: string, print: string): NotesStore {
+  const key = normalizePageKey(url)
+  if (!key || !s.notes.some((n) => n.url === key && !n.print)) return s
+  return { notes: s.notes.map((n) => (n.url === key && !n.print ? cleanNote({ ...n, print })! : n)) }
+}
+
+/** A note on a part of a picture or a moment of a video. */
+export function addAnchored(s: NotesStore, url: string, title: string, at: { area?: Area; time?: number; print?: string }, now: number, local = false): { store: NotesStore; note: Note } | null {
+  const key = normalizePageKey(url)
+  if (!key) return null
+  const r = putNote(s, { id: newNoteId(now), text: '', url: key, title, ...at, local }, now)
+  return r.note ? { store: r.store, note: r.note } : null
+}
+
+const BOX = /^(\s*[-*+]\s+\[)( |x|X)(\]\s+)(.*)$/
+export type NoteTask = { noteId: string; line: number; text: string }
+/** The open check boxes of all notes, the note changed last first. */
+export function openTasks(s: NotesStore, limit = 50): NoteTask[] {
+  const out: NoteTask[] = []
+  for (const n of [...s.notes].sort((a, b) => b.updated - a.updated)) {
+    n.text.split('\n').forEach((l, line) => {
+      const m = BOX.exec(l)
+      const text = m && m[2] === ' ' ? plainLines(l)[0] : undefined
+      if (text && out.length < limit) out.push({ noteId: n.id, line, text })
+    })
+  }
+  return out
+}
+/** Ticks one box. The line number must still hold that task: the note may have changed since the list was drawn. */
+export function tickTask(s: NotesStore, task: NoteTask, now: number): NotesStore {
+  return { notes: s.notes.map((n) => {
+    if (n.id !== task.noteId) return n
+    const lines = n.text.split('\n')
+    const at = plainLines(lines[task.line] ?? '')[0] === task.text && BOX.test(lines[task.line]!) ? task.line : lines.findIndex((l) => BOX.test(l) && plainLines(l)[0] === task.text)
+    if (at < 0) return n
+    lines[at] = lines[at]!.replace(BOX, '$1x$3$4')
+    return { ...n, text: lines.join('\n'), updated: now }
+  }) }
 }
 
 /** Moving counts as a change, so it reaches other devices. */
@@ -112,13 +178,13 @@ const plainLine = (l: string): string => l
   .trim()
 
 export const plainLines = (text: string): string[] => text.split('\n').map(plainLine).filter(Boolean)
-export const noteTitle = (n: Note): string => (plainLines(n.text)[0] ?? n.quote ?? '').slice(0, 80)
+export const noteTitle = (n: Note): string => (plainLines(n.text)[0] ?? n.quote ?? anchorLabel(n)).slice(0, 80)
 
 /** A note as a Markdown file of its own: passage as a quote, the text, the page it belongs to. `picture` gives the link for an image, without it images are left out. */
 export function noteMarkdown(n: Note, picture?: (name: string) => string): string {
   const text = n.text.replace(IMAGE, (_, name: string) => (picture ? `![](${picture(name)})` : '')).trim()
   const source = n.url ? `[${(n.title || n.url).replace(/[[\]]/g, '')}](<${n.url}>)` : ''
-  return [n.quote ? `> ${n.quote}` : '', text, source].filter(Boolean).join('\n\n') + '\n'
+  return [n.quote ? `> ${n.quote}` : anchorLabel(n), text, source].filter(Boolean).join('\n\n') + '\n'
 }
 
 /** The note's first line as a file name Windows accepts, without extension. */

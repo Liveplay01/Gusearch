@@ -100,6 +100,7 @@ export async function show(o: Options): Promise<boolean> {
   let pdf: PDFDocumentProxy
   try { pdf = await load() } catch (e) { console.warn('pdf view:', e); return false }
 
+  documentPrint = pdf.fingerprints[0] ?? ''
   const root = el('main', { id: 'gus-pdf' })
   for (let n = 1; n <= pdf.numPages; n++) {
     const page = await pdf.getPage(n)
@@ -209,12 +210,45 @@ export async function show(o: Options): Promise<boolean> {
     for (const p of pages) {
       const layer = el('div', { className: 'textLayer' })
       p.box.append(layer)
-      await new TextLayer({ textContentSource: await p.page.getTextContent(), container: layer, viewport: p.page.getViewport({ scale: 1 }) }).render()
+      const content = await p.page.getTextContent()
+      if (!content.items.some((i) => 'str' in i && i.str.trim())) blank.push(p.n)
+      await new TextLayer({ textContentSource: content, container: layer, viewport: p.page.getViewport({ scale: 1 }) }).render()
       layer.append(el('div', { className: 'endOfContent' }))
       await links(pdf, p, jump)
     }
   })().catch((e) => console.warn('pdf text:', e))
   return true
+}
+
+let documentPrint = ''
+export const print = (): string => documentPrint
+
+// Scanned documents: a page without text gets the words the recognition reads in its picture, invisible like real text.
+const blank: number[] = []
+export const blankPages = (): number[] => blank.slice(0, 40)
+
+export async function pageImage(n: number): Promise<string> {
+  const p = pages[n - 1]
+  if (!p) return ''
+  const viewport = p.page.getViewport({ scale: 2 })
+  const canvas = el('canvas', { width: Math.floor(viewport.width), height: Math.floor(viewport.height) })
+  await p.page.render({ canvas, viewport }).promise
+  return canvas.toDataURL('image/png')
+}
+
+export function addText(n: number, lines: { t: string; x: number; y: number; w: number; h: number }[][]): void {
+  const p = pages[n - 1]
+  const layer = p?.box.querySelector('.textLayer')
+  if (!layer) return
+  const height = p!.page.getViewport({ scale: 1 }).height
+  const measure = el('canvas').getContext('2d')!
+  for (const words of lines) for (const w of words) {
+    const span = el('span', { textContent: `${w.t} ` })
+    const size = w.h * height
+    measure.font = `${size}px sans-serif`
+    span.style.cssText = `left:${w.x * 100}%;top:${w.y * 100}%;font-family:sans-serif;font-size:calc(var(--total-scale-factor) * ${size}px);transform:scaleX(${(w.w * p!.w) / Math.max(1, measure.measureText(w.t).width)})`
+    layer.insertBefore(span, layer.querySelector('.endOfContent'))
+  }
 }
 
 /** Done when every page has its text. */

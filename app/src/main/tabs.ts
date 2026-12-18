@@ -73,6 +73,10 @@ export type TabHost = {
   runGesture?: (id: string) => void
   onOpenCommand?: () => void
   onContextHighlight?: (wc: WebContents, text: string, write: boolean) => void
+  onContextTask?: (wc: WebContents, text: string) => void
+  onImage?: (wc: WebContents, what: 'note' | 'ocr', src: string) => void
+  onVideoNote?: (wc: WebContents) => void
+  sourceKnown?: (url: string) => boolean // a local file that was downloaded or captured here
   onPageClick?: (wc: WebContents, x: number, y: number) => void
   onPopupBlocked?: () => void
   /** Entries extensions add to a page's right-click menu. */
@@ -98,6 +102,7 @@ export type TabHost = {
   onKey: (input: Electron.Input, source: WebContents) => boolean
   onFullscreen: (on: boolean) => void
   isBookmarked: (url: string) => boolean
+  noteCount?: (url: string) => number
   settingsOpen: () => boolean
   restack?: () => void // views that float above the page go back on top
   cardRadius?: () => number // corners of the floating preview card, from appearance.tab_radius
@@ -164,6 +169,7 @@ export class TabManager {
       canBack: !!wc && wc.navigationHistory.canGoBack(),
       canForward: !!wc && wc.navigationHistory.canGoForward(),
       bookmarked: !!t && this.h.isBookmarked(t.url),
+      notes: t ? this.h.noteCount?.(t.url) ?? 0 : 0,
       zoom: wc ? Math.round(wc.getZoomFactor() * 100) : 100,
       blocked: wc ? this.h.blockedCount?.(wc.id) ?? 0 : 0,
       split: this.pair,
@@ -200,6 +206,14 @@ export class TabManager {
     this.active = null
     this.h.onFind({ open: false, active: 0, total: 0 })
     this.syncVisibility()
+    this.h.onChange()
+  }
+
+  /** The notebook and the margin notes beside the document in this tab (PDF: always, picture: once unfolded). */
+  setBeside(wc: WebContents, on: boolean): void {
+    const t = [...this.tabs.values()].find((x) => x.view?.webContents === wc)
+    if (!t || !!t.pdf === on) return
+    t.pdf = on || undefined
     this.h.onChange()
   }
 
@@ -592,7 +606,7 @@ export class TabManager {
           if (!priv) out.push({ label: `"${short}" privat suchen`, click: () => this.create(this.h.engine(searchSpace).template.replace('%s', encodeURIComponent(sel)), false, '', { priv: true }) })
         }
         // notes also work in local files; a link to a passage only on the web
-        if (page || /^file:/i.test(url)) out.push(sep, { label: 'Textstelle markieren', click: () => this.h.onContextHighlight?.(wc, sel, false) }, { label: 'Notiz zur Textstelle', click: () => this.h.onContextHighlight?.(wc, sel, true) })
+        if (page || /^file:/i.test(url)) out.push(sep, { label: 'Textstelle markieren', click: () => this.h.onContextHighlight?.(wc, sel, false) }, { label: 'Notiz zur Textstelle', click: () => this.h.onContextHighlight?.(wc, sel, true) }, { label: 'Als Aufgabe merken', click: () => this.h.onContextTask?.(wc, sel) })
         if (page) out.push({ label: 'Link zu dieser Textstelle kopieren', click: () => { const l = textFragmentUrl(url, sel); if (l) copy(l, 'Link zur Textstelle kopiert')(); else this.h.say?.('Für diese Stelle lässt sich kein Link bilden') } })
         return out
       },
@@ -607,6 +621,9 @@ export class TabManager {
       image: () => [
         { label: 'Bild in neuem Tab öffnen', click: () => this.create(p.srcURL, true, '', { afterTabId: parentId, link: true }) },
         { label: 'Bild kopieren', click: () => { wc.copyImageAt(p.x, p.y); this.h.say?.('Bild kopiert') } },
+        ...(/^https?:/i.test(p.srcURL) || (/^file:/i.test(p.srcURL) && /^file:/i.test(url)) ? [{ label: 'Bild bearbeiten', click: () => this.create(p.srcURL, true, '', { afterTabId: parentId, link: true }) }] : []),
+        { label: 'Bild zur Notiz', click: () => this.h.onImage?.(wc, 'note', p.srcURL) },
+        ...(process.platform === 'win32' ? [{ label: 'Text aus Bild kopieren', click: () => this.h.onImage?.(wc, 'ocr', p.srcURL) }] : []),
         { label: 'Bild speichern', click: () => wc.downloadURL(p.srcURL) },
         { label: 'Bildadresse kopieren', click: copy(p.srcURL, 'Bildadresse kopiert') },
       ],
@@ -615,6 +632,7 @@ export class TabManager {
         { label: 'Geschwindigkeit', submenu: [0.5, 0.75, 1, 1.25, 1.5, 2].map((r) => ({ label: `${r}×`, click: media(`m.playbackRate=${r}`) })) },
         { label: 'Wiederholen', type: 'checkbox', checked: !!p.mediaFlags.isLooping, click: media('m.loop=!m.loop') },
         { label: p.mediaType === 'video' ? 'Video-Adresse kopieren' : 'Audio-Adresse kopieren', click: copy(p.srcURL, 'Adresse kopiert') },
+        ...(p.mediaType === 'video' ? [{ label: 'Notiz an dieser Videostelle', click: () => this.h.onVideoNote?.(wc) }] : []),
         { label: 'Medium speichern', click: () => wc.downloadURL(p.srcURL) },
         ...(p.mediaType === 'video' ? [{ label: 'Bild-in-Bild', click: () => { void wc.executeJavaScript(PIP, true).catch(() => {}) } }] : []),
       ],
@@ -627,6 +645,7 @@ export class TabManager {
       page: () => [
         { label: this.h.isBookmarked(url) ? 'Lesezeichen entfernen' : 'Lesezeichen setzen', enabled: page, click: () => this.h.runAction?.('bookmark') },
         { label: 'Adresse kopieren', click: copy(url, 'Adresse kopiert') },
+        ...(this.h.sourceKnown?.(url) ? [{ label: 'Herkunft öffnen', click: cmd('open_source') }] : []),
         { label: 'Seite speichern unter …', enabled: page, click: () => this.h.runAction?.('save_page') },
         { label: 'Drucken …', click: () => (this.h.print ? this.h.print(wc) : wc.print()) },
       ],

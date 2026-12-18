@@ -191,8 +191,8 @@ test('failed load: the retry button answers at once; offline and online say so; 
   await until(async () => (await h.tabs()).length === 1, 'one tab')
   await h.go('http://127.0.0.1:59999/nope')
   await until(() => ev(() => !document.getElementById('fail').hidden), 'error panel')
-  await h.ui.click('#fail-retry')
-  assert.equal(await ev(() => document.getElementById('fail-retry').textContent), 'Lädt …')
+  // read in the same moment as the click: a refused port fails again within a few dozen milliseconds
+  assert.equal(await ev(() => { const b = document.getElementById('fail-retry'); b.click(); return b.textContent }), 'Lädt …')
   await until(() => ev(() => document.getElementById('fail-retry').textContent === 'Erneut versuchen'), 'button back')
   await ev(() => window.dispatchEvent(new Event('offline')))
   assert.match(await ev(() => document.getElementById('toast-text').textContent), /Netzwerk meldet offline/)

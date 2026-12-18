@@ -28,9 +28,9 @@ test('settings show one page at a time', async () => {
   await h.ui.click('#btn-settings')
   await until(async () => (await h.screen()) === 'settings', 'settings')
   const visible = () => h.ui.evaluate(() => [...document.querySelectorAll('#s-main > section')].filter((s) => s.offsetParent).map((s) => s.id))
-  assert.deepEqual(await visible(), ['s-suche', 's-language', 's-start'])
+  assert.deepEqual(await visible(), ['s-suche', 's-start', 's-language'])
   await h.ui.click('[data-page-go="tabs"]')
-  assert.deepEqual(await visible(), ['s-tabs', 's-spaces'])
+  assert.deepEqual(await visible(), ['s-tabs', 's-sleep', 's-spaces'])
   await h.ui.click('[data-page-go="erweiterungen"]')
   assert.deepEqual(await visible(), ['s-erweiterungen', 's-api'])
   assert.equal(await h.ui.locator('[data-page-go="erweiterungen"]').getAttribute('aria-current'), 'page')
@@ -53,15 +53,16 @@ test('settings are a tab: switching away keeps it, coming back shows it, the gea
 
 test('about page: version, update state and the real default-browser status', async () => {
   await h.ui.click('[data-page-go="ueber"]')
-  assert.deepEqual(await h.ui.evaluate(() => [...document.querySelectorAll('#s-main > section')].filter((s) => s.offsetParent).map((s) => s.id)), ['s-anpassen', 's-ueber'])
+  assert.deepEqual(await h.ui.evaluate(() => [...document.querySelectorAll('#s-main > section')].filter((s) => s.offsetParent).map((s) => s.id)), ['s-ueber', 's-anpassen'])
   assert.match(await h.ui.locator('#about-version').textContent(), /^Version \d+\.\d+\.\d+/)
   const upd = await h.ui.evaluate(() => window.gus.invoke('update:state'))
   assert.equal(upd.current, upd.current.match(/^\d+\.\d+\.\d+/)?.[0])
-  assert.equal(upd.packaged, false)
+  const built = !!process.env.GUS_E2E_EXE // the same tests run against a built app
+  assert.equal(upd.packaged, built)
   assert.equal(await h.ui.locator('#update-install').isVisible(), false)
   const def = await h.ui.evaluate(() => window.gus.invoke('default:status'))
   assert.equal(def.platform, process.platform)
-  assert.equal(def.canSet, false, 'only an installed build can send Windows to its settings')
+  assert.equal(def.canSet, built, 'only an installed build can send Windows to its settings')
   assert.match(await h.ui.locator('#default-msg').textContent(), /installierte Version|Standardbrowser|Windows kennt/)
 })
 

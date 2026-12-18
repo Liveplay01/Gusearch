@@ -24,6 +24,8 @@ function extractSnippet(text: string, words: string[]): string | undefined {
   return (start > 0 ? '…' : '') + text.slice(start, end).trim() + (end < text.length ? '…' : '')
 }
 
+const keptRow = (c: CollectedRow): Suggestion => ({ kind: 'note', title: c.title, url: c.url, snippet: snippetOf(c), ...(c.noteId ? { noteId: c.noteId } : {}) })
+
 /** Finished downloads whose file name contains every word. Enter shows the file in its folder ("dl:<path>"). */
 function matchDownloads(list: { name: string; path: string; ts: number }[] | undefined, words: string[], n: number): Suggestion[] {
   if (!list || !words.length) return []
@@ -50,7 +52,7 @@ export function duplicateTabIds(tabs: TabInfo[]): Set<number> {
 
 export function suggest(
   query: string,
-  src: { tabs: TabInfo[]; history: History; bookmarks: Bookmarks; engine: string; httpsUpgrade: boolean; recent?: boolean; keywords?: Keyword[]; tabText?: Record<number, string>; readLater?: ReadItem[]; snoozed?: Snoozed[]; collected?: CollectedRow[]; downloads?: { name: string; path: string; ts: number }[]; memory?: Record<number, number>; now: number },
+  src: { tabs: TabInfo[]; history: History; bookmarks: Bookmarks; engine: string; httpsUpgrade: boolean; recent?: boolean; keywords?: Keyword[]; tabText?: Record<number, string>; readLater?: ReadItem[]; snoozed?: Snoozed[]; collected?: CollectedRow[]; pins?: { id: string; url: string; title: string }[]; downloads?: { name: string; path: string; ts: number }[]; memory?: Record<number, number>; now: number },
 ): Suggestion[] {
   const q = query.trim()
   if (q.startsWith('>')) return findCommands(q.slice(1)).map((c) => ({ kind: 'command' as const, title: c.label, url: c.id }))
@@ -61,7 +63,10 @@ export function suggest(
     return (src.readLater ?? [])
       .filter((r) => foldAll(`${r.t} ${r.u}`, words))
       .slice(0, 12)
-      .map((r) => ({ kind: 'command' as const, title: r.t || r.u, url: `read:${r.u}`, snippet: displayUrl(r.u) }))
+      .map((r) => {
+        const count = (src.collected ?? []).filter((c) => c.kind !== 'read' && c.url === r.u).length
+        return { kind: 'command' as const, title: r.t || r.u, url: `read:${r.u}`, snippet: count ? `${displayUrl(r.u)} · ${count === 1 ? '1 Notiz' : `${count} Notizen`}` : displayUrl(r.u) }
+      })
   }
 
   // "! <query>": snoozed tabs, soonest first. Enter brings the page back now.
@@ -111,7 +116,7 @@ export function suggest(
       })
       .slice(0, 12)
     // what the user kept on purpose (highlights, notes, reading list) is searched along with the open tabs
-    const kept: Suggestion[] = searchCollected(src.collected ?? [], words, 6).map((c) => ({ kind: 'note' as const, title: c.title, url: c.url, snippet: snippetOf(c) }))
+    const kept: Suggestion[] = searchCollected(src.collected ?? [], words, 6).map(keptRow)
     if (scope) return tabRows
     return [...tabRows, ...kept, ...matchDownloads(src.downloads, words, 4)]
   }
@@ -159,9 +164,12 @@ export function suggest(
   const r = resolveInput(q, src.engine, src.httpsUpgrade, src.keywords)
   if (r) push({ kind: r.kind === 'url' ? 'go' : 'search', title: q, url: r.url })
   for (const m of tabMatches.slice(0, 4)) push({ kind: 'tab', title: m.tab.customTitle || m.tab.title || m.tab.url, url: m.tab.url, tabId: m.tab.id, ...(m.snippet ? { snippet: m.snippet } : {}) })
+  // pinned pages and essentials that are not open yet: open ones are already listed as tabs
+  const openPins = new Set(src.tabs.map((t) => t.pinId))
+  for (const p of (src.pins ?? []).filter((p) => !openPins.has(p.id) && foldAll(`${p.title} ${p.url}`, words)).slice(0, 3)) push({ kind: 'bookmark', title: p.title || p.url, url: p.url, pinId: p.id, snippet: `Angeheftet · ${displayUrl(p.url)}` })
   for (const b of src.bookmarks.search(q, 3)) push({ kind: 'bookmark', title: b.t || b.u, url: b.u })
   for (const v of src.history.search(q, 5, src.now)) push({ kind: 'history', title: v.t || v.u, url: v.u })
-  for (const c of searchCollected(src.collected ?? [], words, 2)) push({ kind: 'note', title: c.title, url: c.url, snippet: snippetOf(c) })
+  for (const c of searchCollected(src.collected ?? [], words, 2)) push(keptRow(c))
   for (const d of matchDownloads(src.downloads, words, 2)) push(d)
   return rows.slice(0, 12)
 }

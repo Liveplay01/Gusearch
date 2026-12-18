@@ -244,6 +244,26 @@ export const scrollPassageScript = (id: string) => `(() => {
   return true
 })()`
 
+// Boxes on the picture view. They are marks like the passages of a text, so jumping, clicking and the margin treat them alike.
+export const markAreasScript = (areas: { id: string; area: number[] }[]) => `(() => {
+  const box = document.querySelector('.gus-shot')
+  if (!box) return 0
+  for (const a of ${JSON.stringify(areas)}) {
+    if (box.querySelector('mark[data-gus-hl="' + a.id + '"]')) continue
+    const m = document.createElement('mark')
+    m.dataset.gusHl = a.id
+    const [x, y, w, h] = a.area.map((v) => v * 100 + '%')
+    m.style.cssText = 'position:absolute;left:' + x + ';top:' + y + ';width:' + w + ';height:' + h + ';box-sizing:border-box;padding:0;cursor:pointer;background:rgba(232,101,26,.16);border:2px solid #E8651A;border-radius:4px'
+    box.append(m)
+  }
+  return box.querySelectorAll('mark').length
+})()`
+
+// The video a note's moment belongs to: the biggest one with something loaded. Run in every frame until one answers.
+const VIDEO = `[...document.querySelectorAll('video')].filter((v) => v.readyState > 0 && v.duration > 1).sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0]`
+export const VIDEO_TIME = `(() => { const v = ${VIDEO}; return v ? v.currentTime : -1 })()`
+export const seekScript = (seconds: number) => `(() => { const v = ${VIDEO}; if (!v) return false; v.currentTime = ${Number(seconds) || 0}; v.scrollIntoView({ block: 'center' }); return true })()`
+
 export const markAtScript = (x: number, y: number) => `document.elementFromPoint(${x}, ${y})?.closest('mark[data-gus-hl]')?.dataset.gusHl ?? ''`
 
 // The words around the selection, so the same passage is found again when the phrase occurs twice.

@@ -22,6 +22,8 @@ export const EXTRA_COMMANDS: Command[] = [
   { id: 'about', label: 'Über Gusearch, Updates und Standardbrowser' },
   { id: 'clear_history', label: 'Verlauf löschen' },
   { id: 'clear_data', label: 'Cookies und Cache löschen' },
+  { id: 'video_note', label: 'Notiz an der Videostelle' },
+  { id: 'open_source', label: 'Herkunft der Datei öffnen (Download, Bildschirmfoto)' },
   { id: 'duplicate_tab', label: 'Tab duplizieren' },
   { id: 'close_others', label: 'Andere Tabs schließen' },
   { id: 'mute_tab', label: 'Tab stumm schalten oder Ton an' },

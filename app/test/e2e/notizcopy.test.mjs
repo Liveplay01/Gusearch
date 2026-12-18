@@ -27,7 +27,7 @@ test('new note: type without clicking, sheet on the left, copy keeps bullets', a
 
 test('Backspace drops the completion from the list too', async () => {
   await h.ui.evaluate(() => window.gus.invoke('screen:set', 'command'))
-  await until(() => h.ui.evaluate(() => document.activeElement?.tagName === 'INPUT'), 'address field')
+  await until(() => h.ui.evaluate(() => document.activeElement?.id === 'cmd-input'), 'address field')
   await h.ui.keyboard.press('Control+a')
   await h.ui.keyboard.type('appl')
   await until(() => h.ui.evaluate(() => document.getElementById('cmd-row-0')?.textContent.includes('apple.com')), 'completion offered')

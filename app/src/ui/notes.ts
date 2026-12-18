@@ -1,6 +1,6 @@
 // Notes in the shell: the note tab (notebook by website, sheet) and the margin notes beside a page. Text is only ever typed here, never in a web page.
 import { displayUrl } from '../core/address.ts'
-import { newNoteId } from '../core/notes.ts'
+import { anchorLabel, newNoteId } from '../core/notes.ts'
 import { createEditor, type Format, type ListKind, type NoteEditor } from './editor.ts'
 import { translateCurrent as t } from './i18n.ts'
 import { mountNotesMenu } from './notesmenu.ts'
@@ -34,6 +34,7 @@ export function mountNotes({ gus, setShown, reportRect, svg, confirm, activeNote
     let stored = '' // the text as the store last had it
     let shown = '' // the editor's Markdown when it was last in step with the store
     let timer: number | undefined
+    let saving = 0 // writes under way: until they are answered, what the store says may be older than the field
     const rich: NoteEditor = createEditor(root, {
       label: o.label,
       onChange: () => { o.onEdit?.(); clearTimeout(timer); timer = window.setTimeout(flush, 300) },
@@ -48,7 +49,8 @@ export function mountNotes({ gus, setShown, reportRect, svg, confirm, activeNote
       if (md === shown) return
       const was = stored
       stored = shown = md
-      void gus.invoke('notes:put', { id, url, text: md, folder: o.folder?.() }, was).then(() => o.onSaved?.())
+      saving++
+      void gus.invoke('notes:put', { id, url, text: md, folder: o.folder?.() }, was).then(() => o.onSaved?.()).finally(() => saving--)
     }
     root.addEventListener('focus', () => void gus.invoke('notes:typing', true)) // Ctrl+B is bold here, not the sidebar
     root.addEventListener('blur', () => { void gus.invoke('notes:typing', false); flush() })
@@ -58,7 +60,7 @@ export function mountNotes({ gus, setShown, reportRect, svg, confirm, activeNote
       flush,
       /** Takes text from the store, unless there is something unsaved here. */
       load(text: string): void {
-        if (text === stored || rich.getMarkdown() !== shown) return
+        if (saving || text === stored || rich.getMarkdown() !== shown) return
         stored = text
         rich.setMarkdown(text)
         shown = rich.getMarkdown()
@@ -91,8 +93,14 @@ export function mountNotes({ gus, setShown, reportRect, svg, confirm, activeNote
     }).sort((a, b) => a.want - b.want)
     // more notes than room: a plain list that scrolls, so none is out of reach
     const flow = items.reduce((sum, i) => sum + i.h + 8, 0) > box.height
+    const typing = items.find((i) => i.n.contains(document.activeElement))?.n
+    const before = typing?.getBoundingClientRect().top
     margin.toggleAttribute('data-flow', flow)
-    if (flow) { for (const i of items) { i.n.style.top = ''; i.n.removeAttribute('data-off') } return }
+    if (flow) {
+      items.forEach((i, k) => { i.n.style.order = String(k); i.n.style.top = ''; i.n.removeAttribute('data-off') }) // the same order as beside the page
+      if (typing) { margin.scrollTop += typing.getBoundingClientRect().top - before!; typing.scrollIntoView({ block: 'nearest' }) } // the card under the hands does not jump
+      return
+    }
     let low = 0
     const at = items.map((i) => { const y = Math.max(low, Math.min(i.want, box.height - i.h)); low = y + i.h + 8; return y })
     let high = box.height
@@ -102,6 +110,7 @@ export function mountNotes({ gus, setShown, reportRect, svg, confirm, activeNote
       i.n.toggleAttribute('data-off', i.want < -i.h || i.want > box.height) // its passage is out of view
     })
   }
+  margin.addEventListener('focusout', () => requestAnimationFrame(place))
   const sizes = new ResizeObserver(() => place())
   sizes.observe(margin)
 
@@ -150,14 +159,14 @@ export function mountNotes({ gus, setShown, reportRect, svg, confirm, activeNote
       pageUrl = p.url
       blankId = lastId = ''
     }
-    const passages = p.notes.filter((n) => n.quote).length
+    const passages = p.notes.filter((n) => n.quote || n.area).length
     $('notes-title').textContent = passages ? `${passages} ${t(passages === 1 ? 'Randnotiz' : 'Randnotizen')}` : p.title
     $('notes-title').title = p.title
     $<HTMLButtonElement>('notes-shot-add').disabled = !p.url
     if (!p.url) { list.replaceChildren(el('p', { className: 'lib-empty', textContent: 'Zu dieser Seite gibt es keine Notizen. Das Notizbuch nimmt alles andere.' })); return }
     if (!margin.isConnected) list.replaceChildren(margin, loose)
     // Every page offers one empty sheet, unless it already has a plain page note.
-    const plain = p.notes.some((n) => !n.quote)
+    const plain = p.notes.some((n) => !n.quote && !n.area && n.time === undefined)
     if (!plain && !blankId) blankId = newNoteId(Date.now())
     const wanted: (Note | { id: string })[] = plain ? p.notes : [...p.notes, { id: blankId }]
     if (blankId && plain && !p.notes.some((n) => n.id === blankId)) blankId = ''
@@ -165,11 +174,12 @@ export function mountNotes({ gus, setShown, reportRect, svg, confirm, activeNote
     for (const n of wanted) {
       let c = cards.get(n.id)
       const note = 'text' in n ? n : undefined
-      if (!c) { c = card(n.id, p.url); cards.set(n.id, c); (note?.quote ? margin : loose).append(c.root) }
+      if (!c) { c = card(n.id, p.url); cards.set(n.id, c); (note?.quote || note?.area ? margin : loose).append(c.root) }
       c.ed.load(note?.text ?? '')
-      c.quote.hidden = !note?.quote
-      c.quote.textContent = note?.quote ?? ''
-      const hint = t(note?.quote ? 'Gedanke zur Stelle …' : 'Notiz zu dieser Seite …')
+      const anchor = note ? note.quote ?? t(anchorLabel(note)) : ''
+      c.quote.hidden = !anchor
+      c.quote.textContent = anchor
+      const hint = t(anchor ? 'Gedanke zur Stelle …' : 'Notiz zu dieser Seite …')
       c.ed.rich.root.dataset.placeholder = hint
       c.ed.rich.root.setAttribute('aria-label', hint)
       if (n.id === blankId) c.ed.rich.root.id = 'notes-page'
@@ -212,6 +222,7 @@ export function mountNotes({ gus, setShown, reportRect, svg, confirm, activeNote
   let filter: Filter = { kind: 'all', value: '' }
   let rows: NoteRow[] = []
   let order: string[] = [] // ids as listed, to pick the next one after deleting
+  let held: { id: string; updated: number } | undefined // the open note keeps its place in the list until another takes the sheet
   const newFolders = new Set<string>() // named but still empty: a folder is stored by the notes in it
   let pending = 0
   let pendingFolder = ''
@@ -244,10 +255,11 @@ export function mountNotes({ gus, setShown, reportRect, svg, confirm, activeNote
     else if (was) sheet!.load('') // removed elsewhere: its text must not stay and be typed back into life
     $('sheet-date').textContent = n ? new Date(n.updated).toLocaleString(locale(), { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''
     $('sheet-source').hidden = !n?.url
-    $('sheet-quote').textContent = n?.quote ?? ''
-    $('sheet-quote').hidden = !n?.quote
+    const anchor = n ? n.quote ?? t(anchorLabel(n)) : ''
+    $('sheet-quote').textContent = anchor
+    $('sheet-quote').hidden = !anchor
     if (n?.url) {
-      $('sheet-jump').textContent = t(n.quote ? 'Zur Stelle' : 'Zur Seite')
+      $('sheet-jump').textContent = t(anchor ? 'Zur Stelle' : 'Zur Seite')
       $('sheet-page').textContent = [n.title, displayUrl(n.url).split('/')[0]!.replace(/^www\./, '')].filter(Boolean).join(' · ')
     }
     const value = n ? n.folder ?? '' : pendingFolder
@@ -311,12 +323,14 @@ export function mountNotes({ gus, setShown, reportRect, svg, confirm, activeNote
     return date.toLocaleDateString(locale(), days < 7 ? { weekday: 'long' } : { day: '2-digit', month: '2-digit' })
   }
 
+  const at = (r: NoteRow): number => (r.id === held?.id ? held.updated : r.updated)
+
   function renderBook(): void {
     renderFolders()
     const shown = rows
       .filter((r) => r.hit)
       .filter((r) => filter.kind !== 'folder' || r.folder === filter.value)
-      .sort((a, b) => b.updated - a.updated)
+      .sort((a, b) => at(b) - at(a))
     // by website, the freshest first; notes of no page come last
     const sites = new Map<string, NoteRow[]>()
     for (const r of shown) { const list = sites.get(siteOf(r)); if (list) list.push(r); else sites.set(siteOf(r), [r]) }
@@ -339,7 +353,11 @@ export function mountNotes({ gus, setShown, reportRect, svg, confirm, activeNote
       sub.append(el('time', { textContent: whenOf(r.updated) }), ` ${r.preview}`)
       text.append(el('b', { textContent: r.title || (r.image ? 'Bild' : 'Notiz') }), sub)
       row.append(text)
-      if (r.image) void picture(r.image).then((src) => { if (src) row.append(el('img', { alt: '', src })) })
+      if (r.image) {
+        const show = (src: string) => { if (src) row.append(el('img', { alt: '', src })) }
+        const have = pictures.get(r.image)
+        if (have) show(have); else void picture(r.image).then(show) // at once when it is known: the rows keep their height on every save
+      }
       row.addEventListener('click', () => void (beside && r.url === pageUrl ? gus.invoke('notes:scroll', r.id) : gus.invoke('notes:open', r.id, true)))
       out.push(row)
     }
@@ -354,6 +372,8 @@ export function mountNotes({ gus, setShown, reportRect, svg, confirm, activeNote
       const id = sheet?.id
       void gus.invoke<NoteRow[]>('notes:list', query.value).then(async (got) => {
         rows = got
+        const mine = got.find((r) => r.id === id)
+        if (mine && held?.id !== mine.id) held = { id: mine.id, updated: mine.updated }
         renderBook()
         if (!id) return
         const n = await gus.invoke<Note | null>('notes:read', id)
