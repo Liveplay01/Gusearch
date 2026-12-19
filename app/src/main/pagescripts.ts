@@ -354,3 +354,55 @@ export const REGION = `new Promise((resolve) => {
   addEventListener('keydown', key, true)
   document.documentElement.appendChild(o)
 })`
+
+// "Meldungen gebündelt/aus": the page's notifications are written to the console instead of shown; main reads them there.
+export const notificationScript = (mark: string): string => `(() => {
+  const N = window.Notification
+  if (!N || N.__gus) return
+  const say = (title) => { if (Held.permission === 'granted') console.debug(${JSON.stringify(mark)} + String(title).slice(0, 200)) }
+  function Held(title) { say(title); const t = new EventTarget(); t.title = String(title); t.close = () => {}; return t }
+  Held.__gus = true
+  Object.defineProperty(Held, 'permission', { get: () => N.permission, configurable: true })
+  Held.requestPermission = (cb) => N.requestPermission(cb)
+  window.Notification = Held
+  const R = window.ServiceWorkerRegistration && window.ServiceWorkerRegistration.prototype
+  if (R && R.showNotification) R.showNotification = function (title) { say(title); return Promise.resolve() }
+})()`
+
+// "Haltepunkt": after so many screen heights of scrolling the feed ends. Resolves with 'enough' when the person stops here.
+// Built with DOM calls only: pages with Trusted Types refuse innerHTML.
+export const stopPointScript = (screens: number): string => `new Promise((done) => {
+  if (window.__gusStop) return
+  window.__gusStop = true
+  const step = ${Math.trunc(screens)}
+  let limit = step
+  let host = null
+  const make = (tag, style, text) => { const e = document.createElement(tag); e.style.cssText = style; if (text) e.textContent = text; return e }
+  const button = (text, solid) => make('button', 'font:600 14px/1 system-ui,sans-serif;padding:12px 20px;border-radius:999px;cursor:pointer;border:1px solid #8886;' + (solid ? 'background:#1c1a17;color:#fff' : 'background:transparent;color:inherit'), text)
+  const show = () => {
+    host = document.createElement('gus-stop')
+    const root = host.attachShadow({ mode: 'closed' })
+    const veil = make('div', 'position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;background:rgba(12,11,10,.55)')
+    const card = make('div', 'background:#faf8f5;color:#1c1a17;border-radius:20px;padding:32px;max-width:320px;text-align:center;font:400 16px/1.5 system-ui,sans-serif')
+    card.setAttribute('role', 'dialog')
+    card.setAttribute('aria-label', 'Haltepunkt')
+    const title = make('div', 'font-weight:700;font-size:24px;line-height:1.2;margin-bottom:8px', 'Hier war Schluss.')
+    const text = make('div', 'margin-bottom:24px;opacity:.7', limit + ' Bildschirme weit gescrollt.')
+    const row = make('div', 'display:flex;gap:8px;justify-content:center')
+    const more = button('Weiter', false)
+    const stop = button('Genug für jetzt', true)
+    more.addEventListener('click', (e) => { if (!e.isTrusted) return; limit += step; host.remove(); host = null })
+    stop.addEventListener('click', (e) => { if (e.isTrusted) done('enough') })
+    for (const type of ['wheel', 'touchmove']) veil.addEventListener(type, (e) => e.preventDefault(), { passive: false })
+    row.append(more, stop)
+    card.append(title, text, row)
+    veil.append(card)
+    root.append(veil)
+    document.documentElement.append(host)
+    stop.focus()
+  }
+  addEventListener('scroll', (e) => {
+    const el = e.target === document ? document.scrollingElement : e.target
+    if (!host && el && el.clientHeight >= innerHeight * 0.6 && el.scrollTop > limit * innerHeight) show()
+  }, { capture: true, passive: true })
+})`

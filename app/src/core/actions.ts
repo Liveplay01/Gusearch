@@ -41,6 +41,7 @@ export const ACTIONS = {
   focus_mode: 'Ctrl+Shift+F',
   link_hints: 'Alt+F',
   copy_url: 'Ctrl+Shift+C',
+  trail: 'Alt+H',
 } as const
 export type ActionName = keyof typeof ACTIONS
 
@@ -53,7 +54,7 @@ export const ALIASES: [string, ActionName][] = [
 export const ACTION_LABELS: Record<ActionName, string> = {
   new_tab: 'Neuer Tab', new_window: 'Neues Fenster', close_tab: 'Tab schließen', focus_bar: 'Adressleiste', next_tab: 'Nächster Tab',
   prev_tab: 'Vorheriger Tab', reload: 'Neu laden', back: 'Zurück', forward: 'Vor', find: 'Auf der Seite suchen',
-  zoom_in: 'Vergrößern', zoom_out: 'Verkleinern', zoom_reset: 'Zoom zurücksetzen', bookmark: 'Lesezeichen setzen',
+  zoom_in: 'Vergrößern', zoom_out: 'Verkleinern', zoom_reset: 'Zoom zurücksetzen', bookmark: 'Behalten (Lesezeichen setzen)',
   settings: 'Einstellungen', toggle_sidebar: 'Seitenleiste ein/aus', reopen_tab: 'Geschlossenen Tab wiederherstellen',
   private_tab: 'Privates Fenster', pin_tab: 'Tab anpinnen oder lösen', print: 'Seite drucken', next_space: 'Nächster Space', prev_space: 'Vorheriger Space',
   reload_hard: 'Ohne Cache neu laden', library: 'Verlauf', fullscreen: 'Vollbild', devtools: 'Entwicklerwerkzeuge',
@@ -61,6 +62,6 @@ export const ACTION_LABELS: Record<ActionName, string> = {
   open_file: 'Datei öffnen …', save_page: 'Seite speichern (komplett)', view_source: 'Seitenquelltext anzeigen',
   find_next: 'Nächster Treffer', find_prev: 'Vorheriger Treffer', home: 'Startseite', up_level: 'Eine Ebene höher in der Adresse',
   downloads: 'Downloads', wipe: 'Browserdaten löschen …', focus_mode: 'Fokus-Modus (nur die Seite)', link_hints: 'Links mit der Tastatur anklicken',
-  copy_url: 'Adresse kopieren',
+  copy_url: 'Adresse kopieren', trail: 'Herweg: wie bin ich hierher gekommen?',
 }
 

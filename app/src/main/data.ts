@@ -7,6 +7,7 @@ export class Data {
   readonly history = new History()
   readonly bookmarks = new Bookmarks()
   private timers = new Map<string, NodeJS.Timeout>()
+  private saved = new Map<string, string>() // what `debounced` last wrote, so an unchanged session costs no disk write
   // Visits arrive in bursts (a page changes its title a few times while loading), and each one used to be its own
   // synchronous disk write in the main process. They wait here for a moment and are written as one block instead.
   private visits: string[] = []
@@ -33,11 +34,20 @@ export class Data {
     const tmp = this.path(name + '.tmp')
     writeFileSync(tmp, text)
     renameSync(tmp, this.path(name))
+    this.saved.delete(name)
   }
 
+  // A waiting write is not pushed back by further calls: a page that changes its title every half second would otherwise
+  // keep the file from ever being written. `produce` runs when the timer fires, so it still sees the latest state.
   debounced(name: string, produce: () => string, ms = 800): void {
-    clearTimeout(this.timers.get(name))
-    this.timers.set(name, setTimeout(() => { this.timers.delete(name); this.write(name, produce()) }, ms))
+    if (this.timers.has(name)) return
+    this.timers.set(name, setTimeout(() => {
+      this.timers.delete(name)
+      const text = produce()
+      if (text === this.saved.get(name) && this.has(name)) return
+      this.write(name, text)
+      this.saved.set(name, text)
+    }, ms))
   }
 
   flush(name: string, produce: () => string): void {

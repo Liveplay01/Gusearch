@@ -94,6 +94,11 @@ export const EXTRA_COMMANDS: Command[] = [
   { id: 'snooze_list', label: 'Zurückgestellte Tabs anzeigen' },
   { id: 'screen_time', label: 'Bildschirmzeit anzeigen (heute, lokal)' },
   { id: 'check_update', label: 'Nach Updates suchen' },
+  { id: 'performance', label: 'Performance: was braucht gerade Leistung?' },
+  { id: 'today', label: 'Heute: wo du warst, was du behalten und losgelassen hast' },
+  { id: 'intent_start', label: 'Vorhaben beginnen (oder „wozu: …“ in die Adressleiste)' },
+  { id: 'intent_done', label: 'Vorhaben fertig: Tabs als Paket ablegen und schließen' },
+  { id: 'shrink', label: 'Unbenutzte Knöpfe suchen und ausblenden' },
 ]
 
 export const ALL_COMMANDS: Command[] = [

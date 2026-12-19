@@ -50,7 +50,7 @@ test('a link opens directly in the split view', async () => {
   await page.click('a', { button: 'right' })
   await h.ui.locator('.ctx-item', { hasText: 'Link in geteilter Ansicht öffnen' }).click()
   await until(async () => (await h.tabs()).filter((t) => t.state === 'split').length === 2, 'both tabs marked as split')
-  assert.ok((await h.tabs()).some((t) => t.title === 'Seite B' && t.state === 'split'), 'the link is one of them')
+  await until(async () => (await h.tabs()).some((t) => t.title === 'Seite B' && t.state === 'split'), 'the link is one of them') // its title arrives after the split
 })
 
 test('a sideways swipe over the sidebar changes the space, one step per swipe', async () => {

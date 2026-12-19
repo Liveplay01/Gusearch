@@ -6,3 +6,14 @@ export function validProxy(v: string): boolean {
 export function proxyConfig(v: string): { mode: 'system' } | { mode: 'fixed_servers'; proxyRules: string } {
   return v === '' ? { mode: 'system' } : { mode: 'fixed_servers', proxyRules: v }
 }
+
+// DNS over HTTPS. "auto" is Chromium's own default: encrypted when the system's resolver offers it.
+// A named provider is strict: no fallback to plain DNS.
+export const SECURE_DNS = ['auto', 'quad9', 'cloudflare', 'off'] as const
+export type SecureDns = (typeof SECURE_DNS)[number]
+const DOH = { quad9: 'https://dns.quad9.net/dns-query', cloudflare: 'https://cloudflare-dns.com/dns-query' }
+export function hostResolver(v: SecureDns): { secureDnsMode: 'off' | 'automatic' | 'secure'; secureDnsServers: string[] } {
+  if (v === 'off') return { secureDnsMode: 'off', secureDnsServers: [] }
+  if (v === 'auto') return { secureDnsMode: 'automatic', secureDnsServers: [] }
+  return { secureDnsMode: 'secure', secureDnsServers: [DOH[v]] }
+}

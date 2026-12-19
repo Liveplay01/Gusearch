@@ -1,0 +1,486 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Gusearch Trailer</title>
+<style>
+@font-face{font-family:Inter;src:url(../src/ui/fonts/inter-latin.woff2) format('woff2');font-weight:100 900}
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1920px;height:1080px;overflow:hidden;background:#000;font-family:Inter,system-ui,sans-serif;color:#EDE8E0;-webkit-font-smoothing:antialiased}
+.scene{position:absolute;inset:0;overflow:hidden;display:none}
+.abs{position:absolute;left:0;top:0}
+.win{position:absolute;left:0;top:0;width:1264px;height:792px;border-radius:14px;overflow:hidden;box-shadow:0 60px 140px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.09)}
+.win img{position:absolute;display:block}
+.win .page{border-radius:10px 0 0 0}
+.wall{position:absolute;inset:-6%;background:
+  radial-gradient(45% 60% at 18% 30%,#e8651a 0,transparent 70%),
+  radial-gradient(40% 55% at 82% 22%,#7c3aed 0,transparent 70%),
+  radial-gradient(55% 60% at 70% 85%,#0ea5a4 0,transparent 70%),
+  radial-gradient(40% 50% at 30% 90%,#e11d74 0,transparent 70%),#14101c}
+.t{position:absolute;white-space:pre;font-weight:600;letter-spacing:-.038em;line-height:1.08}
+.t .m{display:inline-block;overflow:hidden;vertical-align:top;padding:0 .06em .16em;margin:0 -.06em -.16em}
+.t .w{display:inline-block}
+.mute{color:#8C8078}
+.ink{color:#1D1D1F}
+.card{position:absolute;left:0;top:0;border-radius:18px;overflow:hidden;box-shadow:0 40px 90px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.1)}
+.card img{position:absolute;display:block;max-width:none}
+.ad{position:absolute;left:0;top:0;border-radius:16px;background:#1C1916;border:1px solid rgba(255,255,255,.09);padding:22px}
+.ad b{display:block;height:14px;border-radius:7px;background:rgba(237,232,224,.22);margin-bottom:12px}
+.ad i{display:block;border-radius:10px;background:linear-gradient(135deg,#3a322c,#2a2420)}
+.ad u{position:absolute;right:16px;top:14px;text-decoration:none;font-size:15px;font-weight:600;color:#8C8078}
+svg{position:absolute;left:0;top:0;overflow:visible}
+</style>
+<body>
+<script src="timeline.js"></script>
+<script>
+// Everything on screen is a pure function of the time t, so every frame renders the same on every run.
+const clamp = (v) => Math.min(1, Math.max(0, v))
+const lerp = (a, b, k) => a + (b - a) * k
+function bezier(x1, y1, x2, y2) {
+  const at = (a, b, u) => 3 * a * u * (1 - u) ** 2 + 3 * b * u * u * (1 - u) + u ** 3
+  return (x) => {
+    let lo = 0, hi = 1
+    for (let i = 0; i < 22; i++) { const m = (lo + hi) / 2; if (at(x1, x2, m) < x) lo = m; else hi = m }
+    return at(y1, y2, lo)
+  }
+}
+const out = bezier(.16, 1, .3, 1), io = bezier(.76, 0, .24, 1), spring = bezier(.32, .72, 0, 1), lin = (k) => k
+const P = (t, at, dur, ease = out) => ease(clamp((t - at) / dur))
+
+let S
+const el = (parent, tag, cls, css, html) => {
+  const e = document.createElement(tag)
+  if (cls) e.className = cls
+  if (css) e.style.cssText = css
+  if (html != null) e.innerHTML = html
+  parent.appendChild(e)
+  return e
+}
+const BG = { dark: '#1F1D1B', light: '#F6F6F7', glass: 'rgba(24,20,30,.46)', glassLight: 'rgba(250,248,250,.52)' }
+// A window out of its captured layers. `bg` is what the OS window would paint behind the interface.
+function win(parent, name, bg = 'dark') {
+  const s = S[name]
+  if (!s) throw new Error('missing shot ' + name)
+  const w = el(parent, 'div', 'win', `background:${BG[bg]};width:${s.w}px;height:${s.h}px`)
+  if (bg.startsWith('glass')) w.style.backdropFilter = 'blur(60px) saturate(1.5)'
+  for (const l of s.layers) {
+    const i = el(w, 'img', l.ui ? '' : 'page', `left:${l.x}px;top:${l.y}px;width:${l.w}px;height:${l.h}px`)
+    i.src = 'out/shots/' + l.file
+  }
+  return w
+}
+// Cuts a rectangle (in window coordinates) out of a shot, enlarged, as its own floating card.
+function crop(parent, name, x, y, w, h, scale, bg = 'dark') {
+  const c = el(parent, 'div', 'card', `width:${w * scale}px;height:${h * scale}px;background:${BG[bg]}`)
+  const s = S[name]
+  for (const l of s.layers) {
+    const i = el(c, 'img', '', `left:${(l.x - x) * scale}px;top:${(l.y - y) * scale}px;width:${l.w * scale}px;height:${l.h * scale}px`)
+    i.src = 'out/shots/' + l.file
+  }
+  return c
+}
+// Centre of the element goes to (x, y); everything else is a transform.
+function place(e, { x = 960, y = 540, s = 1, rx = 0, ry = 0, rz = 0, o = 1, blur = 0, z = null }) {
+  const w = e.offsetWidth || parseFloat(e.style.width), h = e.offsetHeight || parseFloat(e.style.height)
+  e.style.transform = `translate(${x - w / 2}px,${y - h / 2}px) perspective(2400px) rotateX(${rx}deg) rotateY(${ry}deg) rotateZ(${rz}deg) scale(${s})`
+  e.style.opacity = o
+  e.style.filter = blur > .05 ? `blur(${blur}px)` : 'none'
+  if (z != null) e.style.zIndex = z
+}
+// A headline that comes up word by word out of a mask and leaves as one. `step` = beats between words.
+function text(parent, str, { x = 960, y = 540, size = 96, align = 'center', cls = '', weight = 600, step } = {}) {
+  const e = el(parent, 'div', 't ' + cls, `font-size:${size}px;font-weight:${weight};left:${x}px;top:${y}px;text-align:${align};z-index:20`)
+  const words = []
+  str.split('\n').forEach((line, li) => {
+    if (li) e.appendChild(document.createTextNode('\n'))
+    line.split(' ').forEach((word, wi) => {
+      if (wi) e.appendChild(document.createTextNode(' '))
+      const m = el(e, 'span', 'm')
+      words.push(el(m, 'span', 'w', '', word))
+    })
+  })
+  const shift = align === 'center' ? -50 : align === 'right' ? -100 : 0
+  const gap = step ?? Math.min(.14, 1 / words.length)
+  return (t, at, until = 1e9) => {
+    const gone = P(t, until, .5, io)
+    e.style.transform = `translate(${shift}%,${-gone * 26}px)`
+    e.style.opacity = t < at ? 0 : 1 - gone
+    e.style.filter = gone > .01 ? `blur(${gone * 10}px)` : 'none'
+    words.forEach((w, i) => {
+      const k = P(t, at + i * gap, 1.1)
+      w.style.transform = `translateY(${(1 - k) * 110}%)`
+      w.style.filter = k < .99 ? `blur(${(1 - k) * 8}px)` : 'none'
+    })
+  }
+}
+const stage = (parent, color) => el(parent, 'div', 'abs', `width:1920px;height:1080px;background:${color}`)
+
+// ───── scenes, in the order of timeline.js ─────
+const scenes = []
+const scene = (build) => scenes.push({ build })
+
+// 1 · a dot becomes the mark
+scene((r) => {
+  stage(r, '#000')
+  const logo = el(r, 'div', 'abs', 'width:240px;height:240px')
+  logo.innerHTML = `<svg width="240" height="240" viewBox="0 0 512 512"><circle cx="256" cy="256" r="246" fill="#E8651A"/><g fill="none" stroke="#fff" stroke-width="27" stroke-linecap="round"><circle id="lens" cx="241" cy="230" r="83"/><path id="stem" d="M305 290 364 348"/></g></svg>`
+  const lens = logo.querySelector('#lens'), stem = logo.querySelector('#stem')
+  const name = text(r, 'Gusearch', { y: 640, size: 130 })
+  return (t) => {
+    const move = P(t, 2.6, 1.6, io)
+    place(logo, { x: 960, y: lerp(540, 440, move), s: lerp(.06, 1, P(t, 0, 2, spring)) * lerp(1, .9, move) * (1 + P(t, 5, 1, io) * 9), o: P(t, 0, .4) * (1 - P(t, 5.5, .5, lin)) })
+    const L = 2 * Math.PI * 83
+    lens.style.strokeDasharray = L; lens.style.strokeDashoffset = L * (1 - P(t, 1, 1.4, io))
+    stem.style.strokeDasharray = 84; stem.style.strokeDashoffset = 84 * (1 - P(t, 2.2, .6))
+    name(t, 3, 4.8)
+  }
+})
+
+// 2 · the browser arrives
+scene((r) => {
+  stage(r, 'radial-gradient(90% 70% at 50% 100%,#2a1c12,#0B0A09 70%)')
+  const w = win(r, 'apple')
+  const a = text(r, 'A new browser.', { y: 90, size: 104 })
+  const b = text(r, 'Calm. Fast. Yours.', { y: 90, size: 104, step: 1 })
+  return (t) => {
+    const punch = P(t, 9, 1, bezier(.8, 0, .9, .4))
+    place(w, { y: lerp(1420, 660, P(t, 0, 3.6)) - P(t, 4.5, 4.5, io) * 40 - punch * 80, s: lerp(.92, 1.08, P(t, 0, 10, lin)) * (1 + punch * .7), rx: lerp(38, 3, P(t, 0, 5, io)), o: P(t, 0, .7) })
+    a(t, 1, 4.3)
+    b(t, 5, 9)
+  }
+})
+
+// 3 · beautiful pages, one per beat
+scene((r) => {
+  stage(r, '#0B0A09')
+  const names = ['apple', 'stripe', 'linear', 'raycast', 'vercel']
+  const wins = names.map((n) => win(r, n))
+  const a = text(r, 'Just the web.', { x: 120, y: 60, size: 92, align: 'left' })
+  const b = text(r, 'Everything else steps back.', { x: 120, y: 166, size: 40, align: 'left', cls: 'mute', weight: 500 })
+  return (t) => {
+    wins.forEach((w, i) => {
+      const k = i ? P(t, i + 1, .8, spring) : 1
+      const depth = names.reduce((d, _, j) => d + (j > i ? P(t, j + 1, .8, spring) : 0), 0)
+      place(w, { x: 1080 - depth * 90 + (1 - k) * 1500, y: 650 - depth * 14, s: 1.12 * (1 - depth * .055), ry: -7 + (1 - k) * -18, o: clamp(1 - depth * .24), z: i })
+    })
+    a(t, .2, 7.4)
+    b(t, 1, 7.4)
+  }
+})
+
+// 4 · dark, light, see-through
+scene((r) => {
+  const dark = stage(r, '#0B0A09')
+  const light = stage(r, '#ECEBEA')
+  const wallD = el(r, 'div', 'wall')
+  const wallL = el(r, 'div', 'wall')
+  wallL.style.background = 'linear-gradient(rgba(255,255,255,.62),rgba(255,255,255,.62)),' + getComputedStyle(wallL).backgroundImage
+  const layers = [['mode-dark-solid', 'dark', dark], ['mode-light-solid', 'light', light], ['mode-dark-aero', 'glass', wallD], ['mode-light-aero', 'glassLight', wallL]]
+  const wins = layers.map(([n, bg, backdrop]) => {
+    const box = el(r, 'div', 'abs', 'width:1920px;height:1080px')
+    box.appendChild(backdrop)
+    return { box, w: win(box, n, bg) }
+  })
+  const words = ['Dark.', 'Light.', 'Transparent.'].map((s, i) => text(wins[i].box, s, { y: 66, size: 116, cls: i === 1 ? 'ink' : '' }))
+  const call = text(r, 'Your call.', { y: 66, size: 116 })
+  return (t) => {
+    const flip = t >= 8 ? Math.floor((t - 8) * 2) % 4 : -1
+    wins.forEach(({ box, w }, i) => {
+      const at = i * 2
+      box.style.clipPath = i && flip < 0 ? `circle(${P(t, at - .15, 1.1, io) * 2000}px at 1500px 900px)` : 'none'
+      box.style.zIndex = i === flip ? 5 : i
+      place(w, { y: 660, s: 1.1 + P(t, 0, 10, lin) * .07, rx: 2 })
+      if (words[i]) words[i](t, at + (i ? .4 : .1), at + 1.6)
+    })
+    const light = flip >= 0 ? flip % 2 === 1 : true
+    call(t, 6.4)
+    r.querySelector(':scope > .t').style.color = light ? '#1D1D1F' : '#EDE8E0'
+  }
+})
+
+// 5 · colours and layouts
+scene((r) => {
+  stage(r, '#0B0A09')
+  const tint = el(r, 'div', 'abs', 'width:1920px;height:1080px;opacity:.55')
+  const acc = [['orange', '#E8651A'], ['blue', '#2F6FE4'], ['green', '#1D9A55'], ['violet', '#7C4DDB'], ['rose', '#D9466F']]
+  const colors = acc.map(([n]) => win(r, 'acc-' + n))
+  const lays = ['lay-left', 'lay-right', 'lay-top', 'lay-compact'].map((n) => win(r, n))
+  const a = text(r, 'Your color.', { y: 62, size: 100 })
+  const b = text(r, 'Your layout.', { y: 62, size: 100 })
+  const names = ['Left', 'Right', 'Top', 'Compact'].map((n) => text(r, n, { y: 184, size: 36, cls: 'mute', weight: 500 }))
+  return (t) => {
+    const ci = Math.min(4, Math.max(0, Math.floor(t)))
+    tint.style.background = `radial-gradient(70% 60% at 50% 100%,${acc[ci][1]},transparent 70%)`
+    const away = P(t, 4.6, .8, io)
+    colors.forEach((w, i) => {
+      const k = i ? P(t, i, .4) : 1
+      place(w, { x: 960 - away * 1900, y: 672, s: 1.08 + (i === ci ? (1 - P(t, i, .7)) * .035 : 0), o: k, z: i })
+      w.style.clipPath = i ? `inset(0 ${(1 - k) * 100}% 0 0)` : 'none'
+    })
+    lays.forEach((w, i) => {
+      const at = 5 + i
+      const k = i ? P(t, at, .6, spring) : 1
+      place(w, { x: 960 + (1 - P(t, 4.6, .8, io)) * 1900, y: 672, s: 1.08 + (1 - P(t, at, .7)) * .035 * (t >= at), o: t > 4.6 ? k : 0, z: 6 + i })
+      names[i](t, at, at + (i === 3 ? 9 : .8))
+    })
+    a(t, .1, 4.2)
+    b(t, 4.8, 9.4)
+  }
+})
+
+// 6 · the library
+scene((r) => {
+  stage(r, '#0B0A09')
+  const w = win(r, 'layout')
+  const lib = win(r, 'lib')
+  const n = text(r, '61 building blocks.', { x: 110, y: 420, size: 92, align: 'left' })
+  const s = text(r, 'Drag them\nwherever you like.', { x: 114, y: 550, size: 40, align: 'left', cls: 'mute', weight: 500 })
+  return (t) => {
+    place(w, { x: 1600 - P(t, 0, 6, lin) * 60, y: 600, s: lerp(1.0, .96, P(t, 0, 6, lin)), ry: -16, o: .55 * P(t, 0, 1), blur: P(t, 1, 1.5) * 2.5 })
+    place(lib, { x: 1360, y: lerp(1350, 540, P(t, 0, 2, spring)), s: 1.34 + P(t, 0, 6, lin) * .08, ry: lerp(-24, -9, P(t, 0, 4)), o: P(t, 0, .6) })
+    n(t, 1, 5.4)
+    s(t, 2, 5.4)
+  }
+})
+
+// 7 · the blocker: the noise flies away, the page stays
+scene((r) => {
+  stage(r, '#0B0A09')
+  const w = win(r, 'raycast')
+  const ads = []
+  let seed = 11
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  const labels = ['Ad', 'Tracker', 'Ad', 'Cookie banner', 'Popup', 'Ad', 'Tracker', 'Video ad', 'Ad', 'Newsletter?', 'Tracker', 'Ad']
+  labels.forEach((label, i) => {
+    const wide = 260 + rnd() * 190, high = 90 + rnd() * 110
+    const d = el(r, 'div', 'ad', `width:${wide}px;height:${high + 84}px`, `<b style="width:${40 + rnd() * 30}%"></b><b style="width:${62 + rnd() * 30}%;height:10px;opacity:.6"></b><i style="height:${high - 18}px"></i><u>${label}</u>`)
+    const col = i % 4, row = Math.floor(i / 4)
+    ads.push({ d, x: 300 + col * 440 + (rnd() - .5) * 150, y: 320 + row * 290 + (rnd() - .5) * 90, rz: (rnd() - .5) * 14 })
+  })
+  const ring = el(r, 'div', 'abs', 'width:200px;height:200px;border-radius:50%;border:5px solid #E8651A;box-shadow:0 0 60px #E8651A,inset 0 0 50px rgba(232,101,26,.6);z-index:15')
+  const q = text(r, 'Ads?', { y: 62, size: 116 })
+  const a = text(r, 'Blocked.', { y: 62, size: 116 })
+  const s = text(r, 'Out of the box. With Brave’s ad-block engine.', { y: 205, size: 38, cls: 'mute', weight: 500 })
+  return (t) => {
+    const wave = P(t, 3, 1.6, io) * 1500
+    place(ring, { x: 960, y: 620, s: wave / 100, o: t > 3 ? 1 - P(t, 3.8, .9, lin) : 0 })
+    ads.forEach((ad, i) => {
+      const inK = P(t, i * .125, .8, spring) // one card per eighth of a beat
+      const dx = ad.x - 960, dy = ad.y - 620, hit = clamp((wave - Math.hypot(dx, dy)) / 420), k = out(hit)
+      place(ad.d, { x: ad.x + dx * k * 1.3, y: ad.y + dy * k * 1.3 + Math.sin(t * .9 + i) * 7, s: lerp(.7, 1, inK) * (1 - k * .5), rz: ad.rz + k * ad.rz * 4, o: inK * (1 - hit), blur: hit * 14 })
+    })
+    place(w, { y: lerp(760, 690, P(t, 3.4, 2)), s: lerp(.9, 1.05, P(t, 3.4, 2.4)), o: P(t, 3.3, 1), blur: (1 - P(t, 3.3, 1.2)) * 16 })
+    q(t, .2, 2.9)
+    a(t, 4, 7.5)
+    s(t, 4.6, 7.5)
+  }
+})
+
+// 8 · Tor: one hop per beat
+scene((r) => {
+  stage(r, 'radial-gradient(70% 80% at 50% 60%,#1b1330,#07060B 75%)')
+  const pts = [[260, 640], [720, 500], [1200, 700], [1660, 560]]
+  const labels = ['You', 'Relay 1', 'Relay 2', 'Relay 3']
+  const path = 'M260 640 C420 560 560 500 720 500 S1040 700 1200 700 S1500 600 1660 560'
+  const g = el(r, 'div', 'abs')
+  g.innerHTML = `<svg width="1920" height="1080" viewBox="0 0 1920 1080">
+    <path d="${path}" fill="none" stroke="rgba(255,255,255,.09)" stroke-width="3"/>
+    <path id="lit" d="${path}" fill="none" stroke="#B79CFF" stroke-width="4" stroke-linecap="round" style="filter:drop-shadow(0 0 14px #8b5cf6)"/>
+    <circle id="pkt" r="10" fill="#fff" style="filter:drop-shadow(0 0 18px #c4b0ff)"/>
+    ${pts.map(([x, y], i) => `<g class="n" transform="translate(${x} ${y})"><circle class="halo" r="74" fill="none" stroke="#B79CFF" stroke-width="1.5"/><circle r="46" fill="#171224" stroke="rgba(255,255,255,.18)" stroke-width="2"/><circle class="core" r="13" fill="${i ? '#B79CFF' : '#E8651A'}"/><text y="112" text-anchor="middle" fill="#8C8078" font-size="26" font-weight="500" font-family="Inter">${labels[i]}</text></g>`).join('')}
+  </svg>`
+  const lit = g.querySelector('#lit'), pkt = g.querySelector('#pkt'), nodes = [...g.querySelectorAll('.n')]
+  const L = lit.getTotalLength()
+  const btn = crop(r, 'vpn', 0, 0, 1264, 39, 1.36)
+  const a = text(r, 'Tor. Built in.', { y: 96, size: 120 })
+  const s = text(r, 'One click, and your browser goes through the tunnel.', { y: 250, size: 38, cls: 'mute', weight: 500 })
+  return (t) => {
+    const k = (P(t, 1, .9, io) + P(t, 2, .9, io) + P(t, 3, .9, io)) / 3
+    lit.style.strokeDasharray = L
+    lit.style.strokeDashoffset = L * (1 - k)
+    const at = lit.getPointAtLength(L * (t < 4 ? k : (t - 4) / 2 % 1))
+    pkt.setAttribute('cx', at.x); pkt.setAttribute('cy', at.y)
+    pkt.style.opacity = t > 1 ? 1 : 0
+    nodes.forEach((n, i) => {
+      const on = P(t, i ? i + .8 : .2, .6)
+      n.setAttribute('transform', `translate(${pts[i][0]} ${pts[i][1]}) scale(${lerp(.4, 1, P(t, i * .2, 1.2, spring)) * (1 + Math.sin(clamp((t - i - .8) / .6) * Math.PI) * .18)})`)
+      n.style.opacity = P(t, i * .2, .6)
+      n.querySelector('.halo').style.opacity = on * (.45 + .25 * Math.sin(t * 1.7 - i))
+      n.querySelector('.core').style.opacity = .25 + on * .75
+    })
+    place(btn, { y: lerp(1180, 942, P(t, 5, 1.4, spring)), o: P(t, 5, .7) })
+    a(t, .2, 7.5)
+    s(t, 1.2, 7.5)
+  }
+})
+
+// 9 · sync over your own server
+scene((r) => {
+  stage(r, '#0B0A09')
+  const g = el(r, 'div', 'abs')
+  g.innerHTML = `<svg width="1920" height="1080"><g fill="none" stroke="rgba(232,101,26,.5)" stroke-width="3" stroke-dasharray="2 14" stroke-linecap="round"><path class="f" d="M640 640 C760 640 780 470 900 470"/><path class="f" d="M1280 640 C1160 640 1140 470 1020 470"/></g>
+    <g transform="translate(960 470)"><g id="srv"><rect x="-62" y="-70" width="124" height="140" rx="22" fill="#1C1916" stroke="#E8651A" stroke-width="2.5"/>${[-34, 0, 34].map((y) => `<rect x="-38" y="${y - 9}" width="76" height="18" rx="9" fill="#2a2420"/><circle cx="22" cy="${y}" r="4" fill="#E8651A"/>`).join('')}</g></g></svg>`
+  const flows = [...g.querySelectorAll('.f')], srv = g.querySelector('#srv')
+  const left = win(r, 'linear'), right = win(r, 'linear')
+  const a = text(r, 'Your sync.\u00a0Your server.', { y: 92, size: 108 })
+  const s = text(r, 'Tabs, bookmarks, settings – on all your PCs.', { y: 238, size: 38, cls: 'mute', weight: 500 })
+  const f = text(r, 'You host the sync server yourself.', { y: 1010, size: 22, cls: 'mute', weight: 400 })
+  return (t) => {
+    const k = P(t, 0, 1.8, spring)
+    place(left, { x: lerp(-200, 450, k), y: 730, s: .56, ry: 17, o: P(t, 0, .7) })
+    place(right, { x: lerp(2120, 1470, k), y: 730, s: .56, ry: -17, o: P(t, 2, 1) * .25 + P(t, 3, .5) * .75, blur: (1 - P(t, 3, 1)) * 7 })
+    flows.forEach((p) => { p.style.strokeDashoffset = -t * 70; p.style.opacity = P(t, 1, .8) })
+    srv.setAttribute('transform', `scale(${P(t, .5, 1.4, spring) * (1 + Math.exp(-7 * ((t % 1) + 0)) * .06 * (t > 2))})`)
+    a(t, .2, 5.4)
+    s(t, 1, 5.4)
+    f(t, 1.6, 5.4)
+  }
+})
+
+// 10 · notes
+scene((r) => {
+  stage(r, '#0B0A09')
+  const side = win(r, 'note-side')
+  const page = win(r, 'note-page')
+  const a = text(r, 'Notes, right where you read.', { y: 56, size: 100 })
+  const b = text(r, 'And a notebook of your own.', { y: 56, size: 100 })
+  return (t) => {
+    const swap = P(t, 3.6, 1, io)
+    const zoom = P(t, 1, 2.2, io)
+    place(side, { x: lerp(960, 760, zoom) - swap * 1900, y: lerp(660, 790, zoom), s: lerp(1.06, 1.42, zoom), o: P(t, 0, .6) })
+    place(page, { x: 960 + (1 - swap) * 1900, y: 665, s: lerp(1.06, 1.14, P(t, 4, 4, lin)), ry: (1 - swap) * -20 })
+    a(t, .2, 3.4)
+    b(t, 4.2, 7.5)
+  }
+})
+
+// 11 · PDFs and pictures
+scene((r) => {
+  stage(r, '#0B0A09')
+  const pdf = win(r, 'pdf'), img = win(r, 'image')
+  const a = text(r, 'PDFs.', { x: 940, y: 62, size: 108, align: 'right' })
+  const b = text(r, 'Photos.', { x: 980, y: 62, size: 108, align: 'left' })
+  const s = text(r, 'Read, mark up, edit. No extra app.', { y: 208, size: 38, cls: 'mute', weight: 500 })
+  return (t) => {
+    const drift = P(t, 0, 8, lin)
+    place(pdf, { x: lerp(-500, 610, P(t, 0, 2, spring)) + drift * 30, y: 690, s: .83, ry: 14, z: 1 })
+    place(img, { x: lerp(2400, 1350, P(t, 2, 2, spring)) - drift * 30, y: 720, s: .83, ry: -14, z: 2 })
+    a(t, .2, 7.4)
+    b(t, 2, 7.4)
+    s(t, 4, 7.4)
+  }
+})
+
+// 12 · one field for everything, two pages side by side
+scene((r) => {
+  stage(r, '#0B0A09')
+  const base = win(r, 'cmd-calc')
+  const calc = crop(r, 'cmd-calc', 340, 0, 600, 140, 2.1)
+  const split = win(r, 'split')
+  const a = text(r, 'One field for everything.', { y: 70, size: 100 })
+  const b = text(r, 'Two pages. One view.', { y: 56, size: 100 })
+  return (t) => {
+    const swap = P(t, 3.6, 1, io)
+    place(base, { y: 690, s: 1.06, o: .35 * (1 - swap), blur: 8 })
+    place(calc, { y: 540 - swap * 800, s: lerp(.8, 1, P(t, 0, 1.4, spring)) * (1 + P(t, 1, 2.6, lin) * .06), o: P(t, 0, .6) * (1 - swap) })
+    place(split, { y: 660 + (1 - swap) * 900, s: lerp(1.04, 1.13, P(t, 4, 4, lin)), rx: (1 - swap) * 24, o: swap })
+    a(t, .2, 3.3)
+    b(t, 4.2, 7.4)
+  }
+})
+
+// 13 · numbers
+scene((r) => {
+  stage(r, '#000')
+  const big = () => el(r, 'div', 't', 'font-size:300px;left:960px;top:290px;transform:translateX(-50%);font-variant-numeric:tabular-nums;letter-spacing:-.055em')
+  const one = big(), two = big()
+  const s1 = text(r, 'faster loading on pages with ads', { y: 690, size: 48, weight: 500 })
+  const s2 = text(r, 'less memory with 10 tabs', { y: 690, size: 48, weight: 500 })
+  const head = text(r, 'And it’s fast.', { y: 110, size: 56, cls: 'mute', weight: 500 })
+  const foot = text(r, 'Median vs. Chrome 158, measured Dec 13, 2026 on a Ryzen 3 5300U with 5.8 GB RAM, local test pages, fresh profiles.\nMemory at default settings: 5 of the 10 tabs asleep. Real websites vary.', { y: 970, size: 21, cls: 'mute', weight: 400 })
+  return (t) => {
+    one.innerHTML = (1 + 1.7 * P(t, 0, 2)).toFixed(1) + '<span style="color:#E8651A">×</span>'
+    two.innerHTML = '−' + Math.round(42 * P(t, 4, 2)) + '<span style="color:#E8651A">%</span>'
+    const s = P(t, 3.6, .5, io)
+    one.style.opacity = P(t, 0, .5) * (1 - s); one.style.transform = `translate(-50%,${(1 - P(t, 0, 1.2)) * 90 - s * 60}px) scale(${1 + P(t, 0, 4, lin) * .05})`; one.style.filter = `blur(${s * 16}px)`
+    two.style.opacity = P(t, 4, .5) * (1 - P(t, 7.5, .5, io)); two.style.transform = `translate(-50%,${(1 - P(t, 4, 1.2)) * 90}px) scale(${1 + P(t, 4, 4, lin) * .05})`
+    head(t, .2, 7.4)
+    s1(t, .8, 3.4)
+    s2(t, 4.6, 7.4)
+    foot(t, .8, 7.4)
+  }
+})
+
+// 14 · the wall of everything, then the mark
+scene((r) => {
+  stage(r, '#000')
+  const grid = el(r, 'div', 'abs', 'width:1920px;height:1080px')
+  const names = ['apple', 'acc-blue', 'stripe', 'pdf', 'note-page', 'linear', 'acc-violet', 'image', 'vercel', 'light', 'raycast', 'split', 'start', 'acc-green', 'lay-top']
+  const tiles = names.map((n) => win(grid, n, n === 'light' ? 'light' : 'dark'))
+  const shade = stage(r, 'radial-gradient(60% 55% at 50% 50%,rgba(0,0,0,.94),rgba(0,0,0,.55))')
+  const logo = el(r, 'img', 'abs', 'width:170px;height:170px;z-index:21')
+  logo.src = '../../docs/bilder/logo.png'
+  const n = text(r, 'Gusearch', { y: 500, size: 150 })
+  const s = text(r, 'The calm browser that’s yours.', { y: 690, size: 46, cls: 'mute', weight: 500 })
+  const c = text(r, 'Free for Windows. Open source. No telemetry.', { y: 810, size: 30, weight: 500 })
+  const u = text(r, 'github.com/Liveplay01/Gusearch', { y: 875, size: 30, cls: 'mute', weight: 500 })
+  return (t) => {
+    const pull = P(t, 0, 5, out)
+    grid.style.transformOrigin = '960px 540px'
+    grid.style.transform = `perspective(2000px) rotateX(${lerp(0, 18, pull)}deg) rotateZ(${lerp(0, -7, pull)}deg) scale(${lerp(2.55, .98, pull) - P(t, 5, 7, lin) * .06})`
+    tiles.forEach((w, i) => {
+      const col = i % 5, row = Math.floor(i / 5)
+      place(w, { x: 960 + (col - 2) * 500 + (row - 1) * 60, y: 540 + (row - 1) * 330 - (col % 2) * 40 + (col % 2 ? -1 : 1) * t * 5, s: .37, o: P(t, i === 7 ? 0 : (i % 5) * .25, .5) })
+    })
+    shade.style.opacity = P(t, 3, 1.5, io)
+    place(logo, { x: 960, y: 390, s: lerp(.4, 1, P(t, 4, 1.6, spring)), o: P(t, 4, .5) })
+    n(t, 4.5)
+    s(t, 6)
+    c(t, 7)
+    u(t, 8)
+    r.style.opacity = 1 - P(t, 10.4, 1.6, lin)
+  }
+})
+
+// ───── clock ─────
+const BPM = 107, BEAT = 60 / BPM
+window.init = async (shots) => {
+  S = shots
+  let start = 0
+  scenes.forEach((sc, i) => {
+    sc.start = start
+    sc.len = TIMELINE[i]
+    start += sc.len
+    sc.root = el(document.body, 'div', 'scene')
+    sc.root.style.display = 'block' // sizes must be measurable while building
+    sc.update = sc.build(sc.root)
+  })
+  await document.fonts.load('600 100px Inter')
+  await Promise.all([...document.images].map((i) => i.decode().catch(() => { throw new Error('image ' + i.src) })))
+  for (const sc of scenes) sc.root.style.display = 'none'
+  return start * BEAT
+}
+const zoomIn = bezier(.7, 0, 1, .5)
+window.seek = (seconds) => {
+  const beat = seconds / BEAT
+  for (const [i, sc] of scenes.entries()) {
+    const t = beat - sc.start
+    const on = t >= 0 && t < sc.len
+    sc.root.style.display = on ? 'block' : 'none'
+    if (!on) continue
+    sc.update(t)
+    if (i === scenes.length - 1) { continue }
+    // every cut is a camera zoom: out of the old scene, into the new one
+    const inK = i ? 1 - P(t, 0, .9) : 0, outK = P(t, sc.len - .45, .45, zoomIn)
+    // in the drops the whole picture breathes with the kick
+    const loud = (beat >= 16 && beat < 80) || (beat >= 96 && beat < 104)
+    const pulse = loud ? Math.exp(-6 * (beat % 1)) * .006 : 0
+    sc.root.style.transform = `scale(${1 + inK * .11 + outK * .16 + pulse})`
+    const blur = inK * 12 + outK * 16
+    sc.root.style.filter = blur > .1 ? `blur(${blur}px)` : 'none'
+    sc.root.style.opacity = 1 - outK * .6
+  }
+  return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+}
+</script>
+</body>
+</html>

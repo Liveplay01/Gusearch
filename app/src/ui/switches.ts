@@ -22,6 +22,7 @@ const ICONS: Record<string, string> = {
   hide_controls: '<path d="M3 12s3-6 9-6 9 6 9 6-3 6-9 6-9-6-9-6z"/><path d="M5 19 19 5"/>',
   collapse_bar: '<rect x="3" y="6" width="18" height="6" rx="3"/><path d="m9 16 3 3 3-3"/>',
   scroll_hide_bar: '<path d="M4 5h16M12 9v10M8 13l4-4 4 4M8 15l4 4 4-4"/>',
+  close_button: '<rect x="3" y="7" width="18" height="10" rx="3"/><path d="m14 10 4 4M18 10l-4 4M7 12h3"/>',
   immersive: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
   shortcut_hints: '<rect x="3" y="7" width="18" height="10" rx="3"/><path d="M7 11h.01M11 11h.01M15 11h.01M8 14h8"/>',
   blocker: '<circle cx="12" cy="12" r="8"/><path d="m6.5 6.5 11 11"/>',

@@ -67,13 +67,24 @@ export class Extensions {
     this.api = new ElectronChromeExtensions({
       session: this.ses,
       createTab: async (d) => [host.createTab(d.url ?? 'about:blank', d.active !== false), host.window() as never],
-      selectTab: host.selectTab,
+      selectTab: (wc: WebContents) => { if (!this.telling) host.selectTab(wc) },
       removeTab: host.removeTab,
       createWindow: async (d) => this.createWindow(d) as never,
     })
     this.api.on('browser-action-popup-created', (popup: unknown) => this.dress(popup as Popup))
-    for (const [wc, win] of this.tabs) this.api.addTab(wc, win as never)
-    if (this.selected && !this.selected.isDestroyed()) this.api.selectTab(this.selected)
+    this.tell((api) => {
+      for (const [wc, win] of this.tabs) api.addTab(wc, win as never)
+      if (this.selected && !this.selected.isDestroyed()) api.selectTab(this.selected)
+    })
+  }
+
+  // Telling the library about a tab must not switch tabs: it calls selectTab on its own for any tab added while it
+  // knows no active one (the last active page was closed or put to sleep). Only an extension's request may switch.
+  private telling = false
+  private tell(say: (api: NonNullable<Extensions['api']>) => void): void {
+    if (!this.api) return
+    this.telling = true
+    try { say(this.api) } finally { this.telling = false }
   }
 
   // chrome.windows.create: unlock prompts, pop-outs, pairing pages. A normal window the person can move and close.
@@ -87,7 +98,7 @@ export class Extensions {
     })
     win.setMenu(null)
     const wc = win.webContents
-    this.api?.addTab(wc, win as never)
+    this.tell((api) => api.addTab(wc, win as never))
     wc.on('dom-ready', () => { void wc.insertCSS(SCROLLBAR_CSS, { cssOrigin: 'user' }).catch(() => {}) })
     win.once('ready-to-show', () => { if (d.focused === false) win.showInactive(); else win.show(); void wc.executeJavaScript(POP_IN).catch(() => {}) })
     const url = [d.url].flat()[0]
@@ -186,13 +197,13 @@ export class Extensions {
     if (wc.session !== this.ses) return // private tabs and isolated spaces: the library rejects a foreign session
     this.tabs.set(wc, win)
     wc.once('destroyed', () => this.tabs.delete(wc))
-    this.api?.addTab(wc, win as never)
+    this.tell((api) => api.addTab(wc, win as never))
   }
 
   selectTab(wc: WebContents): void {
     if (wc.session !== this.ses) return
     this.selected = wc
-    this.api?.selectTab(wc)
+    this.tell((api) => api.selectTab(wc))
   }
 
   load(): Promise<unknown> | undefined {

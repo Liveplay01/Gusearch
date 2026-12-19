@@ -12,12 +12,12 @@ const at = (section: string, names: string) => names.split(' ').map((n) => `${se
 const SETTINGS: Partial<Record<SyncGroup, string[]>> = {
   appearance: at('appearance', 'language theme dark_from dark_until style accent accent_from_page sidebar_tint icon tab_radius layout density shortcut_hints pdf_dark fast_mode liquid hide_controls collapse_bar scroll_hide_bar immersive ui_scale sidebar_width panel_width theme_css'),
   start: at('start', 'background links clock shelf recent'),
-  tabs: [...at('tabs', 'auto_sleep sleep_after_minutes background_sleep_minutes restore_session sleep_pinned close_after_hours auto_pip mouse_gestures new_tab home tidy_after_hours pin_links share_site_process'), 'gestures'],
+  tabs: [...at('tabs', 'auto_sleep sleep_after_minutes background_sleep_minutes restore_session sleep_pinned close_after_hours auto_pip mouse_gestures new_tab home tidy_after_hours pin_links share_site_process fade quiet_titles close_button'), 'gestures'],
   keys: at('keys', Object.keys(ACTIONS).join(' ')),
   search: [...at('search', 'engine mail translate auto_translate builtin_keywords'), 'sites', 'keywords', 'rewrites'],
   // Never here: API and debug ports, proxy, VPN, the AI key and its address, the download folder.
-  privacy: [...at('privacy', 'https_upgrade blocker tracker_blocker update_lists clean_links block_popups send_gpc fingerprint_shield block_third_party_cookies clear_on_exit preconnect passwords screen_time'),
-    'web.spellcheck', 'downloads.ask', 'downloads.sort', 'focus.minutes', 'focus.block', 'ai.enabled', 'ai.model', 'ai.language'],
+  privacy: [...at('privacy', 'https_upgrade blocker tracker_blocker update_lists clean_links block_popups send_gpc fingerprint_shield block_third_party_cookies clear_on_exit preconnect passwords screen_time secure_dns'),
+    'web.spellcheck', 'downloads.ask', 'downloads.sort', 'focus.minutes', 'focus.block', 'focus.breathe', 'focus.breathe_seconds', 'focus.stop_sites', 'focus.stop_screens', 'focus.notifications', 'focus.bundle_times', 'focus.suggest_unused', 'ai.enabled', 'ai.model', 'ai.language'],
 }
 
 // Profile files that travel as a whole, by the switch they belong to.

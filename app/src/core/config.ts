@@ -9,12 +9,13 @@ import { parseGestures } from './gestures.ts'
 import { DEFAULT_BLOCK, validHostList } from './focus.ts'
 import { validSiteList } from './certs.ts'
 import { DEFAULT_ENDPOINT, validEndpoint } from './summarize.ts'
-import { validProxy } from './proxy.ts'
+import { validProxy, SECURE_DNS, type SecureDns } from './proxy.ts'
 import { validCountry, VPN_COUNTRIES } from './vpn.ts'
 import { validMailTemplate } from './mail.ts'
 import { isAccent } from './color.ts'
 import { validTime } from './schedule.ts'
 import { validRepo } from './update.ts'
+import { validTimes } from './calm.ts'
 
 export { ACTIONS, type ActionName }
 
@@ -23,12 +24,12 @@ export type Config = {
   start: { background: 'none' | 'dawn' | 'ocean' | 'forest' | 'dusk' | 'graphite' | 'image'; links: 'bookmarks' | 'custom' | 'off'; clock: boolean; shelf: boolean; recent: boolean }
   api: { enabled: boolean; port: number; allow_control: boolean; notes: boolean; remote_debugging: boolean; debug_port: number }
   search: { engine: string; mail: string; translate: string; auto_translate: boolean; builtin_keywords: boolean }
-  tabs: { auto_sleep: boolean; sleep_after_minutes: number; restore_session: boolean; sleep_pinned: boolean; close_after_hours: number; auto_pip: boolean; mouse_gestures: boolean; new_tab: 'page' | 'float'; home: string; tidy_after_hours: number; pin_links: 'tab' | 'peek'; share_site_process: boolean; background_sleep_minutes: number }
-  privacy: { https_upgrade: boolean; blocker: boolean; tracker_blocker: boolean; clean_links: boolean; block_popups: boolean; proxy: string; update_lists: boolean; vpn: boolean; vpn_country: string; send_gpc: boolean; fingerprint_shield: boolean; block_third_party_cookies: boolean; clear_on_exit: boolean; screen_time: boolean; preconnect: boolean; passwords: boolean; drm: boolean; cert_exceptions: string }
+  tabs: { auto_sleep: boolean; sleep_after_minutes: number; restore_session: boolean; sleep_pinned: boolean; close_after_hours: number; auto_pip: boolean; mouse_gestures: boolean; new_tab: 'page' | 'float'; home: string; tidy_after_hours: number; pin_links: 'tab' | 'peek'; share_site_process: boolean; background_sleep_minutes: number; fade: boolean; quiet_titles: boolean; close_button: boolean }
+  privacy: { https_upgrade: boolean; blocker: boolean; tracker_blocker: boolean; clean_links: boolean; block_popups: boolean; proxy: string; update_lists: boolean; vpn: boolean; vpn_country: string; send_gpc: boolean; fingerprint_shield: boolean; block_third_party_cookies: boolean; clear_on_exit: boolean; screen_time: boolean; preconnect: boolean; passwords: boolean; drm: boolean; cert_exceptions: string; forget_days: number; secure_dns: SecureDns }
   web: { spellcheck: string }
   downloads: { dir: string; ask: boolean; sort: boolean }
   update: { check: boolean; nightly: boolean; repo: string }
-  focus: { minutes: number; block: string }
+  focus: { minutes: number; block: string; breathe: string; breathe_seconds: number; stop_sites: string; stop_screens: number; notifications: 'now' | 'bundled' | 'off'; bundle_times: string; suggest_unused: boolean }
   ai: { enabled: boolean; endpoint: string; model: string; key: string; language: 'de' | 'en' }
   window: { launcher_key: string }
   sync: { interval_minutes: number }
@@ -61,6 +62,7 @@ type Rule =
   | { t: 'dir'; def: string }
   | { t: 'repo'; def: string }
   | { t: 'wrap'; def: string }
+  | { t: 'times'; def: string }
 
 const SCHEMA: Record<string, Record<string, Rule>> = {
   appearance: {
@@ -110,6 +112,9 @@ const SCHEMA: Record<string, Record<string, Rule>> = {
     tidy_after_hours: { t: 'int', min: 0, max: 720, def: 72 },
     pin_links: { t: 'enum', values: ['tab', 'peek'], def: 'tab' },
     home: { t: 'url', def: '' },
+    fade: { t: 'bool', def: true },
+    quiet_titles: { t: 'bool', def: true },
+    close_button: { t: 'bool', def: true },
   },
   privacy: {
     https_upgrade: { t: 'bool', def: true },
@@ -130,6 +135,8 @@ const SCHEMA: Record<string, Record<string, Rule>> = {
     preconnect: { t: 'bool', def: true },
     passwords: { t: 'bool', def: true },
     drm: { t: 'bool', def: true },
+    forget_days: { t: 'int', min: 0, max: 365, def: 0 },
+    secure_dns: { t: 'enum', values: SECURE_DNS, def: 'auto' },
   },
   start: {
     background: { t: 'enum', values: ['none', 'dawn', 'ocean', 'forest', 'dusk', 'graphite', 'image'], def: 'none' },
@@ -141,6 +148,13 @@ const SCHEMA: Record<string, Record<string, Rule>> = {
   focus: {
     minutes: { t: 'int', min: 5, max: 240, def: 25 },
     block: { t: 'hosts', def: DEFAULT_BLOCK },
+    breathe: { t: 'hosts', def: '' },
+    breathe_seconds: { t: 'int', min: 3, max: 60, def: 6 },
+    stop_sites: { t: 'hosts', def: '' },
+    stop_screens: { t: 'int', min: 2, max: 50, def: 8 },
+    notifications: { t: 'enum', values: ['now', 'bundled', 'off'], def: 'now' },
+    bundle_times: { t: 'times', def: '12:00, 17:00' },
+    suggest_unused: { t: 'bool', def: true },
   },
   ai: {
     enabled: { t: 'bool', def: false },
@@ -205,6 +219,7 @@ function check(rule: Rule, v: unknown): string | null {
     case 'langs': return typeof v === 'string' && /^([a-z]{2,3}(-[A-Za-z]{2,4})?)?(\s*,\s*[a-z]{2,3}(-[A-Za-z]{2,4})?)*$/.test(v.trim()) ? null : 'erwartet leer oder Sprachcodes wie "de,en-US"'
     case 'dir': return typeof v === 'string' && v.length <= 260 && !/[<>"|?*\0]/.test(v) ? null : 'erwartet leer (Downloads-Ordner) oder einen Ordnerpfad'
     case 'wrap': return typeof v === 'string' && v.startsWith('https://') && v.includes('%s') && v.length <= 500 ? null : 'erwartet eine https-Adresse mit %s (die Seitenadresse)'
+    case 'times': return validTimes(v) ? null : 'erwartet Uhrzeiten durch Komma, z. B. 12:00, 17:00'
     case 'time': return validTime(v) ? null : 'erwartet eine Uhrzeit wie 20:00'
     case 'radius': return v === 'pill' || v === 'round' || v === 'square' || (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 24) ? null : 'erlaubt: pill, round, square oder eine Zahl von 0 bis 24 (Pixel)'
     case 'accel': return typeof v === 'string' && (v === '' || parseAccel(v)) ? null : 'erwartet leer oder ein Kürzel wie Ctrl+Alt+Space'

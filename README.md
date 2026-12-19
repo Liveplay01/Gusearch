@@ -103,7 +103,7 @@ Ein vollwertiger Notizblock im Browser:
 
 ### 🍃 Ruhig und sparsam
 
-Ein Feld, deine Tabs, die Seite. Ungenutzte Tabs schlafen nach 10 Minuten, höchstens 8 bleiben wach. Bei knappem Speicher räumt Gusearch früher auf.
+Ein Feld, deine Tabs, die Seite. Ungenutzte Tabs schlafen nach 10 Minuten. Bei knappem Speicher räumt Gusearch früher auf.
 
 </td>
 </tr>

@@ -192,7 +192,7 @@ export function mountWidgets(gus: Gus, start: HTMLElement): { element: (b: Block
 
   // One slow heartbeat for all of them, and only while the start page is on screen.
   setInterval(() => {
-    const visible = cards.size > 0 && start.getClientRects().length > 0
+    const visible = !document.hidden && cards.size > 0 && start.getClientRects().length > 0
     if (!visible) { shown = false; return }
     beats++
     if (!shown || beats % 15 === 0) void refresh()
