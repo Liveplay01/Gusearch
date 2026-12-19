@@ -1,4 +1,0 @@
-name = "Datum"
-description = "Heutiges Datum ausgeschrieben"
-slot = "start"
-type = "date"

@@ -1,7 +1,0 @@
-name = "Vorheriger-Space-Knopf"
-description = "Zum vorherigen Space wechseln"
-slot = "sidebar"
-type = "command"
-label = "Vorheriger Space"
-command = "prev_space"
-icon = "spaces"

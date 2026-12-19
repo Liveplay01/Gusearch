@@ -1,4 +1,0 @@
-name = "Begrüßung"
-description = "Guten Morgen, Tag oder Abend, je nach Tageszeit"
-slot = "start"
-type = "greeting"

@@ -1,6 +1,0 @@
-name = "Aufgaben"
-description = "Eine kleine Liste zum Abhaken"
-slot = "start"
-type = "widget"
-icon = "plus"
-category = "Widgets"

@@ -1,7 +1,0 @@
-name = "Monospace-Oberfläche"
-description = "Schrift der Oberfläche in Monospace"
-slot = "sidebar"
-type = "style"
-css = """
-body { font-family: var(--mono); }
-"""

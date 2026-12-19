@@ -12,3 +12,9 @@ app/_min.mjs
 
 # Sync server: a repository of its own
 Gusearch-Sync/
+
+# Scratch copies and AI tool output
+app/.baseline/
+app/temp_default_app/
+.kilo/
+docs/superpowers/

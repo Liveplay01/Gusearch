@@ -1,7 +1,0 @@
-name = "Start: Handbuch"
-description = "Eine Verknüpfung auf der Startseite (Beispiel für eigene Links)"
-slot = "start"
-type = "link"
-label = "MDN Web Docs"
-icon = "book"
-url = "https://developer.mozilla.org"

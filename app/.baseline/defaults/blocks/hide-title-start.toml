@@ -1,7 +1,0 @@
-name = "Startseite ohne Titel"
-description = "Nur Suchfeld auf der Startseite"
-slot = "sidebar"
-type = "style"
-css = """
-.start h1 { display: none; }
-"""

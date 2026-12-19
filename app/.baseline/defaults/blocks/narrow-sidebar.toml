@@ -1,7 +1,0 @@
-name = "Schmale Seitenleiste"
-description = "Seitenleiste mit 200 statt 248 Pixeln"
-slot = "sidebar"
-type = "style"
-css = """
-body:not([data-layout='compact']) .window { --side-w: 200px; }
-"""

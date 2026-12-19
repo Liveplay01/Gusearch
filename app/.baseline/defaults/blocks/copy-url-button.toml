@@ -1,7 +1,0 @@
-name = "Adresse-kopieren-Knopf"
-description = "Adresse der Seite mit einem Klick kopieren"
-slot = "topbar"
-type = "command"
-label = "Adresse kopieren"
-icon = "copy"
-command = "copy_url"

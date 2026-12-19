@@ -1,7 +1,0 @@
-name = "Bild-in-Bild-Knopf"
-description = "Video schwebend anzeigen"
-slot = "topbar"
-type = "command"
-label = "Bild in Bild"
-icon = "pip"
-command = "pip"

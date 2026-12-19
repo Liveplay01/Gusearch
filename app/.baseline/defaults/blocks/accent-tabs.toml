@@ -1,7 +1,0 @@
-name = "Akzent-Tab"
-description = "Der aktive Tab bekommt die Akzentfarbe als Hintergrund"
-slot = "sidebar"
-type = "style"
-css = """
-.tab[aria-selected='true'] { background: var(--accent-pale); }
-"""

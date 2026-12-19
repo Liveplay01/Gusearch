@@ -1,7 +1,0 @@
-name = "Start: Tagesschau"
-description = "Nachrichten"
-slot = "start"
-type = "link"
-label = "Tagesschau"
-icon = "globe"
-url = "https://www.tagesschau.de"

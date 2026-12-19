@@ -1,7 +1,0 @@
-name = "Privater-Tab-Knopf"
-description = "Neuer privater Tab unten in der Seitenleiste"
-slot = "sidebar"
-type = "command"
-label = "Privater Tab"
-icon = "private"
-command = "private_tab"

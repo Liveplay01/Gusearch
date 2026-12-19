@@ -49,8 +49,9 @@ function toSecondScreen(pid) {
 export async function launch({ port, env = {}, pages = {}, args = [], config = '', vpn = false, files = {} }) {
   const profile = mkdtempSync(join(tmpdir(), 'gus-e2e-'))
   // The VPN is off by default; `vpn: true` switches it on in the test profile.
+  // `config: null` starts like a fresh install: the app writes the file itself.
   const base = config || readFileSync(join(appDir, 'defaults', 'config.toml'), 'utf8')
-  writeFileSync(join(profile, 'config.toml'), vpn ? base.replace(/^vpn\s*=\s*false/m, 'vpn = true') : base)
+  if (config !== null) writeFileSync(join(profile, 'config.toml'), vpn ? base.replace(/^vpn\s*=\s*false/m, 'vpn = true') : base)
   for (const [name, text] of Object.entries(files)) { mkdirSync(dirname(join(profile, name)), { recursive: true }); writeFileSync(join(profile, name), text) }
   const hits = [] // every path the app asked the fixture server for
   const server = createServer((req, res) => {

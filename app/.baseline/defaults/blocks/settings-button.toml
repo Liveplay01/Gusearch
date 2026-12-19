@@ -1,7 +1,0 @@
-name = "Einstellungen-Knopf"
-description = "Einstellungen öffnen"
-slot = "topbar"
-type = "command"
-label = "Einstellungen"
-icon = "gear"
-command = "settings"

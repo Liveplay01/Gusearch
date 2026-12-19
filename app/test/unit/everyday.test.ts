@@ -6,7 +6,8 @@ import { archiveUrl, incrementUrl, isThirdParty, parentUrl, rootUrl, shouldTrans
 import { addRead, parseReadLater, removeRead } from '../../src/core/readlater.ts'
 import { History, Bookmarks } from '../../src/core/history.ts'
 import { suggest } from '../../src/core/suggest.ts'
-import { loadConfig } from '../../src/core/config.ts'
+import { readFileSync } from 'node:fs'
+import { loadConfig, savedLanguage, withLanguage } from '../../src/core/config.ts'
 import { ALL_COMMANDS } from '../../src/core/commands.ts'
 import { ACTIONS, ALIASES } from '../../src/core/actions.ts'
 import { resolveInput } from '../../src/core/address.ts'
@@ -118,6 +119,16 @@ test('config: language and automatic translation settings accept only supported 
   assert.deepEqual(valid.issues, [])
   assert.equal(loadConfig('[appearance]\nlanguage = "fr"').issues.length, 1)
   assert.equal(loadConfig('[search]\nauto_translate = "yes"').issues.length, 1)
+})
+
+test('config: a new profile starts in English, a chosen language survives a reset', () => {
+  const shipped = readFileSync(new URL('../../defaults/config.toml', import.meta.url), 'utf8')
+  const fresh = loadConfig(withLanguage(shipped, 'en'))
+  assert.deepEqual([fresh.config.appearance.language, fresh.config.ai.language, fresh.issues], ['en', 'en', []])
+  assert.equal(withLanguage(shipped, 'de'), shipped)
+  assert.equal(savedLanguage(withLanguage(shipped, 'en') + '\nbroken = ['), 'en')
+  assert.equal(savedLanguage('[appearance]\nlanguage = "de"\n[ai]\nlanguage = "en"'), 'de')
+  assert.equal(savedLanguage('broken = ['), 'de')
 })
 
 test('every action is a palette command (the old 12-row limit hid the later ones) and aliases point at real actions', () => {

@@ -1,6 +1,0 @@
-name = "Fokus-Timer"
-description = "Ablenkende Seiten für eine Weile sperren"
-slot = "start"
-type = "widget"
-icon = "clock"
-category = "Widgets"

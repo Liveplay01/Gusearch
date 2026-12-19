@@ -11,6 +11,16 @@ after(() => h?.close())
 const cfgText = () => readFileSync(join(h.profile, 'config.toml'), 'utf8')
 const set = (s, k, v) => h.ui.evaluate(([a, b, c]) => window.gus.invoke('config:set', a, b, c), [s, k, v])
 
+test('a fresh profile starts in English', async () => {
+  const fresh = await launch({ port: 9493, config: null })
+  try {
+    await until(() => fresh.ui.evaluate(() => document.documentElement.lang === 'en'), 'English interface')
+    assert.match(readFileSync(join(fresh.profile, 'config.toml'), 'utf8'), /^language = "en"/m)
+  } finally {
+    await fresh.close()
+  }
+})
+
 test('"New tab" only highlights: the start page shows, no tab is made until something is opened', async () => {
   const n = (await h.tabs()).length
   await h.press('Ctrl+T')

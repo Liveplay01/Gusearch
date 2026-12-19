@@ -1,6 +1,0 @@
-name = "Countdown"
-description = "Tage bis zu einem Datum"
-slot = "start"
-type = "widget"
-icon = "star"
-category = "Widgets"

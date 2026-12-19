@@ -1,6 +1,0 @@
-name = "Monatskalender"
-description = "Der Monat auf einen Blick"
-slot = "start"
-type = "widget"
-icon = "calendar"
-category = "Widgets"

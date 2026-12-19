@@ -1,7 +1,0 @@
-name = "Lesemodus-Knopf"
-description = "Lesemodus mit einem Klick, oben neben dem Stern"
-slot = "topbar"
-type = "command"
-label = "Lesemodus"
-icon = "reader"
-command = "reader"

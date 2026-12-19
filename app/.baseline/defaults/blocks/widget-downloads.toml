@@ -1,6 +1,0 @@
-name = "Letzte Downloads"
-description = "Die zuletzt geladenen Dateien"
-slot = "start"
-type = "widget"
-icon = "download"
-category = "Widgets"

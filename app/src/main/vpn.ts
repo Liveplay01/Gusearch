@@ -1,10 +1,10 @@
 // Runs the bundled Tor client for the built-in VPN (see core/vpn.ts). Off unless asked; stopping it kills the process.
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { parseTorLine, torBundle, torrc, VPN_OFF, type VpnState } from '../core/vpn.ts'
+import { parseTorLine, TOR_VERSION, torBundle, torrc, VPN_OFF, type VpnState } from '../core/vpn.ts'
 
 const MAX_BIND_RETRIES = 3
 
@@ -33,7 +33,11 @@ export class Vpn {
   private exeIn(root: string): string { return join(root, 'tor', process.platform === 'win32' ? 'tor.exe' : 'tor') }
   private get root(): string { return existsSync(this.exeIn(this.binDir)) ? this.binDir : this.installDir }
   private exe(): string { return this.exeIn(this.root) }
-  available(): boolean { return existsSync(this.exe()) }
+  // A downloaded bundle older than the pinned version does not count: the next start replaces it, so Tor gets its security fixes.
+  available(): boolean { return existsSync(this.exe()) && (this.root !== this.installDir || this.installedVersion() === TOR_VERSION) }
+  private installedVersion(): string {
+    try { return readFileSync(join(this.installDir, 'version'), 'utf8') } catch { return '' }
+  }
   get active(): boolean { return this.state.phase === 'installing' || this.state.phase === 'connecting' || this.state.phase === 'on' }
 
   private set(s: Partial<VpnState>): void {
@@ -104,6 +108,7 @@ export class Vpn {
       rmSync(join(tmp, b.name), { force: true })
       if (!existsSync(this.exeIn(tmp))) return fail('Tor-Paket enthält kein Tor.')
       if (gen !== this.gen) return
+      writeFileSync(join(tmp, 'version'), TOR_VERSION)
       rmSync(this.installDir, { recursive: true, force: true })
       renameSync(tmp, this.installDir)
     } catch (e) {

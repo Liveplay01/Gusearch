@@ -4,7 +4,7 @@ import { nativeImage } from 'electron'
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
-import { loadConfig } from '../core/config.ts'
+import { loadConfig, savedLanguage, withLanguage } from '../core/config.ts'
 import { HTML_PROGID, PROGID } from '../core/defaultbrowser.ts'
 import { REPAIR_TITLES, repairNeedsFix, repairSummary, safeVersionLabel, shortcutProblem, type RepairId, type RepairItem, type RepairState, type RepairStatus, type ShortcutInfo } from '../core/repair.ts'
 import { ensureShortcutIcon, readShortcuts, refreshShellIcons, shortcutsIconPath, writeShortcuts } from './shortcuts.ts'
@@ -241,8 +241,10 @@ function fixConfig(ctx: RepairContext): FixResult {
     try { copyFileSync(path, join(ctx.userData, backup)) } catch { return { ok: false, detail: 'Die Sicherung ließ sich nicht anlegen.' } }
   }
   const temporary = `${path}.repair.tmp`
+  // The reset keeps the chosen language. No file at all counts as a new profile.
+  const old = readText(path)
   try {
-    writeFileSync(temporary, fallback)
+    writeFileSync(temporary, withLanguage(fallback, old === null ? 'en' : savedLanguage(old)))
     renameSync(temporary, path)
   } catch {
     try { rmSync(temporary, { force: true }) } catch { /* nothing left */ }

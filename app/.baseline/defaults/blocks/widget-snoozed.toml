@@ -1,6 +1,0 @@
-name = "Zurückgestellte Tabs"
-description = "Was wann wiederkommt"
-slot = "start"
-type = "widget"
-icon = "sleep"
-category = "Widgets"

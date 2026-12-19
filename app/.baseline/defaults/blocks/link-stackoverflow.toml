@@ -1,7 +1,0 @@
-name = "Start: Stack Overflow"
-description = "Fragen und Antworten"
-slot = "start"
-type = "link"
-label = "Stack Overflow"
-icon = "globe"
-url = "https://stackoverflow.com"

@@ -1,7 +1,0 @@
-name = "Start: DevDocs"
-description = "Dokumentation für Entwickler"
-slot = "start"
-type = "link"
-label = "DevDocs"
-icon = "book"
-url = "https://devdocs.io"

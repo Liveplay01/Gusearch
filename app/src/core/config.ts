@@ -349,6 +349,14 @@ export const migrateDefaults = (text: string): string =>
 // Restoring the tabs became the default again. Applied once (main keeps a marker), so switching it off afterwards sticks.
 export const restoreTabsByDefault = (text: string): string => text.replace(/^(restore_session = )false\b/m, '$1true')
 
+// A brand new profile starts in English. The shipped file and the built-in default stay German,
+// so existing profiles without a language line keep what they had.
+export const withLanguage = (text: string, language: 'de' | 'en'): string =>
+  patchToml(patchToml(text, 'appearance', 'language', language), 'ai', 'language', language)
+// Reads the choice without parsing, for a file too broken to load. [appearance] comes first in the file.
+export const savedLanguage = (text: string): 'de' | 'en' =>
+  /^\s*language\s*=\s*["'](de|en)["']/m.exec(text)?.[1] === 'en' ? 'en' : 'de'
+
 export function literal(v: string | number | boolean): string {
   return typeof v === 'string' ? JSON.stringify(v) : String(v)
 }

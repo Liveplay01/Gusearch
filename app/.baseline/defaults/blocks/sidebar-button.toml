@@ -1,7 +1,0 @@
-name = "Seitenleisten-Knopf"
-description = "Seitenleiste ein- und ausblenden"
-slot = "topbar"
-type = "command"
-label = "Seitenleiste"
-icon = "panel"
-command = "toggle_sidebar"

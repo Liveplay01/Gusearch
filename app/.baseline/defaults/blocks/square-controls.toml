@@ -1,7 +1,0 @@
-name = "Eckige Knöpfe"
-description = "Knöpfe und Felder mit kleinen Ecken statt Pillen"
-slot = "sidebar"
-type = "style"
-css = """
-:root { --radius-pill: 8px; }
-"""

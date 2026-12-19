@@ -1,6 +1,0 @@
-name = "Wetter"
-description = "Wetter für einen Ort, von Open-Meteo"
-slot = "start"
-type = "widget"
-icon = "sun"
-category = "Widgets"

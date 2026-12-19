@@ -1,7 +1,0 @@
-name = "Start: Bitwarden"
-description = "Passwort-Tresor im Web"
-slot = "start"
-type = "link"
-label = "Bitwarden"
-icon = "key"
-url = "https://vault.bitwarden.com"

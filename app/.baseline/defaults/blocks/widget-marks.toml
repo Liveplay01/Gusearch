@@ -1,6 +1,0 @@
-name = "Markierungen"
-description = "Deine zuletzt gemerkten Textstellen"
-slot = "start"
-type = "widget"
-icon = "note"
-category = "Widgets"

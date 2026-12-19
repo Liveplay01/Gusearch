@@ -1,7 +1,0 @@
-name = "Verborgenes-zurück-Knopf"
-description = "Verborgene Elemente der Seite wieder zeigen"
-slot = "sidebar"
-type = "command"
-label = "Verborgenes zeigen"
-icon = "undo"
-command = "reset_hidden"

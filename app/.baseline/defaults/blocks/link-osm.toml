@@ -1,7 +1,0 @@
-name = "Start: OpenStreetMap"
-description = "Freie Karte"
-slot = "start"
-type = "link"
-label = "Karte"
-icon = "globe"
-url = "https://www.openstreetmap.org"

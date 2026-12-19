@@ -1,7 +1,0 @@
-name = "Vergrößern-Knopf"
-description = "Seite vergrößern"
-slot = "topbar"
-type = "command"
-label = "Vergrößern"
-icon = "zoom-in"
-command = "zoom_in"

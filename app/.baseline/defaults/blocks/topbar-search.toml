@@ -1,5 +1,0 @@
-name = "Leiste: Suchfeld"
-description = "Schmales Suchfeld oben neben der Adressleiste"
-slot = "topbar"
-type = "search"
-label = "Suchen"

@@ -21,7 +21,7 @@ import { PhoneServer } from './phone.ts'
 import { pickLanHost } from '../core/phone.ts'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { hasKey, loadConfig, migrateDefaults, restoreTabsByDefault, patchToml, type Config, type Issue } from '../core/config.ts'
+import { hasKey, loadConfig, migrateDefaults, restoreTabsByDefault, patchToml, withLanguage, type Config, type Issue } from '../core/config.ts'
 import { ACTIONS, type ActionName } from '../core/actions.ts'
 import { PRESETS, isHex, nearestPreset } from '../core/color.ts'
 import { msToNextMinute, scheduleDark } from '../core/schedule.ts'
@@ -4336,7 +4336,7 @@ app.whenReady().then(async () => {
   applyStaged(app.getPath('userData')) // before any session opens its storage
   T('ready')
   data = new Data(app.getPath('userData'))
-  if (!data.has('config.toml')) data.write('config.toml', readFileSync(join(__dirname, 'defaults', 'config.toml'), 'utf8'))
+  if (!data.has('config.toml')) data.write('config.toml', withLanguage(readFileSync(join(__dirname, 'defaults', 'config.toml'), 'utf8'), 'en'))
   loadProfileFiles()
   try {
     const l: unknown = JSON.parse(data.read('downloads.json') ?? '[]')

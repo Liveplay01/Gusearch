@@ -1,7 +1,0 @@
-name = "Start: Internet Archive"
-description = "Alte Versionen von Seiten"
-slot = "start"
-type = "link"
-label = "Archive"
-icon = "archive"
-url = "https://web.archive.org"

@@ -1,7 +1,0 @@
-name = "Start: Mastodon"
-description = "Soziales Netz ohne Werbung"
-slot = "start"
-type = "link"
-label = "Mastodon"
-icon = "globe"
-url = "https://joinmastodon.org"

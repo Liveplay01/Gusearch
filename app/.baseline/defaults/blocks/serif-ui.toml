@@ -1,7 +1,0 @@
-name = "Serifen-Oberfläche"
-description = "Schrift der Oberfläche mit Serifen"
-slot = "sidebar"
-type = "style"
-css = """
-body { font-family: Georgia, "Times New Roman", serif; }
-"""

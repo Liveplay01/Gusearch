@@ -1,7 +1,0 @@
-name = "Fette Tab-Titel"
-description = "Titel der Tabs in kräftiger Schrift"
-slot = "sidebar"
-type = "style"
-css = """
-.tab .title { font-weight: 600; }
-"""

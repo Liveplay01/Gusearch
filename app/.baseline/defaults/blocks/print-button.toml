@@ -1,7 +1,0 @@
-name = "Drucken-Knopf"
-description = "Seite drucken oder als PDF speichern"
-slot = "topbar"
-type = "command"
-label = "Drucken"
-icon = "print"
-command = "print"

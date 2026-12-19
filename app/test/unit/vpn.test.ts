@@ -1,6 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { DEAD_PROXY, effectiveProxy, parseTorLine, torBundle, torrc, validCountry, vpnProxy } from '../../src/core/vpn.ts'
+import { DEAD_PROXY, effectiveProxy, parseTorLine, torBundle, torrc, TOR_VERSION, validCountry, vpnProxy } from '../../src/core/vpn.ts'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Vpn } from '../../src/main/vpn.ts'
 import { loadConfig, defaults } from '../../src/core/config.ts'
 import { proxyConfig } from '../../src/core/proxy.ts'
 
@@ -63,4 +67,16 @@ test('torBundle: pinned download per platform', () => {
   assert.match(b.sha256, /^[0-9a-f]{64}$/)
   assert.equal(torBundle('freebsd', 'x64'), null)
   assert.equal(torBundle('win32', 'ia32'), null)
+})
+
+test('a downloaded Tor bundle older than the pinned one is not used', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gus-tor-'))
+  try {
+    mkdirSync(join(dir, 'bundle', 'tor'), { recursive: true })
+    writeFileSync(join(dir, 'bundle', 'tor', process.platform === 'win32' ? 'tor.exe' : 'tor'), '')
+    const vpn = () => new Vpn(join(dir, 'none'), dir, () => {})
+    assert.equal(vpn().available(), false) // from before the version stamp
+    writeFileSync(join(dir, 'bundle', 'version'), TOR_VERSION)
+    assert.equal(vpn().available(), true)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })
