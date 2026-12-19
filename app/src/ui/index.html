@@ -61,6 +61,7 @@
   <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8v.1"/></symbol>
   <symbol id="i-block" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="4"/></symbol>
   <symbol id="i-brush" viewBox="0 0 24 24"><path d="M5 19c3 0 4-1.500 4-3.500M9.500 15.500L19 6a1.800 1.800 0 0 0-2.500-2.500L7 13z"/></symbol>
+  <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4 18a8 8 0 1 1 16 0M12 18l4-6"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></symbol>
   <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="14" rx="3"/><path d="M4 11h16M9 4v4M15 4v4"/></symbol>
   <symbol id="i-book" viewBox="0 0 24 24"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11"/></symbol>
@@ -290,6 +291,7 @@
         <h1 id="fail-title"></h1>
         <p id="fail-hint"></p>
         <div class="fail-actions"><button class="ghost solid" id="fail-retry">Erneut versuchen</button><button class="ghost" id="fail-back" hidden>Zurück</button><button class="ghost" id="fail-archive" hidden>Archivierte Version ansehen</button><button class="ghost" id="fail-more" aria-expanded="false" aria-controls="fail-adv" hidden>Erweitert</button></div>
+        <div class="fail-actions" id="breathe" aria-live="off" hidden><button class="ghost solid" id="breathe-no">Doch nicht</button><button class="ghost" id="breathe-go" disabled>Weiter</button></div>
         <div class="fail-adv" id="fail-adv" hidden>
           <p id="fail-risk"></p>
           <div class="fail-actions"><button class="ghost" id="fail-unsafe">Trotzdem öffnen (unsicher)</button><button class="ghost" id="fail-always" hidden>Für diese Website immer erlauben</button></div>
@@ -307,6 +309,8 @@
           <a href="#p-allgemein" data-page-go="allgemein"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg>Suche &amp; Start</a>
           <a href="#p-tabs" data-page-go="tabs"><svg class="ico" aria-hidden="true"><use href="#i-tabs"/></svg>Tabs &amp; Spaces</a>
           <a href="#p-aussehen" data-page-go="aussehen"><svg class="ico" aria-hidden="true"><use href="#i-brush"/></svg>Aussehen</a>
+          <a href="#p-ruhe" data-page-go="ruhe"><svg class="ico" aria-hidden="true"><use href="#i-moon"/></svg>Ruhe</a>
+          <a href="#p-performance" data-page-go="performance"><svg class="ico" aria-hidden="true"><use href="#i-gauge"/></svg>Performance</a>
           <a href="#p-tasten" data-page-go="tasten"><svg class="ico" aria-hidden="true"><use href="#i-keyboard"/></svg>Kürzel</a>
           <hr class="s-sep">
           <a href="#p-datenschutz" data-page-go="datenschutz"><svg class="ico" aria-hidden="true"><use href="#i-shield"/></svg>Datenschutz</a>
@@ -468,6 +472,8 @@
                 <button data-v="right" aria-label="Rechts">Rechts</button>
                 <button data-v="compact" aria-label="Kompakt" title="Kompakt: nur Symbole">Kompakt</button>
                 <button data-v="top" aria-label="Oben" title="Oben: Tabs nebeneinander">Oben</button></div></div>
+            <div class="row"><div class="lbl"><b>Schließen-Knopf auf Tabs</b><small>Aus: Tabs schließt du mit Mittelklick, Strg+W oder per Rechtsklick</small></div>
+                <button class="switch" role="switch" aria-checked="true" aria-label="Schließen-Knopf auf Tabs" data-set="tabs.close_button" data-bool></button></div>
             <div class="row"><div class="lbl"><b>Knöpfe verstecken</b><small>Fenster-Knöpfe, Zurück, Vor und Neu laden erscheinen erst, wenn die Maus am oberen Rand oder in der Seitenleiste ist, oder beim Tabben mit der Tastatur</b></small></div>
                 <button class="switch" role="switch" aria-checked="false" aria-label="Knöpfe verstecken" data-set="appearance.hide_controls" data-bool></button></div>
             <div class="row"><div class="lbl"><b>Adressleiste einklappen</b><small>Die Adressleiste verschwindet, wenn du nicht über der oberen Leiste bist. Klick oder Strg+L holt sie wieder</b></small></div>
@@ -534,6 +540,9 @@
                 <select class="field pick" id="vpn-country" aria-label="VPN-Ausgang"></select></div>
             <div class="row stack"><label class="lbl" for="proxy-url"><b>Proxy</b><small id="proxy-msg">Leer: System-Proxy</small></label>
                 <input class="field" id="proxy-url" type="text" spellcheck="false" autocomplete="off" placeholder="socks5://127.0.0.1:9050" data-set="privacy.proxy" data-msg="proxy-msg"></div>
+            <div class="row"><div class="lbl"><b>Verschlüsseltes DNS</b><small>DNS über HTTPS. Auto: verschlüsselt, wenn dein Anbieter das kann. Quad9 und Cloudflare erzwingen es, dann laden manche WLANs mit Anmeldeseite nicht</small></div>
+              <div class="seg" role="group" aria-label="Verschlüsseltes DNS" data-set="privacy.secure_dns">
+                <button data-v="auto">Auto</button><button data-v="quad9">Quad9</button><button data-v="cloudflare">Cloudflare</button><button data-v="off">Aus</button></div></div>
           </section>
 
           <section id="s-schutz" data-page="datenschutz">
@@ -642,10 +651,66 @@
               <div class="inline"><input class="field" id="profile-new" type="text" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Name" aria-label="Name des neuen Profils"><button class="icon-btn sm" id="profile-add" aria-label="Profil anlegen" title="Profil anlegen"><svg class="ico"><use href="#i-plus"/></svg></button></div></div>
           </section>
 
+          <section id="s-ruhe" data-page="ruhe">
+            <h3>Innehalten</h3>
+            <div class="row stack"><label class="lbl" for="breathe-sites"><b>Atemzug</b><small id="breathe-sites-msg">Vor diesen Websites kommt eine kurze Pause mit „Doch nicht“. Leer: aus</small></label>
+              <input class="field" id="breathe-sites" type="text" spellcheck="false" autocomplete="off" placeholder="youtube.com, reddit.com" data-set="focus.breathe" data-msg="breathe-sites-msg"></div>
+            <div class="row"><div class="lbl"><b>Länge der Pause</b><small>So lange bleibt „Weiter“ gesperrt</small></div>
+              <div class="seg" role="group" aria-label="Länge der Pause" data-set="focus.breathe_seconds" data-num>
+                <button data-v="3">3 s</button><button data-v="6">6 s</button><button data-v="10">10 s</button><button data-v="20">20 s</button></div></div>
+            <div class="row stack"><label class="lbl" for="stop-sites"><b>Haltepunkt</b><small id="stop-sites-msg">Auf diesen Websites endet das Scrollen. Du kannst jedes Mal weitermachen. Leer: aus</small></label>
+              <input class="field" id="stop-sites" type="text" spellcheck="false" autocomplete="off" placeholder="reddit.com, x.com" data-set="focus.stop_sites" data-msg="stop-sites-msg"></div>
+            <div class="row"><div class="lbl"><b>Ende nach</b><small>Bildschirmhöhen, die du scrollen kannst</small></div>
+              <div class="seg" role="group" aria-label="Ende nach" data-set="focus.stop_screens" data-num>
+                <button data-v="4">4</button><button data-v="8">8</button><button data-v="16">16</button></div></div>
+          </section>
+          <section id="s-stille" data-page="ruhe">
+            <h3>Stille</h3>
+            <div class="row"><div class="lbl"><b>Keine Zähler in Tabs</b><small>Aus „(12) Posteingang“ wird „Posteingang“</small></div>
+              <button class="switch" role="switch" aria-checked="true" aria-label="Keine Zähler in Tabs" data-set="tabs.quiet_titles" data-bool></button></div>
+            <div class="row"><div class="lbl"><b>Meldungen von Websites</b><small>Gesammelt: ein Hinweis zu festen Zeiten statt jeder einzeln. Gilt nach dem Neuladen einer Seite</small></div>
+              <div class="seg" role="group" aria-label="Meldungen von Websites" data-set="focus.notifications">
+                <button data-v="now">Sofort</button><button data-v="bundled">Gesammelt</button><button data-v="off">Aus</button></div></div>
+            <div class="row stack"><label class="lbl" for="bundle-times"><b>Gesammelt um</b><small id="bundle-times-msg">Uhrzeiten durch Komma</small></label>
+              <input class="field" id="bundle-times" type="text" spellcheck="false" autocomplete="off" placeholder="12:00, 17:00" data-set="focus.bundle_times" data-msg="bundle-times-msg"></div>
+          </section>
+          <section id="s-loslassen" data-page="ruhe">
+            <h3>Loslassen</h3>
+            <div class="row"><div class="lbl"><b>Alte Tabs verblassen</b><small>Was du lange nicht angesehen hast, wird blasser</small></div>
+              <button class="switch" role="switch" aria-checked="true" aria-label="Alte Tabs verblassen" data-set="tabs.fade" data-bool></button></div>
+            <div class="row"><div class="lbl"><b>Dann gehen sie</b><small>Geschlossene holst du mit Strg+Umschalt+T zurück, sie stehen auch unter „Heute“</small></div>
+              <div class="seg" role="group" aria-label="Dann gehen sie" data-set="tabs.close_after_hours" data-num>
+                <button data-v="0">Nie</button><button data-v="12">12 Std</button><button data-v="24">24 Std</button><button data-v="72">3 Tage</button></div></div>
+            <div class="row"><div class="lbl"><b>Verlauf vergessen nach</b><small>Unwiderruflich. Lesezeichen bleiben. Gilt nur auf diesem Gerät</small></div>
+              <div class="seg" role="group" aria-label="Verlauf vergessen nach" data-set="privacy.forget_days" data-num>
+                <button data-v="0">Nie</button><button data-v="7">7 Tage</button><button data-v="14">14 Tage</button><button data-v="30">30 Tage</button></div></div>
+            <div class="row"><div class="lbl"><b>Unbenutzte Knöpfe melden</b><small>Nach 30 Tagen fragt Gusearch, ob weg darf, was du nie anklickst</small></div>
+              <button class="switch" role="switch" aria-checked="true" aria-label="Unbenutzte Knöpfe melden" data-set="focus.suggest_unused" data-bool></button></div>
+          </section>
+
+          <section id="s-perf-now" data-page="performance">
+            <h3>Gerade jetzt</h3>
+            <div class="perf-sum" data-hook="perf-summary">
+              <div><b id="perf-mb">–</b><small>Arbeitsspeicher</small></div>
+              <div><b id="perf-cpu">–</b><small>Prozessor</small></div>
+              <div><b id="perf-tabs">–</b><small>Tabs</small></div>
+              <div><b id="perf-free">–</b><small>auf dem Rechner</small></div>
+            </div>
+          </section>
+          <section id="s-perf-advice" data-page="performance">
+            <h3>Was helfen würde</h3>
+            <div id="perf-advice"></div>
+          </section>
+          <section id="s-perf-list" data-page="performance">
+            <h3>Wer wie viel braucht</h3>
+            <p class="lede">Alle zwei Sekunden neu, solange diese Seite offen ist. Tabs einer Website teilen sich oft einen Prozess.</p>
+            <div id="perf-list"></div>
+          </section>
+
           <section id="s-bibliothek" data-page="daten">
             <h3>Ablage</h3>
             <div class="inline lib-bar">
-              <div class="seg" role="group" aria-label="Ablage" id="lib-kind"><button data-v="bookmark" aria-pressed="true">Lesezeichen</button><button data-v="history" aria-pressed="false">Verlauf</button><button data-v="download" aria-pressed="false">Downloads</button><button data-v="snapshot" aria-pressed="false">Sitzungen</button><button data-v="collected" aria-pressed="false">Gesammelt</button></div>
+              <div class="seg" role="group" aria-label="Ablage" id="lib-kind"><button data-v="bookmark" aria-pressed="true">Lesezeichen</button><button data-v="history" aria-pressed="false">Verlauf</button><button data-v="download" aria-pressed="false">Downloads</button><button data-v="snapshot" aria-pressed="false">Sitzungen</button><button data-v="collected" aria-pressed="false">Behalten</button><button data-v="today" aria-pressed="false">Heute</button></div>
               <input class="field" id="lib-q" type="search" spellcheck="false" autocomplete="off" placeholder="Filtern" aria-label="Liste filtern">
             </div>
             <div class="inline lib-bar" id="snap-bar" hidden>
@@ -825,6 +890,7 @@
         <span class="si-badge" id="si-sec"></span>
       </div>
       <div class="si-stat" id="si-blocked"></div>
+      <div class="si-facts" id="si-facts" hidden></div>
       <p class="lede">Gezählt werden blockierte Anfrage-Hosts, nicht die einzelne Filterregel.</p>
       <div class="si-hosts" id="si-hosts" hidden></div>
       <div class="pop-actions">

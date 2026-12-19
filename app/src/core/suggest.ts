@@ -3,6 +3,7 @@ import { displayUrl, resolveInput } from './address.ts'
 import { completeInline } from './autocomplete.ts'
 import { evaluateCommandBar } from './calc.ts'
 import { findCommands } from './commands.ts'
+import { intentOf } from './calm.ts'
 import type { Bookmarks, History } from './history.ts'
 import { exactKeyword, expandAt, type Keyword } from './keywords.ts'
 import type { ReadItem } from './readlater.ts'
@@ -55,6 +56,8 @@ export function suggest(
   src: { tabs: TabInfo[]; history: History; bookmarks: Bookmarks; engine: string; httpsUpgrade: boolean; recent?: boolean; keywords?: Keyword[]; tabText?: Record<number, string>; readLater?: ReadItem[]; snoozed?: Snoozed[]; collected?: CollectedRow[]; pins?: { id: string; url: string; title: string }[]; downloads?: { name: string; path: string; ts: number }[]; memory?: Record<number, number>; now: number },
 ): Suggestion[] {
   const q = query.trim()
+  const intent = intentOf(q) // "wozu: Steuer": one row, nothing is searched
+  if (intent) return [{ kind: 'command', title: `Vorhaben beginnen: ${intent}`, url: `wozu: ${intent}` }]
   if (q.startsWith('>')) return findCommands(q.slice(1)).map((c) => ({ kind: 'command' as const, title: c.label, url: c.id }))
 
   // "+ <query>": the reading list. Enter opens the page and takes it off the list.

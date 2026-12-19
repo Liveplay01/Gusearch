@@ -53,6 +53,9 @@ pin_links = "tab"          # tab | peek: Links auf andere Websites aus einem ang
 tidy_after_hours = 72      # Befehl „Aufräumen“: Tabs, die so viele Stunden nicht angesehen wurden, kommen auf die Leseliste und werden geschlossen (0 = nur doppelte und leere Tabs). Rückgängig im Hinweis
 new_tab = "page"           # page: eigene Neuer-Tab-Seite | float: Befehlsleiste schwebt über der offenen Seite
 mouse_gestures = true      # Rechtsklick-Mausgesten (← Zurück, → Vor, ↓ Neuer Tab, ↓→ Schließen, ↑ Nach oben)
+fade = true                # Tabs, die du lange nicht angesehen hast, werden blasser (Zeitraum: close_after_hours, sonst drei Tage)
+quiet_titles = true        # Zähler wie „(12)“ verschwinden aus den Tab-Namen
+close_button = true        # Schließen-Knopf auf Tabs (aus: Mittelklick, Strg+W oder Rechtsklick)
 
 [privacy]
 https_upgrade = true       # http:// aus der Adressleiste wird https://
@@ -62,6 +65,7 @@ update_lists = true   # Filterlisten alle zwei Tage neu laden (easylist.to und G
 clean_links = true         # utm_*, fbclid, gclid und ähnliche Tracking-Anhängsel aus Adressen und Links entfernen
 block_popups = true        # neue Fenster nur direkt nach einem Klick oder Tastendruck erlauben
 cert_exceptions = ""       # Websites, die auch mit ungültigem Zertifikat öffnen, durch Komma getrennt: "nas.local, 192.168.0.1"
+secure_dns = "auto"        # DNS über HTTPS: auto | quad9 | cloudflare | off
 send_gpc = true            # sendet das Signal „Global Privacy Control“ (Sec-GPC) an Websites
 fingerprint_shield = true # verfälscht Canvas-, Audio- und GPU-Merkmale und meldet gleiche Hardware an jede Seite. Kann Spiele, Grafik-Editoren und Seiten mit Bot-Schutz stören (erst nach Neuladen der Seite wirksam)
 block_third_party_cookies = true   # Cookies nur an die Seite in der Adressleiste, nicht an eingebettete Fremdseiten. Kann Logins in Einbettungen (Zahlung, Kommentare) brechen
@@ -71,6 +75,7 @@ passwords = true           # Passwort-Manager: fragt nach dem Speichern und fül
 screen_time = true         # zählt lokal, wie lange du auf welcher Website bist (30 Tage, nur auf diesem Rechner, nie synchronisiert, private Tabs nie). Zeigt sich als eine Zeile auf der Startseite und im Befehl „Bildschirmzeit“. false = es wird nichts gezählt
 proxy = ""                 # leer = System-Proxy, sonst z. B. "socks5://127.0.0.1:9050" (http, https, socks4, socks5)
 drm = true                 # Netflix, Disney+, Spotify: das DRM-Modul (Widevine) kommt von Google. Einmal geladen, danach fragt Chromium nur noch in großen Abständen nach einer neueren Version (gemessen: nicht bei jedem Start). false: keine Verbindung zu Google, diese Seiten bleiben schwarz (wirkt ab dem nächsten Start)
+forget_days = 0            # 0 = Verlauf bleibt. Sonst wird er nach so vielen Tagen unwiderruflich gelöscht, Lesezeichen ausgenommen (bleibt auf diesem Gerät)
 vpn = false                # eingebautes Gratis-VPN (Tor): nur dieser Browser läuft durch den Tunnel, nicht der ganze Rechner. Langsamer als normal. Ersetzt proxy, solange es an ist
 vpn_country = ""           # leer = Tor wählt den Ausgang selbst (schneller), sonst Ländercode wie "de", "nl", "us" (Ausgang fest in diesem Land)
 
@@ -107,6 +112,13 @@ repo = "Liveplay01/Gusearch"   # GitHub-Projekt, dessen neueste Version geprüft
 # Befehl „Fokus-Timer“ (Strg+L, dann > Fokus): so lange sind die Websites unten gesperrt, die Leisten ausgeblendet. Strg+Umschalt+F blendet sie wieder ein
 minutes = 25
 block = "youtube.com, reddit.com, x.com, twitter.com, facebook.com, instagram.com, tiktok.com, twitch.tv"
+breathe = ""               # Atemzug: vor diesen Websites eine kurze Pause mit „Doch nicht“, z. B. "youtube.com, reddit.com"
+breathe_seconds = 6        # so lange dauert die Pause
+stop_sites = ""            # Haltepunkt: auf diesen Websites endet das Scrollen nach stop_screens Bildschirmhöhen
+stop_screens = 8
+notifications = "now"      # now | bundled (gesammelt zu bundle_times) | off: Meldungen von Websites
+bundle_times = "12:00, 17:00"
+suggest_unused = true      # meldet nach 30 Tagen Knöpfe, die du nie anklickst, und bietet an, sie auszublenden
 
 [ai]
 # Befehl „Seite zusammenfassen“. Aus, bis du ihn einschaltest. Beim Ausführen wird der Text der aktuellen Seite (höchstens 24.000 Zeichen) an den Dienst

@@ -29,7 +29,8 @@ export type TabInfo = {
   paged?: true // a note tab drawn by a page of its own (main/notepage.ts), over the shell
   pdf?: true // a PDF in our view: the shell puts the notebook and its notes beside it
   themeColor?: string
-  error?: { title: string; hint: string; bypass?: 'cert' | 'http' }
+  error?: { title: string; hint: string; bypass?: 'cert' | 'http' | 'breathe'; wait?: number } // breathe: the pause before a chosen website, `wait` seconds
+  age?: 1 | 2 | 3 // not looked at for a while: it fades
   unsafeCert?: boolean // the certificate is bad and was let through: not to be shown as secure
 }
 
@@ -106,7 +107,7 @@ export type PermissionPrompt = { id: number; origin: string; text: string; insta
 
 export type FindState = { open: boolean; active: number; total: number; focus?: boolean } // focus: asked for again (Ctrl+F), take the field
 
-export type Toast = { id: string; text: string; progress?: number; pausable?: boolean; paused?: boolean; open?: string; done?: boolean; ok?: boolean; undo?: boolean; saved?: boolean; cancellable?: boolean; speed?: number } // speed: bytes a second of a running download
+export type Toast = { id: string; text: string; progress?: number; pausable?: boolean; paused?: boolean; open?: string; done?: boolean; ok?: boolean; undo?: boolean; saved?: boolean; cancellable?: boolean; speed?: number; stay?: boolean; gone?: boolean } // speed: bytes a second of a running download
 export type { CollectedRow }
 
 export type Screen = 'browse' | 'command' | 'settings' | 'layout' | 'notes'
@@ -141,7 +142,7 @@ export type NotesPayload = {
 
 // Everything the UI may ask main to do. Anything else is rejected in the preload and in main.
 export const INVOKE_CHANNELS = [
-  'cert:open', 'tab:new', 'tab:new-private', 'tab:hint', 'tab:warm', 'tab:activate', 'tab:close', 'tab:unload', 'folder:look', 'notes:menu', 'notes:edit', 'notes:tops', 'tab:reopen', 'tab:mute', 'media:toggle', 'tab:rename', 'tab:rename-start', 'pin:rename-start', 'pin:home','tab:split-with', 'win:min', 'win:max', 'win:close', 'win:new',
+  'cert:open', 'breathe:go', 'breathe:no', 'ui:used', 'perf:snapshot', 'perf:sleep', 'site:facts', 'tab:new', 'tab:new-private', 'tab:hint', 'tab:warm', 'tab:activate', 'tab:close', 'tab:unload', 'folder:look', 'notes:menu', 'notes:edit', 'notes:tops', 'tab:reopen', 'tab:mute', 'media:toggle', 'tab:rename', 'tab:rename-start', 'pin:rename-start', 'pin:home','tab:split-with', 'win:min', 'win:max', 'win:close', 'win:new',
   'space:set', 'space:menu', 'space:add', 'space:rename', 'space:remove', 'space:isolate', 'space:color', 'space:search-engine', 'space:sleep-after', 'pin:toggle', 'pin:open', 'pin:remove', 'pin:rename', 'folder:rename', 'menu:folder', 'item:move',
   'nav:go', 'nav:back', 'nav:forward', 'nav:reload', 'nav:stop',
   'screen:set', 'page:rect', 'suggest', 'split:ratio', 'peek:keep', 'peek:close', 'clipboard:copy', 'ui:top', 'ui:float', 'shield:menu', 'toast:paint',
@@ -159,7 +160,7 @@ export const INVOKE_CHANNELS = [
   'profile:state', 'profile:menu', 'profile:create', 'profile:rename', 'profile:color', 'profile:switch', 'profile:remove',
   'update:state', 'update:check', 'update:install', 'default:status', 'default:open', 'repair:scan', 'repair:run',
   'snap:list', 'snap:save', 'snap:open', 'snap:remove',
-  'test:blank-tab', 'test:image', 'test:task', 'test:highlight', 'test:page-click', // handler exists only when GUS_TEST_PORT is set: opens a blank tab
+  'test:hung', 'test:blank-tab', 'test:image', 'test:task', 'test:highlight', 'test:page-click', // handler exists only when GUS_TEST_PORT is set: opens a blank tab
   'test:essential', // handler exists only when GUS_TEST_PORT is set: turns a pin into an essential and back
   'test:external', // handler exists only when GUS_TEST_PORT is set: the last link that asked to open another app
   'test:lib', // handler exists only when GUS_TEST_PORT is set: is the library window visible

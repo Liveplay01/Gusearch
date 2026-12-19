@@ -32,7 +32,7 @@ export type Ctx = {
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}): HTMLElementTagNameMap[K] => Object.assign(document.createElement(tag), props)
 
-const PAGES = ['allgemein', 'aussehen', 'start', 'tabs', 'profil', 'tasten', 'erweiterungen', 'datenschutz', 'sync', 'api', 'daten', 'import', 'erweitert', 'ueber'] as const
+const PAGES = ['allgemein', 'aussehen', 'start', 'tabs', 'profil', 'tasten', 'erweiterungen', 'datenschutz', 'sync', 'api', 'daten', 'import', 'erweitert', 'ueber', 'ruhe', 'performance'] as const
 export type Page = (typeof PAGES)[number]
 
 // Which shortcut belongs to which control. The tooltip shows it only when appearance.shortcut_hints is on.
@@ -154,7 +154,7 @@ export function mountExtras(ctx: Ctx) {
         b.disabled = true
         msg.classList.remove('bad')
         msg.textContent = 'Importiere …'
-        const r = await gus.invoke<{ ok: boolean; error?: string; bookmarks?: number; history?: number; cookies?: number }>('import:run', f.id)
+        const r = await gus.invoke<{ ok: boolean; error?: string; bookmarks?: number; history?: number; cookies?: number }>('import:run', f.id).catch(() => ({ ok: false, error: 'Import fehlgeschlagen', bookmarks: 0, history: 0, cookies: 0 }))
         msg.textContent = r.ok ? `${r.bookmarks} Lesezeichen und ${r.history} Verlaufseinträge übernommen, Lesezeichen sind angepinnt.${r.cookies ? ` ${r.cookies} Cookies auch, du bleibst angemeldet.` : ''}` : r.error ?? 'Fehler'
         msg.classList.toggle('bad', !r.ok)
         b.disabled = false
@@ -794,8 +794,12 @@ export function mountExtras(ctx: Ctx) {
     const base = start === 'compact' ? 'left' : start
     let collapsed = start === 'compact'
     let last = 0
+    // the handle is wider than the seam: where it was grabbed stays that far from the edge, so the edge does not jump to the pointer
+    const from = (x: number) => (right ? window.innerWidth - x : x)
+    const side = document.querySelector('.side')!.getBoundingClientRect()
+    const grab = from(e.clientX) - (right ? window.innerWidth - side.left : side.right)
     const move = (ev: MouseEvent) => {
-      const raw = right ? window.innerWidth - ev.clientX : ev.clientX
+      const raw = from(ev.clientX) - grab
       if (!right) {
         if (!collapsed && raw < COLLAPSE_AT) collapsed = true
         else if (collapsed && raw >= EXPAND_AT) collapsed = false

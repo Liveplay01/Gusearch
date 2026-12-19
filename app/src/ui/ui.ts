@@ -15,6 +15,7 @@ import { folderLook, isUnder, pinTree, type PinNode } from '../core/pins.ts'
 import { awayFromPin } from '../core/pins.ts'
 import { FOLDER_ICONS, MAX_ESSENTIALS, neighbourSpace, type FolderLook, type Pin } from '../core/spaces.ts'
 import { mountExtras } from './extras.ts'
+import { mountCalm, type Today } from './calm.ts'
 import { float } from './float.ts'
 import { mountCards } from './cards.ts'
 import { isDownload, mountDownloads } from './dlbutton.ts'
@@ -164,6 +165,7 @@ mountMenus(gus)
 mountAsk(gus)
 const widgets = mountWidgets(gus, document.getElementById('start')!)
 gus.on('widgets-synced', (v: Record<string, string>) => widgets.synced(v))
+const calm = mountCalm(window.gus)
 const extras = mountExtras({ gus, getCfg: () => cfg, getScreen: () => screen, syncSegs, paintFav, setShown: (el, shown) => setShown(el, shown), motionOn })
 
 // ───── tabs ─────
@@ -398,7 +400,7 @@ function rowEl(): HTMLElement {
     }
   })
   // The press comes about 80 ms before the click: the sleeping tab starts loading with it.
-  el.addEventListener('pointerdown', (e) => { const tid = id(); if (e.button === 0 && tid !== undefined && tabsState.tabs.find((x) => x.id === tid)?.sleeping) void gus.invoke('tab:warm', tid) })
+  el.addEventListener('pointerdown', (e) => { const tid = id(); if (e.button === 0 && !(e.target as Element).closest('button') && tid !== undefined && tabsState.tabs.find((x) => x.id === tid)?.sleeping) void gus.invoke('tab:warm', tid) })
   el.addEventListener('mouseleave', hideCard)
   el.addEventListener('mouseover', (e) => { if ((e.target as Element).closest('button, .state:not(:empty)')) hideCard() }) // their tooltip takes the card's place
   el.addEventListener('click', (e) => {
@@ -434,6 +436,7 @@ function paintRow(el: HTMLElement, t: TabInfo | undefined, pin?: Pin): void {
   if (st) el.dataset.state = st; else delete el.dataset.state
   el.toggleAttribute('data-loading', !!t?.loading)
   el.toggleAttribute('data-muted', !!t?.muted)
+  if (t?.age) el.dataset.age = String(t.age); else delete el.dataset.age
   markClaude(el, t?.claude)
   const [fav, title, state, close] = el.children as unknown as HTMLElement[]
   if (isOwnPage(url)) {
@@ -762,8 +765,12 @@ document.addEventListener('mousedown', hideCard, true)
 const spacesEl = $('spaces')
 const pinsEl = $('pins')
 const pinEls = new Map<string, HTMLButtonElement>()
+let spacesKey = ''
 function renderSpaces(): void {
   const { spaces, space } = tabsState
+  const key = JSON.stringify([spaces, space])
+  if (key === spacesKey) return // rebuilding on every tab update also threw away the keyboard focus
+  spacesKey = key
   spacesEl.style.setProperty('--n', String(Math.max(1, spaces.length)))
   const at = String(Math.max(0, spaces.findIndex((s) => s.id === space)))
   if (spacesEl.style.getPropertyValue('--i') !== '' && spacesEl.style.getPropertyValue('--i') !== at) flow(spacesEl.querySelector<HTMLElement>('.mark')!)
@@ -867,9 +874,11 @@ pinsEl.addEventListener('drop', (e) => {
   endTabDrag()
 })
 
-// Double click on the empty part of the list opens a tab, as on the tab strip of any other browser.
+// Double or middle click on the empty part of the list opens a tab, as on the tab strip of any other browser.
 tabList.addEventListener('mouseleave', () => { delete tabList.dataset.hold })
 tabList.addEventListener('dblclick', (e) => { if (e.target === tabList && !arranging()) void gus.invoke('tab:new') })
+tabList.addEventListener('mousedown', (e) => { if (e.button === 1 && e.target === tabList) e.preventDefault() }) // no autoscroll cursor
+tabList.addEventListener('auxclick', (e) => { if (e.button === 1 && e.target === tabList && !arranging()) void gus.invoke('tab:new') })
 tabList.addEventListener('contextmenu', (e) => {
   if (screen === 'layout' || e.target !== tabList) return
   e.preventDefault()
@@ -944,7 +953,8 @@ function renderTopbar(): void {
   if (!fail || (!loading && retry.dataset.busy === 'loading')) retryIdle() // a retry that fails at once never hides the error page
   $('fail-back').hidden = !tabsState.canBack
   body.toggleAttribute('data-error', !!fail)
-  renderBypass(fail?.bypass)
+  renderBypass(fail?.bypass === 'breathe' ? undefined : fail?.bypass)
+  calm.breathe(fail?.bypass === 'breathe' ? `${cur!.id} ${cur!.url}` : '', fail?.wait ?? 0)
   if (fail) { $('fail-title').textContent = fail.title; $('fail-hint').textContent = fail.hint; $('fail-archive').hidden = !offersArchive(fail.title) || !/^https?:/i.test(tabsState.tabs.find((t) => t.id === tabsState.active)?.url ?? '') }
   if (blank) renderStart()
   else {
@@ -1426,9 +1436,13 @@ function placeCommand(): void {
   cmd.style.setProperty('--cmd-room', `${Math.max(160, up ? top - EDGE : window.innerHeight - top - FIELD - EDGE - 24)}px`)
   cmd.style.setProperty('--cmd-w', `${w}px`)
 }
+let pillPressed = false
+$('pill').addEventListener('pointerdown', () => { pillPressed = true })
 function growCommand(): void {
+  const byMouse = pillPressed
+  pillPressed = false
   const pill = $('pill').getBoundingClientRect()
-  if (!pill.width || !motionOn()) return
+  if (!byMouse || !pill.width || !motionOn()) return
   const timing = { duration: 220, easing: 'cubic-bezier(.23, 1, .32, 1)' }
   overlay.querySelector('.cmd')!.animate([{ width: `${pill.width}px` }, {}], timing)
   overlay.querySelector('.cmd-field')!.animate([{ height: `${pill.height}px`, translate: `0 ${(FIELD - pill.height) / 2}px` }, {}], timing)
@@ -1663,9 +1677,14 @@ async function captureKey(action: ActionName, kbd: HTMLElement, btn: HTMLElement
 $('css-open').addEventListener('click', () => void gus.invoke('custom:open'))
 $('blocks-open').addEventListener('click', () => void gus.invoke('profile:open'))
 $('profile-open').addEventListener('click', () => void gus.invoke('profile:open'))
+let spaceSettingsKey = ''
+$('space-list').addEventListener('change', () => { spaceSettingsKey = '' }) // a rejected entry must be put back by the next update
 function renderSpaceSettings(): void {
   const list = $('space-list')
   if (list.contains(document.activeElement) && document.activeElement instanceof HTMLInputElement) return // do not rebuild under the cursor
+  const key = JSON.stringify([tabsState.spaces, cfg?.config.tabs.sleep_after_minutes, cfg?.config.appearance.language, cfg ? accentHex() : ''])
+  if (key === spaceSettingsKey) return // the whole form was rebuilt on every tab update
+  spaceSettingsKey = key
   list.replaceChildren(...tabsState.spaces.map((s) => {
     const entry = document.createElement('div')
     const row = document.createElement('div')
@@ -2073,7 +2092,7 @@ function libX(label: string): HTMLButtonElement {
   b.append(svg('i-x'))
   return b
 }
-let libKind: 'bookmark' | 'history' | 'download' | 'snapshot' | 'collected' = 'bookmark'
+let libKind: 'bookmark' | 'history' | 'download' | 'snapshot' | 'collected' | 'today' = 'bookmark'
 let libSeq = 0
 new ResizeObserver(() => syncSegs()).observe($('lib-kind')) // wrapping moves the pressed button: the marker follows
 // Rows: one Tab stop for the whole list, arrows move between them, Entf removes (the cross is then a mouse target).
@@ -2163,11 +2182,16 @@ async function paintLibrary(fresh: boolean): Promise<void> {
     }))
     return
   }
+  if (libKind === 'today') {
+    const t = await gus.invoke<Today>('lib:list', 'today', '')
+    if (n === libSeq) list.replaceChildren(...calm.today(t, (b, url) => extras.linkTo(b, url, true)))
+    return
+  }
   if (libKind === 'collected') {
     const rows = await gus.invoke<CollectedRow[]>('collected:list', q)
     if (n !== libSeq) return
     if (!rows.length) {
-      list.replaceChildren(Object.assign(document.createElement('p'), { className: 'lib-empty', textContent: q ? 'Nichts gefunden.' : 'Noch nichts gesammelt. Seitennotizen und Markierungen erscheinen hier; Links kannst du zur Leseliste hinzufügen.' }))
+      list.replaceChildren(Object.assign(document.createElement('p'), { className: 'lib-empty', textContent: q ? 'Nichts gefunden.' : 'Noch nichts behalten. Strg+D behält eine Seite; Notizen, Markierungen und Zurückgestelltes stehen auch hier.' }))
       return
     }
     list.replaceChildren(...rows.map((r) => {
@@ -2175,7 +2199,7 @@ async function paintLibrary(fresh: boolean): Promise<void> {
       row.className = 'lib-row'
       const open = document.createElement('button')
       open.className = 'lib-open'
-      const kind = r.kind === 'read' ? 'Leseliste' : r.kind === 'note' ? 'Seitennotiz' : 'Markierung'
+      const kind = { read: 'Leseliste', note: 'Seitennotiz', highlight: 'Markierung', kept: 'Lesezeichen', later: 'Kommt wieder' }[r.kind]
       const date = new Date(r.ts).toLocaleString(dateLocale(), { dateStyle: 'short', timeStyle: 'short' })
       const description = r.text || displayUrl(r.url)
       open.append(
@@ -2241,6 +2265,7 @@ function renderSync(s: SyncStatus): void {
   const names = { bookmark: 'Lesezeichen', space: 'Spaces', pin: 'Pins', snapshot: 'Sitzungen', note: 'Notizen', history: 'Verlauf', password: 'Passwörter', ext: 'Erweiterungen', file: 'Einstellungsdateien' }
   $('sync-blocked').textContent = `${s.blocked.map((k) => names[k]).join(', ')}: Nichts wurde auf dem Server gelöscht.`
   ;($('sync-now') as HTMLButtonElement).disabled = s.busy
+  $('sync-now').textContent = s.busy ? 'Gleicht ab …' : 'Jetzt abgleichen'
 }
 // A destructive button asks once ("Wirklich löschen?") before it acts. Losing focus or waiting 4 s takes the question back; the icon comes back with the label.
 $('sync-enable').addEventListener('click', async () => {
@@ -2262,7 +2287,18 @@ $('sync-groups').addEventListener('click', (e) => {
 })
 $('sync-now').addEventListener('click', () => void gus.invoke('sync:now'))
 const force = async (action: 'restore' | 'delete') => { for (const k of tabsSyncBlocked()) await gus.invoke('sync:force', k, action) }
-$('sync-restore').addEventListener('click', () => void force('restore'))
+$('sync-restore').addEventListener('click', async () => {
+  const b = $<HTMLButtonElement>('sync-restore')
+  b.disabled = true
+  b.textContent = 'Stellt wieder her …'
+  try {
+    await force('restore')
+    if (lastSync && !lastSync.lastError && !lastSync.blocked.length) showToast({ id: 'sync', text: 'Vom Server wiederhergestellt', done: true, ok: false })
+  } finally {
+    b.disabled = false
+    b.textContent = 'Wiederherstellen'
+  }
+})
 let lastSync: SyncStatus | null = null
 const tabsSyncBlocked = () => lastSync?.blocked ?? []
 const syncKeyHint = $('sync-key-show').textContent
@@ -2377,7 +2413,7 @@ $('ext-update').addEventListener('click', async () => {
   const btn = $<HTMLButtonElement>('ext-update')
   btn.disabled = true
   $('ext-update-msg').textContent = 'Lädt von Google …'
-  const n = await gus.invoke<number>('ext:update')
+  const n = await gus.invoke<number>('ext:update').catch(() => -1)
   btn.disabled = false
   $('ext-update-msg').textContent = n < 0 ? 'Update-Suche fehlgeschlagen. Internetverbindung prüfen' : n ? `${n} aktualisiert` : 'Alles ist aktuell'
   void renderExtensions()
@@ -2447,6 +2483,7 @@ function applyAppearance(): void {
   body.toggleAttribute('data-collapse-bar', a.collapse_bar)
   body.toggleAttribute('data-scroll-hide', a.scroll_hide_bar)
   body.toggleAttribute('data-immersive', a.immersive)
+  body.toggleAttribute('data-no-tab-close', !cfg.config.tabs.close_button)
   applyColors()
   root.dataset.icon = a.icon
   body.dataset.layout = a.layout
@@ -2491,6 +2528,7 @@ let toastTimer: number | undefined
 let toastId = ''
 let toastUndo = false
 let toastOpen = false
+let toastStay = false
 let toastDone = false
 const quiet = new Set<string>() // running downloads whose card has left: progress does not bring it back, the button shows it
 const downloads = mountDownloads({
@@ -2498,6 +2536,10 @@ const downloads = mountDownloads({
   opened: () => { if (isDownload(toastId)) setShown(toastEl, false) },
 })
 function showToast(t: Toast): void {
+  if (t.gone) { // the reason for it is over: take it back, unless another message has its place already
+    if (t.id === toastId) { clearTimeout(toastTimer); toastEnd = null; setShown(toastEl, false) }
+    return
+  }
   downloads.track(t)
   const loading = isDownload(t.id) && !t.done
   if (isDownload(t.id) && (downloads.isOpen() || (loading && quiet.has(t.id)))) return
@@ -2517,13 +2559,15 @@ function showToast(t: Toast): void {
   toastOpen = !!t.open
   if (t.open) { $('toast-reveal').textContent = t.open; $('toast-reveal').hidden = false }
   $('toast-pause').hidden = !t.pausable || !!t.done
-  $('toast-cancel').hidden = !t.cancellable || !!t.done
+  toastStay = !!t.stay
+  $('toast-cancel').hidden = !t.stay && (!t.cancellable || !!t.done)
+  $('toast-cancel').textContent = t.stay ? 'Warten' : 'Abbrechen'
   $('toast-pause').textContent = t.paused ? 'Fortsetzen' : 'Pausieren'
   if (!!t.done !== toastDone) { toastDone = !!t.done; if (toastDone) { slideIn($('toast-text')); bump($('toast-reveal'), 1.12) } } // the result arrives with a little motion
   // A running download shows its card for a moment only. Its progress ticks must not restart that moment.
   if (!(loading && toastEnd?.id === t.id && toastEnd.loading)) {
     clearTimeout(toastTimer)
-    toastEnd = loading ? { id: t.id, ms: 6000, loading } : t.done ? { id: t.id, ms: t.undo ? 6000 : t.open ? 30_000 : 10_000 } : null
+    toastEnd = loading ? { id: t.id, ms: 6000, loading } : t.done ? { id: t.id, ms: t.stay ? Infinity : t.undo ? 6000 : t.open ? 30_000 : 10_000 } : null
     toastRun(toastEnd?.ms ?? 0)
   }
   cards.paint()
@@ -2532,7 +2576,7 @@ function showToast(t: Toast): void {
 let toastEnd: { id: string; ms: number; loading?: boolean } | null = null
 function toastRun(ms: number): void {
   clearTimeout(toastTimer)
-  if (!toastEnd || toastEl.matches(':hover, :focus-within') || 'held' in toastEl.dataset) return
+  if (!toastEnd || toastEnd.ms === Infinity || toastEl.matches(':hover, :focus-within') || 'held' in toastEl.dataset) return
   const { id, loading } = toastEnd
   toastTimer = window.setTimeout(() => { if (loading) quiet.add(id); if (id === 'libundo') commitDelete(); setShown(toastEl, false); void gus.invoke('toast:dismiss', id) }, ms)
 }
@@ -2553,7 +2597,7 @@ const cards = mountCards([
 })
 gus.on('toast-act', (raw: string) => cards.act(raw))
 $('toast-pause').addEventListener('click', () => void gus.invoke('toast:pause', toastId))
-$('toast-cancel').addEventListener('click', () => void gus.invoke('toast:cancel', toastId))
+$('toast-cancel').addEventListener('click', () => { if (toastStay) setShown(toastEl, false); else void gus.invoke('toast:cancel', toastId) })
 $('toast-reveal').addEventListener('click', () => {
   if (toastOpen) void gus.invoke('toast:open', toastId)
   else if (toastUndo) { setShown(toastEl, false); if (toastId === 'libundo') undoDelete(); else void gus.invoke('tab:reopen') } else void gus.invoke('toast:reveal', toastId)
@@ -2689,6 +2733,7 @@ function renderSiteInfo(s: SiteInfoState | null): void {
   }))
   $('si-clear-perms').hidden = s.permissions.length === 0
   setShown(siteInfoOverlay, true)
+  void calm.siteFacts()
   void gus.invoke('ui:top', true)
 }
 // The page is a view of its own above the shell: it may only come back to the top after the dialog has played its exit.

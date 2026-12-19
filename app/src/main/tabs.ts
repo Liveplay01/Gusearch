@@ -19,12 +19,15 @@ import { WINDOW_RADIUS } from '../core/geometry.ts'
 import { translate } from '../ui/i18n.ts'
 import { AUTO_PIP_ENTER, AUTO_PIP_EXIT, INDEX_TEXT, PIP, linkStatusScript, mediaScript } from './pagescripts.ts'
 import type { TabInfo, TabsState, FindState } from '../shared/types.ts'
+import { fadeStage, quietTitle, trailOf, type Step } from '../core/calm.ts'
+import { throttle } from '../core/throttle.ts'
 
 type Tab = {
   id: number
   url: string
   title: string
   typedNavigation?: string
+  restarting?: boolean // its process was ended on purpose (reloadHung)
   customTitle?: string
   content?: string
   view: WebContentsView | null
@@ -46,6 +49,7 @@ type Tab = {
   trimmedFor?: number // lastActive at the time its caches were dropped (once per stay in the background)
   themeColor?: string // <meta name="theme-color"> of the page, for accent_from_page
   error?: TabInfo['error']
+  trail?: Step[] // the way here: what the tab that opened this one had seen
 }
 
 const siteOfUrl = (u: string): string => { try { return siteOf(new URL(u).hostname) } catch { return '' } }
@@ -90,6 +94,7 @@ export type TabHost = {
   onSidePanel?: (width: number | null) => void
   say?: (text: string) => void // a short confirmation in the toast: copying says so
   print?: (wc: WebContents) => void
+  onHung?: (id: number, hung: boolean) => void // the page stopped answering, or answers again
   confirmLeave?: () => Promise<boolean> // "leave this page?" drawn by the shell
   autoSleep?: () => boolean
   sleepPinned?: () => boolean // pinned tabs and essentials sleep on their own only when asked for
@@ -126,6 +131,11 @@ export type TabHost = {
   onUrl?: (url: string, wc: WebContents) => void // every address a tab arrives at, also without a page load (single-page sites)
   spellcheck?: () => boolean // opt-in: the dictionaries come from a download
   readLater?: (url: string, title: string) => void
+  pause?: (url: string) => { wait: number; hint: string } | null // a breath before a chosen website
+  quietTitles?: () => boolean
+  fade?: () => boolean
+  onFaded?: (url: string, title: string) => void // closed for being idle: remembered for "Heute"
+  onCreated?: (id: number, spaceId: string) => void // a new page tab, for the running intent
   runAction?: (action: string) => void // a shortcut action of the shell (bookmark, save_page …), for the context menu
   runCommand?: (id: string) => void // a command of the palette (reader, translate …), for the context menu
 }
@@ -151,6 +161,8 @@ export class TabManager {
   private splitRatio = 0.5
   private mediaId: number | null = null // the tab the sidebar's mini player controls
   private suppressMenuUntil = 0
+  // A loading page fires a handful of events within milliseconds: the window needs one update per frame, not one per event.
+  private readonly syncSoon = throttle(() => this.h.onChange(), 16)
   private beforeSettings: number | null = null // the tab the settings were opened from
   private translating = new WeakSet<WebContents>()
 
@@ -161,9 +173,58 @@ export class TabManager {
   }
 
   // ───── state ─────
+  private skew = 0 // only test runs move the clock
+  private faded = ''
+
+  private ageOf(t: Tab): { age?: 1 | 2 | 3 } {
+    if (!this.h.fade?.() || t.pinId || t.keepAwake || t.audible || t.id === this.active || this.pair?.includes(t.id)) return {}
+    const age = fadeStage(t.lastActive, Date.now() + this.skew, this.h.closeAfterHours?.() ?? 0)
+    return age ? { age } : {}
+  }
+
+  /** Redraws only when a tab moved on to the next shade. */
+  refade(now = Date.now()): void {
+    this.skew = now - Date.now()
+    const next = [...this.tabs.values()].map((t) => this.ageOf(t).age ?? 0).join('')
+    if (next === this.faded) return
+    this.faded = next
+    this.h.onChange()
+  }
+
+  private history(t: Tab): Step[] {
+    const h = t.view?.webContents.navigationHistory
+    return h ? h.getAllEntries().slice(0, h.getActiveIndex() + 1).map((e) => ({ url: e.url, title: e.title || e.url })) : []
+  }
+
+  /** How this page was reached, oldest first. */
+  trail(id: number): Step[] {
+    const t = this.tabs.get(id)
+    return t ? trailOf(t.trail ?? [], this.history(t)) : []
+  }
+
+  /** "Doch nicht": back to the page before, or away with a tab that has none. */
+  decline(id: number): void {
+    const t = this.tabs.get(id)
+    if (t?.error?.bypass !== 'breathe') return
+    const before = t.view?.webContents.getURL() ?? ''
+    if (!/^https?:/i.test(before) || before === t.url) { this.close(id, true); return }
+    t.error = undefined
+    t.url = before
+    this.syncVisibility()
+    this.h.onChange()
+  }
+
+  /** "Weiter": the pause is over, the address loads. */
+  resume(id: number): void {
+    const t = this.tabs.get(id)
+    if (t?.error?.bypass === 'breathe') this.navigate(t.url, id)
+  }
+
+  urlOf(id: number): string { return this.tabs.get(id)?.url ?? '' }
+
   private info(t: Tab): TabInfo {
     const wc = t.view?.webContents, claude = wc && this.h.claudeMark?.(wc.id)
-    return { ...(claude ? { claude } : {}), ...(t.view && noteIdOf(t.url) !== null ? { paged: true as const } : {}), ...(t.view && t.pdf ? { pdf: true as const } : {}), id: t.id, url: t.url, title: t.title, ...(t.customTitle ? { customTitle: t.customTitle } : {}), sleeping: !t.view && hasPage(t.url), audible: t.audible, muted: t.muted, loading: t.loading, spaceId: t.spaceId, pinId: t.pinId, ...(t.groupId ? { groupId: t.groupId } : {}), priv: t.priv, keepAwake: t.keepAwake, ...(this.h.unsafeCert?.(t.url) ? { unsafeCert: true } : {}), ...(t.themeColor ? { themeColor: t.themeColor } : {}), error: t.error }
+    return { ...(claude ? { claude } : {}), ...(t.view && noteIdOf(t.url) !== null ? { paged: true as const } : {}), ...(t.view && t.pdf ? { pdf: true as const } : {}), id: t.id, url: t.url, title: this.h.quietTitles?.() ? quietTitle(t.title) : t.title, ...this.ageOf(t), ...(t.customTitle ? { customTitle: t.customTitle } : {}), sleeping: !t.view && hasPage(t.url), audible: t.audible, muted: t.muted, loading: t.loading, spaceId: t.spaceId, pinId: t.pinId, ...(t.groupId ? { groupId: t.groupId } : {}), priv: t.priv, keepAwake: t.keepAwake, ...(this.h.unsafeCert?.(t.url) ? { unsafeCert: true } : {}), ...(t.themeColor ? { themeColor: t.themeColor } : {}), error: t.error }
   }
 
   state(): Omit<TabsState, 'spaces' | 'pins' | 'space' | 'priv'> {
@@ -261,6 +322,13 @@ export class TabManager {
   setFullscreen(on: boolean): void {
     this.fullscreen = on
     this.layout()
+  }
+
+  /** Ends full screen, the window's (F11) and a page's (video): something else is about to come to the front. */
+  endFullscreen(): void {
+    if (!this.fullscreen && !this.h.win.isFullScreen()) return
+    if (this.fullscreen) void this.current()?.view?.webContents.executeJavaScript('document.exitFullscreen()', true).catch(() => {})
+    this.h.onFullscreen(false)
   }
 
   // An extension's side panel (main/claude.ts): it takes the right of the page area while its tab is in front.
@@ -405,7 +473,7 @@ export class TabManager {
     t.view = view
     const wc = view.webContents
     if (t.muted) wc.setAudioMuted(true)
-    const sync = () => this.h.onChange()
+    const sync = () => this.syncSoon()
 
     let gesture: { x: number; y: number; dirs: string[] } | null = null
     wc.on('input-event', (_e, ev) => {
@@ -468,10 +536,22 @@ export class TabManager {
       t.content = undefined
       if (t.themeColor) { t.themeColor = undefined; sync() } // the next page brings its own colour, or none
       this.h.onMainNavigation?.(wc.id)
+      // Stopping from inside this event takes the whole browser down (Electron): one tick later.
+      const halt = (): void => { setImmediate(() => { if (!wc.isDestroyed()) wc.stop() }) }
       const closed = this.h.focusBlock?.(d.url) ?? null
       if (closed) { // the focus timer is running and this website is on its list
-        wc.stop()
+        halt()
         t.error = { title: 'Fokus: diese Seite ist gerade zu', hint: closed }
+        t.loading = false
+        if (t.id === this.active) this.syncVisibility()
+        sync()
+        return
+      }
+      const breath = this.h.pause?.(d.url)
+      if (breath) {
+        halt()
+        t.url = d.url
+        t.error = { title: 'Kurz durchatmen', hint: breath.hint, bypass: 'breathe', wait: breath.wait }
         t.loading = false
         if (t.id === this.active) this.syncVisibility()
         sync()
@@ -521,7 +601,14 @@ export class TabManager {
     wc.on('media-started-playing', media)
     wc.on('zoom-changed', (_e, dir) => this.zoomOf(wc, dir === 'in' ? 1 : -1)) // Ctrl + mouse wheel; the engine leaves the zooming to us
     wc.on('update-target-url', (_e, url) => { if (url && !t.priv) this.h.onLinkHover?.(this.clean(url), wc.session); void wc.executeJavaScript(linkStatusScript(url)).catch(() => {}) }) // the address under the mouse, like in every browser
+    let hung = false
+    const answers = (): void => { if (hung) { hung = false; this.h.onHung?.(t.id, false) } }
+    wc.on('unresponsive', () => { hung = true; this.h.onHung?.(t.id, true) })
+    wc.on('responsive', answers)
+    wc.once('destroyed', answers)
     wc.on('render-process-gone', (_e, d) => {
+      answers()
+      if (t.restarting) { t.restarting = false; setImmediate(() => { if (!wc.isDestroyed()) wc.reload() }); return } // ended on purpose by reloadHung(); a reload asked for before the process is gone gets lost
       if (d.reason === 'clean-exit') return
       t.error = { title: 'Dieser Tab ist abgestürzt', hint: d.reason === 'oom' ? 'Ihm ging der Speicher aus. Lade ihn neu oder schließe andere Tabs.' : 'Sein Prozess wurde beendet. Neu laden holt die Seite zurück.' }
       t.loading = false
@@ -731,6 +818,9 @@ export class TabManager {
       if (o.typed) t.typedNavigation = t.url
     }
     if (o.link) t.fromLink = true
+    if (o.link && after) t.trail = [...(after.trail ?? []), ...this.history(after)].slice(-12)
+    if (!t.priv && !o.pinId && hasPage(t.url)) this.h.onCreated?.(t.id, t.spaceId) // before it shows: the intent's tabs sit together at once
+    if (focus && o.link) this.endFullscreen()
     if (focus) this.activate(t.id)
     else {
       if (t.fromLink && hasPage(t.url)) { // opened in the background, but not asleep
@@ -856,10 +946,15 @@ export class TabManager {
     this.h.onChange()
   }
 
+  // The tab in front goes last: closed earlier, its neighbours would be woken one by one only to be closed too.
+  private closeAll(ids: number[], silent = false): void {
+    for (const id of [...ids].sort((a, b) => Number(a === this.active) - Number(b === this.active))) this.close(id, silent)
+  }
+
   closeOthers(id: number): void {
     const keep = this.tabs.get(id)
     if (!keep) return
-    for (const o of [...this.inSpace(keep.spaceId)]) if (o !== id && !this.tabs.get(o)?.pinId) this.close(o)
+    this.closeAll(this.inSpace(keep.spaceId).filter((o) => o !== id && !this.tabs.get(o)?.pinId))
   }
 
   closeBelow(id: number): void {
@@ -868,7 +963,7 @@ export class TabManager {
     const ids = this.inSpace(ref.spaceId)
     const idx = ids.indexOf(id)
     if (idx < 0) return
-    for (const o of ids.slice(idx + 1)) if (!this.tabs.get(o)?.pinId) this.close(o)
+    this.closeAll(ids.slice(idx + 1).filter((o) => !this.tabs.get(o)?.pinId))
   }
 
   /** The tabs of a space as the tidy-up planner sees them, in tab order. */
@@ -919,6 +1014,7 @@ export class TabManager {
   owns(wc: WebContents): boolean { return this.idByWc(wc) !== undefined }
   /** The window is going away: its pages go with it. */
   dispose(): void {
+    this.syncSoon.cancel()
     this.closePeek()
     const views = [...this.tabs.values()].map((t) => { const v = t.view; t.view = null; return v })
     this.tabs.clear()
@@ -955,6 +1051,7 @@ export class TabManager {
     const t = this.tabs.get(id)
     if (!t) return
     this.closePeek()
+    if (this.fullscreen && this.active !== id) this.endFullscreen() // a video's full screen belongs to its tab
     const prev = this.current()
     if (prev && prev !== t) {
       prev.lastActive = Date.now()
@@ -1327,7 +1424,7 @@ export class TabManager {
   }
 
   closeGroup(groupId: string): void {
-    for (const id of this.membersOf(groupId)) this.close(id, true)
+    this.closeAll(this.membersOf(groupId), true)
   }
 
   sleepGroup(groupId: string): number {
@@ -1345,6 +1442,13 @@ export class TabManager {
     go()
   }
   stop(): void { this.currentWc()?.stop() }
+  /** A page stuck in a loop never gets to a plain reload: its process has to end first. */
+  reloadHung(id: number): void {
+    const t = this.tabs.get(id), wc = t?.view?.webContents
+    if (!t || !wc) return
+    t.restarting = true
+    wc.forcefullyCrashRenderer()
+  }
   zoom(dir: 1 | -1 | 0): void {
     const wc = this.currentWc()
     if (wc) this.zoomOf(wc, dir)
@@ -1419,7 +1523,7 @@ export class TabManager {
     let n = 0
     for (const t of [...this.tabs.values()]) {
       if (t.id === this.active || this.pair?.includes(t.id) || t.pinId || t.keepAwake || t.audible || t.url === BLANK || this.driven(t)) continue
-      if (now - t.lastActive > hours * 3_600_000) { this.close(t.id, true); n++ }
+      if (now - t.lastActive > hours * 3_600_000) { if (!t.priv && hasPage(t.url)) this.h.onFaded?.(t.url, t.customTitle || t.title); this.close(t.id, true); n++ }
     }
     return n
   }

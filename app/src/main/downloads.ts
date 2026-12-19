@@ -1,9 +1,10 @@
 // Downloads go to the Downloads folder (or the folder from config) without a dialog, unless downloads.ask is on. Nothing is opened automatically.
-import { app, type BaseWindow, type DownloadItem, type Session } from 'electron'
+import { app, BaseWindow, type DownloadItem, type Session } from 'electron'
 import { existsSync, mkdirSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import type { Toast } from '../shared/types.ts'
 import { safeName } from '../core/filename.ts'
+import { taskbarProgress } from '../core/progress.ts'
 import { kindFolder } from '../core/downloadsort.ts'
 
 export function uniquePath(dir: string, name: string): string {
@@ -29,6 +30,13 @@ export function togglePause(id: string): boolean | undefined {
 }
 
 export function cancelDownload(id: string): void { running.get(id)?.item.cancel() }
+export const runningDownloads = (): number => running.size
+
+// The same progress on the taskbar icon of every window: it shows while Gusearch is minimised.
+function taskbar(): void {
+  const p = taskbarProgress([...running.values()].map(({ item }) => ({ got: item.getReceivedBytes(), total: item.getTotalBytes(), paused: item.isPaused() })))
+  for (const w of BaseWindow.getAllWindows()) w.setProgressBar(p.value, { mode: p.mode })
+}
 
 export type Download = { name: string; path: string; ts: number; from?: { url: string; title: string } } // the page it was started on
 export type DownloadOpts = { dir: () => string; ask: () => boolean; sort?: () => boolean; parent: () => BaseWindow | undefined; retry?: (id: string, run: () => void) => void }
@@ -60,12 +68,14 @@ export function setupDownloads(ses: Session, send: (t: Toast) => void, remember:
     else item.setSavePath(suggested)
     let name = basename(suggested)
     const progress = () => item.getTotalBytes() > 0 ? item.getReceivedBytes() / item.getTotalBytes() : undefined
-    const push = () => send({ id, text: item.isPaused() ? `${name} (pausiert)` : name, progress: progress() ?? 0, pausable: true, cancellable: true, paused: item.isPaused(), speed: item.isPaused() ? undefined : item.getCurrentBytesPerSecond() })
+    const push = () => { taskbar(); send({ id, text: item.isPaused() ? `${name} (pausiert)` : name, progress: progress() ?? 0, pausable: true, cancellable: true, paused: item.isPaused(), speed: item.isPaused() ? undefined : item.getCurrentBytesPerSecond() }) }
     running.set(id, { item, push })
+    taskbar()
     send({ id, text: name, progress: 0, pausable: true, cancellable: true })
     item.on('updated', () => { name = basename(item.getSavePath() || suggested); push() })
     item.once('done', (_ev, state) => {
       running.delete(id)
+      taskbar()
       const target = item.getSavePath() || suggested
       name = basename(target)
       if (state === 'completed') { remember(id, target); record?.({ name, path: target, ts: Date.now(), from }); send({ id, text: name, done: true, ok: true }) }

@@ -26,7 +26,7 @@ import { ACTIONS, type ActionName } from '../core/actions.ts'
 import { PRESETS, isHex, nearestPreset } from '../core/color.ts'
 import { msToNextMinute, scheduleDark } from '../core/schedule.ts'
 import { matches, parseAccel, toElectronAccel, type Accel } from '../core/keys.ts'
-import { proxyConfig } from '../core/proxy.ts'
+import { proxyConfig, hostResolver } from '../core/proxy.ts'
 import { effectiveProxy, VPN_COUNTRIES, VPN_OFF } from '../core/vpn.ts'
 import { Vpn } from './vpn.ts'
 import { SCROLLBAR_CSS } from '../core/scrollbar.ts'
@@ -58,7 +58,9 @@ import { shapeVars } from '../core/looks.ts'
 import { Data } from './data.ts'
 import { TabManager, type TabHost } from './tabs.ts'
 import { askBox, askPicked, installMenus, menuPicked } from './menus.ts'
-import { cancelDownload, setupDownloads, targetDir, togglePause, uniquePath, type Download } from './downloads.ts'
+import { allowVisit, breath, digest, faded, forgetGone, forgetOld, goneList, heldList, loadCalm, offerDue, onPage, perfSnapshot, saveCalm, unused, used } from './calm.ts'
+import { intentOf } from '../core/calm.ts'
+import { cancelDownload, setupDownloads, targetDir, togglePause, uniquePath, type Download, runningDownloads } from './downloads.ts'
 import { Extensions } from './extensions.ts'
 import { storeExtension } from '../core/extid.ts'
 import { fitRect, revealNext, roundRect, WINDOW_RADIUS } from '../core/geometry.ts'
@@ -279,6 +281,7 @@ function applyConfigText(text: string): void {
     applyShield()
     applyVpn()
     applyProxy()
+    if (app.isReady()) app.configureHostResolver(hostResolver(config.privacy.secure_dns))
     applyLauncher()
     applySpellcheck()
     syncShortcutIcon()
@@ -951,6 +954,7 @@ function newNote(): void {
   openNoteTab(cur && !notes.notes.some((n) => n.id === cur) ? cur : newNoteId(Date.now()), true) // a note tab in front shows it itself: nothing reloads
 }
 const collectedRows = (): CollectedRow[] => collected(notes, readLater, (u) => data.bookmarks.all().find((b) => b.u === u)?.t ?? '')
+const keptRows = (): CollectedRow[] => collected(notes, readLater, (u) => data.bookmarks.all().find((b) => b.u === u)?.t ?? '', data.bookmarks.all(), snoozed)
 const writeNotes = () => data.write('notes.json', JSON.stringify(notes))
 // Notes made on a PDF or picture that is open carry its fingerprint.
 function stampCurrent(): void {
@@ -1031,6 +1035,14 @@ function hintDrm(url: string): void {
 const toast = (t: Toast) => send('toast', t)
 const reveal = (p: string) => { if (existsSync(p)) shell.showItemInFolder(p); else tell('Die Datei liegt nicht mehr an diesem Ort') }
 const tell = (text: string) => toast({ id: 'say' + Date.now(), text, done: true, ok: false })
+// Work that usually is quick but can take seconds on a long page: a message only appears once it does.
+async function pending<T>(text: string, work: Promise<T>): Promise<T> {
+  const id = 'busy' + Date.now(), shell = ui.webContents // the window that asked, even if another one is in front later
+  const say = (t: Toast) => { if (!shell.isDestroyed()) shell.send('toast', t) }
+  let shown = false
+  const timer = setTimeout(() => { shown = true; say({ id, text, done: true, ok: false }) }, 400)
+  try { return await work } finally { clearTimeout(timer); if (shown) say({ id, text: '', gone: true }) }
+}
 const copied = (text: string, done = 'Adresse kopiert') => { clipboard.writeText(text); tell(done) }
 // The palette runs with one Enter: what cannot be taken back asks first.
 const sure = async (message: string, detail: string, yes: string): Promise<boolean> =>
@@ -1121,7 +1133,7 @@ function saveForExit(): void {
 // app.exit skips will-quit, so what that would save and stop happens here.
 async function leave(): Promise<void> {
   saveForExit()
-  try { saveUsage() } catch { /* usage may not exist yet */ }
+  try { saveUsage(); saveCalm() } catch { /* usage may not exist yet */ }
   vpn?.stop()
   updater.holdInstall() // an installer started now would close the window that just opened
   await session.fromPartition('persist:main').cookies.flushStore().catch(() => {})
@@ -1227,6 +1239,7 @@ function setScreen(s: Screen, prefill?: string): void {
 
 // Switching, closing or opening tabs also switches between the settings and the pages.
 function followTab(): void {
+  if (!win || win.isDestroyed()) return // a tab update can arrive a frame after its window closed
   const want = ownScreen()
   if ((screen === 'browse' || screen === 'settings' || screen === 'notes') && screen !== want) setScreen(want)
   else pushTabs()
@@ -1240,15 +1253,138 @@ function ownScreen(): 'browse' | 'settings' | 'notes' {
 function toggleBookmark(): void {
   const t = tabs.current()
   if (!t || t.url === 'about:blank' || isOwnPage(t.url)) return
+  const had = data.bookmarks.has(t.url)
   data.bookmarks.toggle(t.url, t.title, Date.now())
   data.saveBookmarks()
   pushTabs()
   sync?.kick()
+  if (had || t.priv || !/^https?:/i.test(t.url)) return
+  const id = 'kept' + Date.now()
+  toastActions.set(id, () => keepLater(t.id))
+  toast({ id, text: 'Behalten', done: true, ok: false, open: 'Später zeigen …' })
+}
+
+// One key keeps a page; the second, optional step is when it should come back.
+function keepLater(tabId: number): void {
+  Menu.buildFromTemplate((Object.keys(SNOOZE_LABELS) as SnoozeWhen[]).map((when) => ({
+    label: `Tab schließen, wiederkommen ${SNOOZE_LABELS[when]}`,
+    click: () => { if (tabs.current()?.id !== tabId) tabs.activate(tabId); if (tabs.current()?.id === tabId) snoozeTab(when) },
+  }))).popup()
+}
+
+// ───── Vorhaben: one line "wozu", its tabs sit together, "fertig" puts them away as one ─────
+type Intent = { name: string; spaceId: string; groupId?: string }
+const intents = new WeakMap<TabManager, Intent>() // one per window
+function startIntent(name: string): void {
+  const cur = tabs.current()
+  if (cur?.priv) { tell('In privaten Fenstern gibt es keine Vorhaben'); return }
+  const intent: Intent = { name, spaceId: tabs.currentSpace(ws.spaces[0]!.id) }
+  intents.set(tabs, intent)
+  if (cur && !cur.pinId && /^https?:/i.test(cur.url)) joinIntent(cur.id, cur.spaceId)
+  toast({ id: 'intent' + Date.now(), text: `Vorhaben „${name}“: neue Tabs sammeln sich darunter`, done: true, ok: false })
+}
+function joinIntent(id: number, spaceId: string): void {
+  const intent = intents.get(tabs)
+  if (!intent || intent.spaceId !== spaceId) return
+  if (intent.groupId && tabs.groupTab(id, intent.groupId)) return
+  intent.groupId = tabs.groupTab(id, null) // the first tab, or the group was closed in between
+  if (intent.groupId) tabs.renameGroup(intent.groupId, intent.name)
+}
+function finishIntent(): void {
+  const intent = intents.get(tabs)
+  if (!intent) { tell('Gerade läuft kein Vorhaben. Beginnen: „wozu: …“ in die Adressleiste'); return }
+  intents.delete(tabs)
+  const ids = intent.groupId ? tabs.membersOf(intent.groupId) : []
+  const members = tabs.list().filter((t) => ids.includes(t.id))
+  const snap = createSnapshot(intent.name, members.map((t) => ({ url: t.url, title: t.customTitle || t.title })), Date.now())
+  if (!snap) { tell(`Vorhaben „${intent.name}“ beendet`); return }
+  snapshots = [snap, ...snapshots].slice(0, 100)
+  saveSnapshots()
+  sync?.kick()
+  for (const id of ids) tabs.close(id, true)
+  undoBatch = snap.tabs.length
+  send('toast', { id: 'closed', text: `„${snap.name}“ abgelegt (${snap.tabs.length} Tabs, unter Sitzungen)`, done: true, ok: false, undo: true })
+}
+
+// ───── Herweg ─────
+function showTrail(): void {
+  const cur = tabs.current()
+  const steps = cur ? tabs.trail(cur.id) : []
+  if (!cur || !steps.length) { tell('Hier beginnt der Weg: davor war keine andere Seite'); return }
+  Menu.buildFromTemplate([...steps].reverse().map((s) => ({
+    label: (s.title || s.url).slice(0, 60).replace(/&/g, '&&'),
+    click: () => { tabs.create(s.url, true, s.title, { afterTabId: cur.id }) },
+  }))).popup()
+}
+
+const closeByWc = (wc: WebContents): void => {
+  for (const s of shells) { const t = s.tabs.list().find((x) => s.tabs.wcOf(x.id) === wc); if (t) { within(s, () => tabs.close(t.id)); return } }
+}
+
+// ───── Vergessen ─────
+function applyForget(): void {
+  const days = config.privacy.forget_days
+  if (!days) return
+  sync?.setGroup('history', false) // what is forgotten here must not be deleted on other devices
+  if (forgetOld(data.history, days, (url) => data.bookmarks.has(url))) data.saveHistory()
+}
+
+function setBlock(k: string, want: boolean): void {
+  const b = blockList.find((x) => x.id === k && !x.error)
+  if (!b) return
+  if (!want && partById(k)?.locked) return // the address bar can move, not vanish
+  if (b.type === 'part') {
+    const h = new Set(hiddenParts()); if (want) h.delete(k); else h.add(k)
+    // a part that is off by default counts as switched on once it has a place of its own
+    saveBlocks(enabledBlocks(), [...h], want && partById(k)?.off ? { ...placement, [k]: { slot: b.slot as Block['slot'], order: b.order } } : placement)
+  }
+  else if (b.type === 'extension') { const u = new Set(unpinnedExts()); if (want) u.delete(k); else u.add(k); saveBlocks(enabledBlocks(), hiddenParts(), placement, [...u]) }
+  else { const s = new Set(enabledBlocks()); if (want) s.add(k); else s.delete(k); saveBlocks([...s], hiddenParts()) }
+  loadBlocks(); sendConfig(); applyShellCss()
+}
+// ───── Heute ─────
+function todayView() {
+  const start = new Date().setHours(0, 0, 0, 0)
+  const day = dayKey(new Date())
+  return {
+    total: totalOf(usage[day]),
+    time: topHosts(usage, day, 5),
+    kept: keptRows().filter((r) => r.kind !== 'later' && r.ts >= start).slice(0, 30).map((r) => ({ url: r.url, title: r.title })),
+    gone: goneList().filter((g) => g.ts >= start).slice(0, 30).map((g) => ({ url: g.url, title: g.title || g.url })),
+    held: heldList().filter((h) => h.ts >= start).slice(0, 30).map((h) => ({ url: `https://${h.host}/`, title: `${h.host}: ${h.title}` })),
+  }
+}
+
+// ───── unused buttons, held-back notifications ─────
+const SHRINKABLE = new Set(['ui-back', 'ui-forward', 'ui-reload', 'ui-notes', 'ui-bookmark', 'ui-new-note'])
+const unusedBlocks = () => {
+  const ids = unused(visibleBlocks().filter((b) => (b.type === 'part' ? SHRINKABLE.has(b.id) : b.type === 'command' || b.type === 'link')).map((b) => b.id))
+  return visibleBlocks().filter((b) => ids.includes(b.id))
+}
+async function shrink(): Promise<void> {
+  const list = unusedBlocks()
+  if (!list.length) { tell('Nichts auszublenden: jeder sichtbare Knopf wurde in den letzten 30 Tagen benutzt, oder ich zähle noch keine 30 Tage'); return }
+  const names = list.map((b) => b.name || b.label).join(', ')
+  if (!await sure(`${list.length} ${list.length === 1 ? 'Knopf hast du' : 'Knöpfe hast du'} seit 30 Tagen nicht angeklickt. Ausblenden?`, `${names}\n\nZurück holst du sie jederzeit unter „Layout anpassen“. Tastenkürzel gehen weiter.`, 'Ausblenden')) return
+  for (const b of list) setBlock(b.id, false)
+}
+function calmTick(): void {
+  const text = digest(config)
+  if (text) {
+    const id = 'digest' + Date.now()
+    toastActions.set(id, () => { setScreen('settings'); send('library', 'today') })
+    toast({ id, text, done: true, ok: false, open: 'Ansehen', stay: true })
+  }
+  if (config.focus.suggest_unused && unusedBlocks().length && offerDue()) {
+    const id = 'shrink' + Date.now()
+    toastActions.set(id, () => void shrink())
+    toast({ id, text: 'Manche Knöpfe nutzt du nie', done: true, ok: false, open: 'Ansehen' })
+  }
 }
 
 // One way to print, so a failure is reported from the shortcut and from the page menu alike.
 function printPage(wc: WebContents): void {
-  void pdfRenderAll(wc).then(() => wc.print({}, (ok, reason) => { if (!ok && !/cancel/i.test(reason)) tell(`Drucken fehlgeschlagen: ${reason}`) }))
+  void pending('Druck wird vorbereitet …', pdfRenderAll(wc)).then(() => wc.print({}, (ok, reason) => { if (!ok && !/cancel/i.test(reason)) tell(`Drucken fehlgeschlagen: ${reason}`) }))
 }
 
 function run(a: ActionName): void {
@@ -1311,6 +1447,7 @@ function run(a: ActionName): void {
     case 'up_level': { const p = cur && parentUrl(cur.url); if (p) tabs.navigate(p); break }
     case 'downloads': setScreen('settings'); send('library', 'download'); break
     case 'wipe': setScreen('command', '> löschen'); break
+    case 'trail': showTrail(); break
   }
 }
 
@@ -1759,6 +1896,7 @@ const thumbs = new Map<number, string>()
 const PAGE_ONLY = new Set(['copy_markdown','screenshot', 'screenshot_region', 'save_pdf', 'dusk', 'hide_element', 'reset_hidden', 'reader', 'pip', 'translate', 'archive', 'read_later', 'site_root'])
 function takeThumb(id: number, wc: Electron.WebContents): void {
   if (!wc || wc.isDestroyed()) return // a page that closed itself leaves its view without one
+  if (config.appearance.fast_mode) return // no tab card there, so no picture to make
   void wc.capturePage(undefined, { stayHidden: true }).then((img) => {
     if (img.isEmpty()) return
     // Shrinking and encoding costs a few ms in the main process: after the switch, not inside it.
@@ -1859,6 +1997,8 @@ async function importExtensions(): Promise<void> {
 async function runCommand(id: string): Promise<void> {
   const wc = tabs.currentWc()
   const host = hostOf(wc?.getURL() ?? '')
+  const intent = intentOf(id)
+  if (intent) { setScreen('browse'); startIntent(intent); return }
   if (ALL_COMMANDS.some((c) => c.id === id && c.action)) { setScreen('browse'); run(id as ActionName); return }
   setScreen('browse')
   if (PAGE_ONLY.has(id) && !/^(https?|file):/i.test(tabs.current()?.url ?? '')) { tell('Das geht nur auf einer Webseite'); return }
@@ -1935,14 +2075,19 @@ async function runCommand(id: string): Promise<void> {
     case 'read_list': setScreen('command', '+ '); return
     case 'snooze_hour': case 'snooze_evening': case 'snooze_tomorrow': case 'snooze_weekend': case 'snooze_week': snoozeTab(id.slice(7) as SnoozeWhen); return
     case 'snooze_list': setScreen('command', '! '); return
+    case 'performance': setScreen('settings'); send('settings-page', 'performance'); return
+    case 'today': setScreen('settings'); send('library', 'today'); return
+    case 'intent_start': setScreen('command', 'wozu: '); return
+    case 'intent_done': finishIntent(); return
+    case 'shrink': await shrink(); return
     case 'screen_time': showScreenTime(); return
     case 'memory': setScreen('command', '% '); return
     case 'tabs_loud': setScreen('command', '@laut '); return
     case 'tabs_asleep': setScreen('command', '@schlaf '); return
     case 'tabs_dupes': setScreen('command', '@doppelt '); return
-    case 'history_hour': forgetSources((s) => (s.ts ?? 0) >= Date.now() - 3_600_000); forgetHistory(data.history.removeSince(Date.now() - 3_600_000), 'der letzten Stunde'); return
-    case 'history_today': forgetSources((s) => (s.ts ?? 0) >= new Date().setHours(0, 0, 0, 0)); forgetHistory(data.history.removeSince(new Date().setHours(0, 0, 0, 0)), 'von heute'); return
-    case 'history_site': if (host) { forgetSources((s) => hostOf(s.url) === host); forgetHistory(data.history.removeHost(host), `von ${host}`) } return
+    case 'history_hour': forgetGone(); forgetSources((s) => (s.ts ?? 0) >= Date.now() - 3_600_000); forgetHistory(data.history.removeSince(Date.now() - 3_600_000), 'der letzten Stunde'); return
+    case 'history_today': forgetGone(); forgetSources((s) => (s.ts ?? 0) >= new Date().setHours(0, 0, 0, 0)); forgetHistory(data.history.removeSince(new Date().setHours(0, 0, 0, 0)), 'von heute'); return
+    case 'history_site': if (host) { forgetGone(); forgetSources((s) => hostOf(s.url) === host); forgetHistory(data.history.removeHost(host), `von ${host}`) } return
     case 'bookmark_all': {
       const sp = tabs.current()?.spaceId
       let n = 0
@@ -2225,7 +2370,7 @@ async function runCommand(id: string): Promise<void> {
     case 'open_profile': void shell.openPath(data.dir); return
     case 'clear_history': {
       if (!await sure('Verlauf löschen?', 'Alle Einträge dieses Profils. Das lässt sich nicht rückgängig machen.', 'Löschen')) return
-      data.history.clear(); data.saveHistory(); sync?.allowDelete('history'); usage = {}; usageDirty = true; saveUsage(); forgetSources(() => true); tell('Verlauf gelöscht')
+      data.history.clear(); data.saveHistory(); sync?.allowDelete('history'); usage = {}; usageDirty = true; saveUsage(); forgetGone(); forgetSources(() => true); tell('Verlauf gelöscht')
       return
     }
     case 'clear_data': { // cookies and cache only: a wider wipe would also take the extensions' own storage
@@ -2288,7 +2433,10 @@ async function runCommand(id: string): Promise<void> {
     case 'save_pdf': {
       if (!wc) return
       const file = uniquePath(app.getPath('downloads'), `Gusearch ${fileSafe(host || 'Datei')} ${stamp()}.pdf`)
-      try { await pdfRenderAll(wc); writeFileSync(file, await wc.printToPDF({ printBackground: true })); savedToast(file) } catch { tell('PDF nicht gespeichert') }
+      try {
+        await pending('PDF wird erstellt …', pdfRenderAll(wc).then(async () => writeFileSync(file, await wc.printToPDF({ printBackground: true }))))
+        savedToast(file)
+      } catch { tell('PDF nicht gespeichert') }
       return
     }
     case 'export_bookmarks': await exportTo('Lesezeichen exportieren', 'lesezeichen.html', 'html', () => bookmarksToHtml(data.bookmarks.all())); return
@@ -2308,7 +2456,7 @@ async function runCommand(id: string): Promise<void> {
       toast({ id: 'kw' + Date.now(), text: `Kürzel „${key}“ angelegt: in der Adressleiste „${key} Suchbegriff“ tippen`, done: true, ok: false })
       return
     }
-    case 'export_collected': await exportTo('Gesammelt exportieren', 'gesammelt.md', 'md', () => collectedMarkdown(collectedRows())); return
+    case 'export_collected': await exportTo('Gesammelt exportieren', 'gesammelt.md', 'md', () => collectedMarkdown(keptRows())); return
     case 'export_history': await exportTo('Verlauf exportieren', 'verlauf.json', 'json', () => historyToJson(data.history.all())); return
     case 'duplicate_tab': if (tabs.active !== null) tabs.duplicate(tabs.active); return
     case 'close_others': if (tabs.active !== null) tabs.closeOthers(tabs.active); return
@@ -2357,7 +2505,8 @@ function mainMenu(): Menu {
     { label: 'Ablage', submenu: [
       item(cur && data.bookmarks.has(cur.url) ? 'Lesezeichen entfernen' : 'Diese Seite als Lesezeichen', 'bookmark', web),
       { label: 'Alle Lesezeichen anzeigen', click: () => { setScreen('settings'); send('library', 'bookmark') } },
-      { label: 'Gesammelt', click: () => { setScreen('settings'); send('library', 'collected') } },
+      { label: 'Behalten', click: () => { setScreen('settings'); send('library', 'collected') } },
+      { label: 'Heute', click: () => { setScreen('settings'); send('library', 'today') } },
       { label: 'Sitzungen', click: () => { setScreen('settings'); send('library', 'snapshot') } },
       { type: 'separator' },
       cmd('Lesezeichen importieren …', 'import_bookmarks', true),
@@ -2786,6 +2935,8 @@ function registerIpc(): void {
     const text = str(input, URL_MAX)
     const note = noteIdOf(text) // a note found by the search opens as a note tab
     if (note !== null) { if (cleanNote({ id: note, text: '' })) openNoteTab(note); return }
+    const intent = intentOf(text) // Enter can beat the suggestions: the line must not reach the search engine
+    if (intent) { setScreen('browse'); startIntent(intent); return }
     if (newTab === true || floatFor === ui.webContents.id) tabs.create(text, true, '', { typed: true })
     else tabs.navigate(text, undefined, true)
     setScreen('browse')
@@ -2823,6 +2974,7 @@ function registerIpc(): void {
     if (!t || t.priv) return null
     const w = tabs.wcOf(t.id)
     const kb = w && !w.isDestroyed() ? app.getAppMetrics().find((m) => m.pid === w.getOSProcessId())?.memory.workingSetSize : undefined
+    if (w && !thumbs.has(t.id)) takeThumb(t.id, w) // left while fast mode was on: the picture is there the next time
     return { thumb: thumbs.get(t.id) ?? null, mb: kb ? Math.round(kb / 1024) : null, sleeping: t.sleeping }
   })
   on('suggest', (q) => str(q, URL_MAX).length > 4096 ? [] : warmUp(str(q, URL_MAX), suggest(str(q, URL_MAX), { tabs: tabs.list().filter((t) => !isOwnPage(t.url)), history: data.history, bookmarks: data.bookmarks, engine: config.search.engine, httpsUpgrade: config.privacy.https_upgrade, recent: config.start.recent, keywords: config.keywords, tabText: tabs.contentMap(), readLater, snoozed, collected: collectedRows(), pins: tabs.current()?.priv ? [] : ws.pins, downloads, memory: String(q).trim().startsWith('%') ? memoryMap() : undefined, now: Date.now() })))
@@ -2830,7 +2982,16 @@ function registerIpc(): void {
   on('find:next', (fwd) => { const t = tabs.currentWc(); if (t && find.total) t.findInPage('', { forward: fwd !== false, findNext: true, matchCase: findCase }) })
   on('sidebar:hidden', (side) => watchHiddenSide(ui.webContents, side))
   on('find:stop', () => { find = { open: false, active: 0, total: 0 }; tabs.stopFind(); tabs.focusPage(); send('find', find) })
-  on('config:set', (s, k, v) => setConfigValue(str(s, 40), str(k, 40), v))
+  on('config:set', async (s, k, v) => {
+    const section = str(s, 40), key = str(k, 40)
+    const forgets = section === 'privacy' && key === 'forget_days'
+    if (forgets && typeof v === 'number' && v > 0 && (!config.privacy.forget_days || v < config.privacy.forget_days)) {
+      if (!await sure(`Verlauf älter als ${v} Tage für immer löschen?`, 'Lesezeichen bleiben. Ab jetzt wird laufend gelöscht, ohne weitere Frage. Der Verlauf wird auf diesem Gerät nicht mehr synchronisiert, damit auf deinen anderen Geräten nichts verschwindet.', 'Vergessen')) return { ok: false, error: 'abgebrochen' }
+    }
+    const r = setConfigValue(section, key, v)
+    if (forgets && r.ok) applyForget()
+    return r
+  })
   on('config:open', () => shell.openPath(configPath()))
   on('config:state', () => configState())
   on('bookmark:toggle', () => toggleBookmark())
@@ -2854,6 +3015,8 @@ function registerIpc(): void {
   on('ui:focus', () => ui.webContents.focus())
   if (process.env.GUS_TEST_PORT) {
     // CDP key events skip before-input-event; sendInputEvent goes through the same path as a real key press.
+    // Chromium reports no hung page while a debugger is attached, and the tests are one: they raise the event themselves.
+    on('test:hung', () => { tabs.currentWc()?.emit('unresponsive') })
     on('test:key', (accel) => {
       const a = parseAccel(str(accel, 40))
       if (!a) return
@@ -3048,6 +3211,7 @@ function registerIpc(): void {
   on('group:rename', (gid, name) => tabs.renameGroup(str(gid, 20), str(name, 80)))
   on('tab:move', (id, before) => tabs.move(num(id), before === null ? null : num(before)))
   on('lib:list', (kind, query) => {
+    if (kind === 'today') return todayView()
     const q = str(query, 200).toLowerCase()
     const rows = kind === 'bookmark'
       ? data.bookmarks.all().map((b) => ({ url: b.u, title: b.t, ts: b.ts }))
@@ -3059,7 +3223,7 @@ function registerIpc(): void {
   })
   on('collected:list', (query) => {
     const q = str(query, 200).trim().split(/\s+/).filter(Boolean)
-    return q.length ? searchCollected(collectedRows(), q, 100) : collectedRows().slice(0, 100)
+    return q.length ? searchCollected(keptRows(), q, 100) : keptRows().slice(0, 100)
   })
   on('lib:remove', (kind, url) => {
     const u = str(url, 4096)
@@ -3078,6 +3242,22 @@ function registerIpc(): void {
     if (rows.length) Menu.buildFromTemplate(rows.map((r) => ({ label: r.label, click: () => h.goToIndex(r.i) }))).popup()
   })
   on('cmd:run', (id) => runCommand(str(id, 2100)))
+  on('breathe:go', () => { const t = tabs.current(); if (!t) return; allowVisit(tabs.urlOf(t.id), config); tabs.resume(t.id) })
+  on('breathe:no', () => { const t = tabs.current(); if (t) tabs.decline(t.id) })
+  on('ui:used', (id) => used(str(id, 40)))
+  on('perf:snapshot', () => {
+    const rows = shells.flatMap((s) => s.tabs.list().map((t) => ({ id: t.id, title: t.customTitle || t.title || t.url, active: t.id === s.tabs.active, sleeping: t.sleeping, wc: s.tabs.wcOf(t.id) })))
+    const a = config.appearance
+    return perfSnapshot(rows, shells.map((s) => s.ui.webContents), { autoSleep: config.tabs.auto_sleep, fastMode: a.fast_mode, glass: a.style !== 'solid', liquid: a.liquid, vpn: config.privacy.vpn, blocker: config.privacy.blocker })
+  })
+  on('perf:sleep', (id) => { const n = num(id); const s = shells.find((x) => x.tabs.list().some((t) => t.id === n)); return !!s && within(s, () => tabs.sleep(n)) })
+  on('site:facts', async () => {
+    const wc = tabs.currentWc()
+    if (!wc || !/^https?:/i.test(wc.getURL())) return null
+    const bytes = await wc.executeJavaScript(`performance.getEntriesByType('navigation').concat(performance.getEntriesByType('resource')).reduce((n, e) => n + (e.transferSize || 0), 0)`).catch(() => 0)
+    const host = hostOf(wc.getURL()).replace(/^www\./, '')
+    return { bytes: Number(bytes) || 0, blocked: blocker.blocked(wc.id), seconds: usage[dayKey(new Date())]?.[host] ?? 0 }
+  })
   on('favicon:get', (host) => favicons.get(str(host, 253)))
   on('permission:answer', (id, allow) => answerPermission(num(id), allow === true))
   on('perm:list', () => Object.entries(perms).flatMap(([origin, m]) => Object.entries(m).map(([perm, decision]) => ({ origin, perm, label: ASKABLE[perm] ?? perm, decision }))))
@@ -3091,6 +3271,7 @@ function registerIpc(): void {
   })
   on('sync:group', (group, value) => {
     const g = str(group, 20) as SyncGroup
+    if (g === 'history' && value === true && config.privacy.forget_days) { tell('Solange der Verlauf verfällt, bleibt er auf diesem Gerät'); return sync.status() }
     // The server's settings replace the local ones when a group joins: keep what was there.
     if (value === true && hasSettings([g]) && configText) data.write('config.before-sync.toml', configText)
     sync.setGroup(g, value === true)
@@ -3105,21 +3286,7 @@ function registerIpc(): void {
     mkdirSync(data.path('themes'), { recursive: true })
     return shell.openPath(p)
   })
-  on('block:toggle', (id, on) => {
-    const k = str(id, 40)
-    const b = blockList.find((x) => x.id === k && !x.error)
-    if (!b) return
-    const want = on === true
-    if (!want && partById(k)?.locked) return // the address bar can move, not vanish
-    if (b.type === 'part') {
-      const h = new Set(hiddenParts()); if (want) h.delete(k); else h.add(k)
-      // a part that is off by default counts as switched on once it has a place of its own
-      saveBlocks(enabledBlocks(), [...h], want && partById(k)?.off ? { ...placement, [k]: { slot: b.slot as Block['slot'], order: b.order } } : placement)
-    }
-    else if (b.type === 'extension') { const u = new Set(unpinnedExts()); if (want) u.delete(k); else u.add(k); saveBlocks(enabledBlocks(), hiddenParts(), placement, [...u]) }
-    else { const s = new Set(enabledBlocks()); if (want) s.add(k); else s.delete(k); saveBlocks([...s], hiddenParts()) }
-    loadBlocks(); sendConfig(); applyShellCss()
-  })
+  on('block:toggle', (id, on) => setBlock(str(id, 40), on === true))
   // Dropping an item into a bar places it there; an item that was hidden or switched off comes back with the drop.
   on('block:place', (id, slot, index) => {
     const k = str(id, 40)
@@ -3288,7 +3455,7 @@ function registerIpc(): void {
   on('start:clear-image', () => { try { rmSync(data.path('start-bg.jpg'), { force: true }) } catch { /* already gone */ } if (config.start.background === 'image') setConfigValue('start', 'background', 'none'); return startData() })
   on('api:info', () => apiInfo())
   on('api:rotate', () => { data.write('api-token', tokenFrom(randomBytes(32))); return apiInfo() })
-  on('history:clear', () => { data.history.clear(); data.saveHistory(); sync?.allowDelete('history'); usage = {}; usageDirty = true; saveUsage(); forgetSources(() => true) })
+  on('history:clear', () => { data.history.clear(); data.saveHistory(); sync?.allowDelete('history'); usage = {}; usageDirty = true; saveUsage(); forgetGone(); forgetSources(() => true) })
   on('qr:get', () => {
     const t = tabs.current()
     if (!t || !/^https?:/i.test(t.url)) return null
@@ -3651,7 +3818,7 @@ function openWindow(state: SavedWindow, first: boolean, priv = false): Shell {
     onMainNavigation: (id) => blocker.reset(id),
     onLinkHover: (url, ses) => preconnectOrigin(url, undefined, ses),
     onUrl: (url, wc) => offerExtension(url, wc),
-    onPageReady: (wc) => { applySiteRules(wc); return showDocument(wc) },
+    onPageReady: (wc) => { applySiteRules(wc); onPage(wc, config, () => closeByWc(wc)); return showDocument(wc) },
     onFavicon: (wc, urls, priv) => { if (!priv) { const h = hostOf(wc.getURL()); if (h) void favicons.fetchFor(h, urls, wc.session) } },
     onViewCreated: (wc) => { wc.setWebRTCIPHandlingPolicy(webRtcPolicy()); ext.addTab(wc, w) },
     onActivated: (wc) => { ext.selectTab(wc); denyPendingExcept(wc.id); offerExtension(wc.getURL(), wc) },
@@ -3688,10 +3855,21 @@ function openWindow(state: SavedWindow, first: boolean, priv = false): Shell {
     onSidePanel: (width) => send('side-panel', width === null ? null : width * 100 / config.appearance.ui_scale),
     say: tell,
     print: printPage,
+    onHung: (id, hung) => {
+      const key = `hung${id}`
+      if (!hung) return toast({ id: key, text: '', gone: true })
+      toastActions.set(key, () => tabs.reloadHung(id))
+      toast({ id: key, text: 'Diese Seite antwortet nicht', done: true, ok: false, open: 'Tab neu laden', stay: true })
+    },
     confirmLeave: () => askBox({ type: 'question', buttons: ['Bleiben', 'Seite verlassen'], defaultId: 0, cancelId: 0, title: 'Seite verlassen?', message: 'Seite verlassen?', detail: 'Nicht gespeicherte Eingaben auf dieser Seite gehen verloren.' }).then((r) => r.response === 1),
     onExternal: (url) => askExternal(url),
     readLater: (url, title) => addToReadLater(url, title),
     focusBlock,
+    pause: (url) => breath(url, config),
+    quietTitles: () => config.tabs.quiet_titles,
+    fade: () => config.tabs.fade,
+    onFaded: (url, title) => { if (!noHistoryHosts.some((h) => hostMatches(hostOf(url), h))) faded(url, title) },
+    onCreated: joinIntent,
     onLeave: takeThumb,
     motion: () => !config.appearance.fast_mode && !systemPreferences.getAnimationSettings().prefersReducedMotion,
     pinLinksPeek: () => config.tabs.pin_links === 'peek',
@@ -3727,7 +3905,10 @@ function openWindow(state: SavedWindow, first: boolean, priv = false): Shell {
   w.on('unmaximize', pushWindow)
   w.on('enter-full-screen', pushWindow)
   w.on('leave-full-screen', pushWindow)
-  w.on('close', () => { if (!quitting) data.flush('session.json', saveSession) })
+  w.on('close', (e) => {
+    if (!quitting && shells.length < 2 && within(s, holdForDownloads)) { e.preventDefault(); return } // the last window: closing it quits
+    if (!quitting) data.flush('session.json', saveSession)
+  })
   w.on('closed', () => {
     const last = shells.length < 2 // the last one stays on the list: the app is quitting
     if (!last) s.tabs.dispose()
@@ -3920,9 +4101,11 @@ function createWindow(): void {
   setInterval(() => {
     const now = Date.now() + skew
     awaySince = BaseWindow.getFocusedWindow() ? null : awaySince ?? now
-    everyShell(() => { tabs.sleepIdle(now, awaySince === null ? 0 : now - awaySince); tabs.closeIdle(now) })
+    everyShell(() => { tabs.sleepIdle(now, awaySince === null ? 0 : now - awaySince); tabs.closeIdle(now); tabs.refade(now) })
   }, test ? 500 : 15_000).unref()
-  setInterval(() => { wakeSnoozed(); saveUsage() }, test ? 500 : 30_000).unref()
+  setInterval(() => { wakeSnoozed(); saveUsage(); saveCalm(); calmTick() }, test ? 500 : 30_000).unref()
+  setInterval(applyForget, 3_600_000).unref()
+  applyForget()
   wakeSnoozed() // what came due while the browser was closed
   nativeTheme.on('updated', () => { everyShell(paintCaption); sendConfig(); paintPdfs() })
   if (config.tabs.restore_session && state.windows?.length) {
@@ -4017,6 +4200,7 @@ function openFromArgv(argv: string[]): void {
   }
   inNormalWindow(() => {
     const make = (u: string): void => { tabs.create(u, true, '', space ? { spaceId: space.id } : {}) }
+    if (urls.length) tabs.endFullscreen() // a link from another program must be seen
     for (const u of urls) make(u)
     if (!urls.length && (o.newTab || space)) { make('about:blank'); setScreen('command', '') }
   })
@@ -4051,9 +4235,26 @@ app.on('login', (e, _wc, details, info, cb) => {
   void p.then((r) => (r ? cb(r.username, r.password) : cb()))
 })
 
+// Quitting cancels running downloads without a word, so it asks first. True = stay open for now.
+let quitAnyway = false
+let quitAsked = false
+function holdForDownloads(): boolean {
+  const n = runningDownloads()
+  if (quitAnyway || !n || !win || win.isDestroyed()) return false
+  if (!quitAsked) {
+    quitAsked = true
+    if (win.isMinimized()) win.restore()
+    win.focus()
+    void askBox({ type: 'warning', buttons: ['Weiter laden', 'Trotzdem beenden'], defaultId: 0, cancelId: 0, title: 'Beenden?', message: n === 1 ? 'Ein Download läuft noch' : 'Es laufen noch Downloads', detail: n === 1 ? 'Beim Beenden bricht er ab.' : 'Beim Beenden brechen sie ab.' })
+      .then(({ response }) => { quitAsked = false; if (response === 1) { quitAnyway = true; app.quit() } })
+  }
+  return true
+}
+
 // "Delete cookies when closing": runs once, then the quit goes on. Off unless privacy.clear_on_exit is set.
 let clearedOnExit = false
 app.on('before-quit', (e) => {
+  if (holdForDownloads()) { e.preventDefault(); return }
   if (!quitting && data && shells.length) data.flush('session.json', saveSession) // all windows are still there; closing them must not overwrite this
   quitting = true
   if (clearedOnExit || relaunching || process.env.GUS_TEST_PORT || !config?.privacy.clear_on_exit) return
@@ -4151,6 +4352,7 @@ app.whenReady().then(async () => {
   try { sources = parseSources(JSON.parse(data.read('sources.json') ?? '[]')) } catch { sources = [] }
   try { snapshots = parseSnapshots(JSON.parse(data.read('snapshots.json') ?? '[]')) } catch { snapshots = [] }
   try { usage = parseUsage(JSON.parse(data.read('usage.json') ?? '{}')) } catch { usage = {} }
+  loadCalm(data)
   favicons = new Favicons(data.dir, (host) => send('favicon', host))
   try { ws = parseWorkspace(JSON.parse(data.read('workspace.json') ?? 'null')) } catch { ws = emptyWorkspace() }
   // A process cannot start from inside the asar archive; electron-builder unpacks dist/tor next to it.
