@@ -358,6 +358,18 @@ browser-action-list { display: flex; align-items: center; -webkit-app-region: no
 .fail-adv p { font-size: var(--t-sm); line-height: 1.6; }
 .start, .fail { border-radius: var(--page-radius); position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: var(--s4); padding: var(--s6); background: var(--surface); text-align: center; }
 [data-screen='browse'][data-blank] .start { display: flex; }
+/* Without a website the wrapper does not exist for the layout; with one the usual start page moves up and the website takes the larger part below. */
+.start-top { display: contents; }
+.start[data-home] { justify-content: flex-start; padding: var(--s6) var(--s4) var(--s4); }
+.start[data-home] .start-top { display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: var(--s3); flex: 0 1 auto; min-height: 0; max-height: 42%; width: 100%; overflow-y: auto; }
+.start[data-home] .start-top > * { flex-shrink: 0; }
+.home-card:not([hidden]) { display: flex; flex-direction: column; gap: var(--s1); flex: 1 1 0; min-height: 0; width: min(100%, 1280px); }
+.home-bar { display: flex; align-items: center; gap: var(--s1); padding-inline: var(--s3) var(--s1); }
+.home-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-size: var(--t-sm); font-weight: 600; color: var(--text-secondary); }
+.home-view { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s3); flex: 1; min-height: 0; border-radius: calc(16px * var(--round)); background: var(--soft); color: var(--text-muted); }
+.home-view p { margin: 0; font-size: var(--t-sm); }
+.start[data-bg='image'] .home-bar, .start[data-bg='image'] .home-bar :is(.home-name, .icon-btn) { color: #fff; }
+.start[data-bg]:not([data-bg='none']) .home-view { background: color-mix(in srgb, var(--surface) 90%, transparent); }
 [data-screen='browse'] .fail:not([hidden]) { display: flex; animation: fail-in 180ms var(--ease-out); }
 @keyframes fail-in { from { opacity: 0; transform: translateY(4px); } }
 .start h1 { margin: 0 0 var(--s2); font-size: var(--t-xl); font-weight: 600; letter-spacing: -.01em; color: var(--text-subtle); }
@@ -728,10 +740,10 @@ form.block input { width: 140px; min-width: 0; height: 30px; border: 0; outline:
 .pill { animation: fade-in var(--dur-base) var(--ease-out); }
 .loadbar { animation: fade-in var(--dur-base); }
 .fail > .ico { animation: pop-in var(--dur-slow) var(--ease-out) 60ms backwards; }
-.start > * { animation: rise var(--dur-slow) var(--ease-out) backwards; }
-.start > :nth-child(2) { animation-delay: 40ms; }
-.start > :nth-child(3) { animation-delay: 80ms; }
-.start > :nth-child(n+4) { animation-delay: 120ms; }
+.start-top > * { animation: rise var(--dur-slow) var(--ease-out) backwards; }
+.start-top > :nth-child(2) { animation-delay: 40ms; }
+.start-top > :nth-child(3) { animation-delay: 80ms; }
+.start-top > :nth-child(n+4) { animation-delay: 120ms; }
 [data-leaving] { pointer-events: none; }
 body[data-side-leaving] .side { opacity: 0; translate: -100% 0; transition-duration: var(--dur-exit); }
 body[data-side-leaving][data-layout='right'] .side { translate: 100% 0; }

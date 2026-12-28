@@ -57,6 +57,7 @@
   <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 10v4h3.5L12 18V6L7.5 10zM16 9.5l5 5M21 9.5l-5 5"/></symbol>
   <symbol id="i-puzzle" viewBox="0 0 24 24"><path d="M5 9h3.5a2 2 0 1 1 4 0H16v3.5a2 2 0 1 1 0 4V20H5z"/></symbol>
   <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><path d="M9 6h9v9M18 6 6 18"/></symbol>
   <symbol id="i-tabs" viewBox="0 0 24 24"><rect x="4" y="9" width="16" height="10" rx="3"/><path d="M4 12V8a2 2 0 0 1 2-2h4l2 3"/></symbol>
   <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8v.1"/></symbol>
   <symbol id="i-block" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="4"/></symbol>
@@ -268,6 +269,7 @@
       </div>
 
       <div class="start" id="start">
+        <div class="start-top">
         <div class="start-clock" id="start-clock" hidden></div>
         <h1>Gusearch</h1>
         <p class="start-greet" id="start-greet"></p>
@@ -276,6 +278,16 @@
         <p class="start-hint" id="start-hint" hidden></p>
         <p class="start-proof" id="start-proof" hidden></p>
         <div class="zone" id="blocks-start" data-slot="start" data-label="Startseite" data-hook="blocks-start"></div>
+        </div>
+        <!-- The person's own website. The page is a view of its own (main/homecard.ts) that lies over #home-view. -->
+        <section class="home-card" id="home-card" aria-label="Deine Website" data-hook="home-card" hidden>
+          <div class="home-bar">
+            <span class="home-name" id="home-name"></span>
+            <button type="button" class="icon-btn sm" id="home-reload" aria-label="Neu laden" title="Neu laden"><svg class="ico"><use href="#i-reload"/></svg></button>
+            <button type="button" class="icon-btn sm" id="home-open" aria-label="Als Tab öffnen" title="Als Tab öffnen"><svg class="ico"><use href="#i-expand"/></svg></button>
+          </div>
+          <div class="home-view" id="home-view"><p id="home-note" role="status"></p><button type="button" class="ghost solid" id="home-retry" hidden>Erneut versuchen</button></div>
+        </section>
       </div>
 
       <div class="layout-bar" id="layout-bar" hidden role="region" aria-label="Layout anpassen">
@@ -364,10 +376,10 @@
 
           <section id="s-tabs" data-page="tabs">
             <h3>Öffnen und Schließen</h3>
-            <div class="row"><div class="lbl"><b>Neuer Tab</b><small>Seite von Gusearch, schwebende Befehlsleiste über der offenen Seite, oder deine Startadresse</small></div>
+            <div class="row"><div class="lbl"><b>Neuer Tab</b><small>Startseite, schwebende Befehlsleiste über der offenen Seite, oder Startseite mit deiner Website darunter</small></div>
               <div class="seg" role="group" aria-label="Neuer Tab" data-set="tabs.new_tab">
-                <button data-v="page">Seite</button><button data-v="float">Schwebend</button><button data-v="home">Startadresse</button></div></div>
-            <div class="row stack"><label class="lbl" for="tabs-home"><b>Startadresse</b><small id="home-msg">Öffnet sich mit Alt+Home und beim Start ohne alte Tabs. Private Fenster nutzen sie nicht für neue Tabs</small></label>
+                <button data-v="page">Seite</button><button data-v="float">Schwebend</button><button data-v="home">Mit Website</button></div></div>
+            <div class="row stack"><label class="lbl" for="tabs-home"><b>Startadresse</b><small id="home-msg">Steht bei „Mit Website“ groß unter der Startseite, außer in privaten Fenstern. Sonst öffnet sie sich beim Start ohne alte Tabs. Alt+Home öffnet sie immer als Seite</small></label>
               <input class="field" id="tabs-home" type="text" spellcheck="false" autocomplete="off" placeholder="https://example.org" data-set="tabs.home" data-msg="home-msg"></div>
             <div class="row"><div class="lbl"><b>Beim Start wiederherstellen</b><small>Nur der aktive Tab wird sofort geladen. Aus: offene Tabs sind nach dem Beenden weg, Pins bleiben</small></div>
               <button class="switch" role="switch" aria-checked="false" aria-label="Tabs beim Start wiederherstellen" data-set="tabs.restore_session" data-bool></button></div>

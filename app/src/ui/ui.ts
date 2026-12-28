@@ -26,7 +26,7 @@ import { mountMenus } from './menu.ts'
 import { mirrorStore, mountWidgets } from './widgets.ts'
 import { setLanguage, translateCurrent } from './i18n.ts'
 import { mountNotes } from './notes.ts'
-import type { BlockInfo, PermissionPrompt, CollectedRow, SyncStatus, SyncGroup, ConfigState, FindState, Screen, ScreenEvent, SiteInfoState, Suggestion, TabInfo, TabsState, Toast, ExtDetails, ExtInfo, DragItem, DropTarget } from '../shared/types.ts'
+import type { BlockInfo, PermissionPrompt, CollectedRow, SyncStatus, SyncGroup, ConfigState, FindState, Screen, ScreenEvent, HomeState, SiteInfoState, Suggestion, TabInfo, TabsState, Toast, ExtDetails, ExtInfo, DragItem, DropTarget } from '../shared/types.ts'
 
 type Gus = { invoke: <T = unknown>(ch: string, ...a: unknown[]) => Promise<T>; on: (ch: string, cb: (p: never) => void) => () => void }
 declare global { interface Window { gus: Gus } }
@@ -962,6 +962,7 @@ function renderTopbar(): void {
     startPageVisible = false
     extras.leftStart()
   }
+  reportHome()
   const z = $('zoom')
   const zoomNow = `${tabsState.zoom} %`
   if (!z.hidden && z.textContent !== zoomNow && !z.hasAttribute('data-leaving')) bump(z, 1.18)
@@ -2632,7 +2633,44 @@ function reportRect(): void {
   lastRect = s
   void gus.invoke('page:rect', { x: (r.x + nl) * k, y: r.y * k, width: w * k, height: r.height * k, edges, color, radius })
 }
-const onMove = (): void => { reportRect(); cards.paint() } // the message follows the address bar wherever it goes
+// ───── the person's own website on the start page: main lays the page over #home-view (main/homecard.ts) ─────
+let homeState: HomeState = { phase: 'loading' }
+let lastHome = ''
+function reportHome(): void {
+  const t = cfg?.config.tabs
+  const on = !!t && t.new_tab === 'home' && !!t.home && !tabsState.priv && screen !== 'layout'
+  const start = $('start')
+  $('home-card').hidden = !on
+  start.toggleAttribute('data-home', on)
+  if (on) $('home-name').textContent = hostOfUrl(t.home).replace(/^www\./, '') || displayUrl(t.home)
+  const box = $('home-view'), r = box.getBoundingClientRect(), s = start.getBoundingClientRect()
+  const drawer = $('notes-drawer').hidden ? 0 : $('notes-drawer').offsetWidth + 8
+  const w = Math.min(r.right, stage.getBoundingClientRect().right - drawer) - r.left
+  const seen = on && screen === 'browse' && w > 0 && r.height > 0
+  const round = parseFloat(getComputedStyle(box).borderTopLeftRadius) || 0
+  // The start page is painted, the website lies behind it as soon as a menu or a tooltip lifts the shell: a hole keeps it in sight.
+  const x = r.left - s.left, y = r.top - s.top, a = Math.min(round, w / 2, r.height / 2), arc = (dx: number, dy: number): string => `a${a} ${a} 0 0 1 ${dx} ${dy}`
+  start.style.clipPath = seen && homeState.phase === 'live'
+    ? `path(evenodd, "M0 0H${s.width}V${s.height}H0Z M${x + a} ${y}h${w - 2 * a}${arc(a, a)}v${r.height - 2 * a}${arc(-a, a)}h${2 * a - w}${arc(-a, -a)}v${2 * a - r.height}${arc(a, -a)}Z")` : ''
+  const k = (cfg?.config.appearance.ui_scale ?? 100) / 100
+  const rect = seen ? { x: r.left * k, y: r.top * k, width: w * k, height: r.height * k, radius: round * k } : null
+  const key = JSON.stringify(rect)
+  if (key === lastHome) return
+  lastHome = key
+  void gus.invoke('home:rect', rect)
+}
+gus.on('home', (s: HomeState) => {
+  homeState = s
+  $('home-note').textContent = s.phase === 'loading' ? 'Lädt …' : s.phase === 'error' ? s.text ?? '' : ''
+  $('home-retry').hidden = s.phase !== 'error'
+  reportHome()
+})
+$('home-reload').addEventListener('click', () => { kick($('home-reload'), 'spin', 520); void gus.invoke('home:reload') })
+$('home-retry').addEventListener('click', () => void gus.invoke('home:reload'))
+$('home-open').addEventListener('click', () => void gus.invoke('home:open'))
+new ResizeObserver(reportHome).observe($('home-view'))
+
+const onMove = (): void => { reportRect(); reportHome(); cards.paint() } // the message follows the address bar wherever it goes
 const moved = new ResizeObserver(onMove)
 moved.observe(stage)
 moved.observe($('site'))
@@ -2787,7 +2825,7 @@ $('qr-copy').addEventListener('click', async () => {
 })
 
 // ───── notes: the drawer beside a page and the note tab (notes.ts) ─────
-const notes = mountNotes({ gus, setShown: (el, shown) => setShown(el, shown), reportRect: () => { reportRect(); window.setTimeout(reportRect, EXIT_MS + 30) }, svg, confirm: twoStep, activeNote: () => noteIdOf(tabsState.tabs.find((t) => t.id === tabsState.active)?.url ?? ''), scale: () => (cfg?.config.appearance.ui_scale ?? 100) / 100 })
+const notes = mountNotes({ gus, setShown: (el, shown) => setShown(el, shown), reportRect: () => { onMove(); window.setTimeout(onMove, EXIT_MS + 30) }, svg, confirm: twoStep, activeNote: () => noteIdOf(tabsState.tabs.find((t) => t.id === tabsState.active)?.url ?? ''), scale: () => (cfg?.config.appearance.ui_scale ?? 100) / 100 })
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { closeSiteInfo(); closeQr() }
 })

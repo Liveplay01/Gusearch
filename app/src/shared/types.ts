@@ -111,6 +111,7 @@ export type Toast = { id: string; text: string; progress?: number; pausable?: bo
 export type { CollectedRow }
 
 export type Screen = 'browse' | 'command' | 'settings' | 'layout' | 'notes'
+export type HomeState = { phase: 'loading' | 'live' | 'error'; text?: string } // the person's website on the start page (main/homecard.ts)
 export type ScreenEvent = { screen: Screen; prefill?: string }
 
 export type SiteInfoState = {
@@ -145,7 +146,7 @@ export const INVOKE_CHANNELS = [
   'cert:open', 'breathe:go', 'breathe:no', 'ui:used', 'perf:snapshot', 'perf:sleep', 'site:facts', 'tab:new', 'tab:new-private', 'tab:hint', 'tab:warm', 'tab:activate', 'tab:close', 'tab:unload', 'folder:look', 'notes:menu', 'notes:edit', 'notes:tops', 'tab:reopen', 'tab:mute', 'media:toggle', 'tab:rename', 'tab:rename-start', 'pin:rename-start', 'pin:home','tab:split-with', 'win:min', 'win:max', 'win:close', 'win:new',
   'space:set', 'space:menu', 'space:add', 'space:rename', 'space:remove', 'space:isolate', 'space:color', 'space:search-engine', 'space:sleep-after', 'pin:toggle', 'pin:open', 'pin:remove', 'pin:rename', 'folder:rename', 'menu:folder', 'item:move',
   'nav:go', 'nav:back', 'nav:forward', 'nav:reload', 'nav:stop',
-  'screen:set', 'page:rect', 'suggest', 'split:ratio', 'peek:keep', 'peek:close', 'clipboard:copy', 'ui:top', 'ui:float', 'shield:menu', 'toast:paint',
+  'screen:set', 'page:rect', 'home:rect', 'home:reload', 'home:open', 'suggest', 'split:ratio', 'peek:keep', 'peek:close', 'clipboard:copy', 'ui:top', 'ui:float', 'shield:menu', 'toast:paint',
   'find:start', 'find:next', 'find:stop', 'sidebar:hidden',
   'config:set', 'config:open', 'config:state',
   'bookmark:toggle', 'toast:reveal', 'toast:open-file', 'ui:focus', 'toast:dismiss', 'toast:pause', 'toast:cancel', 'toast:open', 'history:clear', 'menu:history',
@@ -168,7 +169,7 @@ export const INVOKE_CHANNELS = [
 ] as const
 export type InvokeChannel = (typeof INVOKE_CHANNELS)[number]
 
-export const EVENT_CHANNELS = ['side-panel', 'settings-page', 'toast-act', 'tabs', 'screen', 'settings-page', 'config', 'find', 'toast', 'fullscreen', 'sidebar', 'focus', 'focus-set', 'sync', 'drag', 'permission', 'favicon', 'library', 'window', 'rename', 'group-rename', 'qr', 'notes', 'notes-changed', 'pin-rename', 'folder-rename', 'site-info', 'profile', 'update', 'welcome', 'near', 'reveal', 'widevine', 'arm-bar', 'menu:show', 'ask:show', 'cookie-guide', 'widgets-synced', 'settings-back'] as const
+export const EVENT_CHANNELS = ['home', 'side-panel', 'settings-page', 'toast-act', 'tabs', 'screen', 'settings-page', 'config', 'find', 'toast', 'fullscreen', 'sidebar', 'focus', 'focus-set', 'sync', 'drag', 'permission', 'favicon', 'library', 'window', 'rename', 'group-rename', 'qr', 'notes', 'notes-changed', 'pin-rename', 'folder-rename', 'site-info', 'profile', 'update', 'welcome', 'near', 'reveal', 'widevine', 'arm-bar', 'menu:show', 'ask:show', 'cookie-guide', 'widgets-synced', 'settings-back'] as const
 export type EventChannel = (typeof EVENT_CHANNELS)[number]
 
 export type ExtInfo = { id: string; name: string; version: string; action: boolean; enabled: boolean; builtin: boolean } // action: it has a toolbar button, so it can be pinned

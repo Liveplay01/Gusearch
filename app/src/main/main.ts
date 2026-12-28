@@ -31,6 +31,7 @@ import { effectiveProxy, VPN_COUNTRIES, VPN_OFF } from '../core/vpn.ts'
 import { Vpn } from './vpn.ts'
 import { SCROLLBAR_CSS } from '../core/scrollbar.ts'
 import { paintToast, restackToast, CARD_SLOTS, type ToastPaint } from './toastview.ts'
+import { HomeCard } from './homecard.ts'
 import { frameCorners, fullscreenCorners, placeCorners, restackCorners } from './corners.ts'
 import { translate } from '../ui/i18n.ts'
 import { DUSK_CSS, PDF_VIEWER, duskOn, pdfDarkScript, toggleDusk } from '../core/dusk.ts'
@@ -217,7 +218,7 @@ let find: FindState = { open: false, active: 0, total: 0 }
 // ───── windows ─────
 // Everything below talks about "the window": win, ui, tabs, screen, find. With a second window these point at the one that
 // is meant: the focused one, or the one an event, a key or a message came from.
-type Shell = { win: BaseWindow; ui: WebContentsView; tabs: TabManager; screen: Screen; find: FindState; cssKey?: string; title: string; priv?: boolean }
+type Shell = { win: BaseWindow; ui: WebContentsView; tabs: TabManager; home: HomeCard; screen: Screen; find: FindState; cssKey?: string; title: string; priv?: boolean }
 const shells: Shell[] = []
 let here: Shell | undefined // the window `win`, `ui`, `tabs` belong to right now
 let focused: Shell | undefined
@@ -291,6 +292,7 @@ function applyConfigText(text: string): void {
       applyIcon()
       liveWc(ui)?.setZoomFactor(config.appearance.ui_scale / 100) // scales the whole shell; the UI reports the page rect back in real pixels
       tabs?.applyAutoTranslation()
+      here?.home?.sync(false) // another address, or none any more
     })
   }
   everyShell(paintCaption)
@@ -1389,16 +1391,33 @@ function printPage(wc: WebContents): void {
   void pending('Druck wird vorbereitet …', pdfRenderAll(wc)).then(() => wc.print({}, (ok, reason) => { if (!ok && !/cancel/i.test(reason)) tell(`Drucken fehlgeschlagen: ${reason}`) }))
 }
 
-// What a new tab opens instead of the start page: the address from the settings, never in a private window.
-const newTabAddress = (): string => config.tabs.new_tab === 'home' && !here?.priv ? config.tabs.home : ''
-function openHomeTab(): boolean {
-  const url = newTabAddress()
-  if (!url) return false
-  tabs.create(url, true)
+// The website that stands on the start page below everything else: the address from the settings, never in a private window.
+const homeCardAddress = (): string => config.tabs.new_tab === 'home' && !here?.priv ? config.tabs.home : ''
+// With such a card a new tab stays on the start page instead of opening the search over it.
+function showStartPage(): void {
   setScreen('browse')
   ui.webContents.focus()
-  send('arm-bar') // typing goes on in the address bar, as on the start page
-  return true
+  send('arm-bar') // typing goes to the address bar
+}
+function homeMenu(wc: WebContents, p: Electron.ContextMenuParams): void {
+  const link = /^https?:/i.test(p.linkURL) ? p.linkURL : ''
+  const sep: Electron.MenuItemConstructorOptions = { type: 'separator' }
+  Menu.buildFromTemplate([
+    ...(link ? [
+      { label: 'Link in neuem Tab öffnen', click: () => { tabs.create(link, true, '', { link: true }); setScreen('browse') } },
+      { label: 'Link kopieren', click: () => { clipboard.writeText(link); tell('Link kopiert') } }, sep] : []),
+    ...(p.isEditable ? [{ role: 'cut', label: 'Ausschneiden' }, { role: 'copy', label: 'Kopieren' }, { role: 'paste', label: 'Einfügen' }, sep] satisfies Electron.MenuItemConstructorOptions[]
+      : p.selectionText.trim() ? [{ role: 'copy', label: 'Kopieren' }, sep] satisfies Electron.MenuItemConstructorOptions[] : []),
+    { label: 'Zurück', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() },
+    { label: 'Neu laden', click: () => wc.reload() },
+    { label: 'Als Tab öffnen', click: () => openHomeAsTab() },
+  ]).popup()
+}
+function openHomeAsTab(): void {
+  const url = here?.home.currentUrl() || homeCardAddress()
+  if (!url) return
+  tabs.navigate(url)
+  setScreen('browse')
 }
 
 function run(a: ActionName): void {
@@ -1406,7 +1425,7 @@ function run(a: ActionName): void {
   switch (a) {
     case 'new_window': openSecondWindow(); break
     case 'new_tab': { // "Neuer Tab" lights up; the tab itself is made when an address is entered
-      if (openHomeTab()) break
+      if (homeCardAddress()) { tabs.deselect(); showStartPage(); break }
       const over = config.tabs.new_tab === 'float' && !!cur && cur.url !== 'about:blank' && !isOwnPage(cur.url)
       if (!over) tabs.deselect()
       setScreen('command', '')
@@ -2889,7 +2908,7 @@ function registerIpc(): void {
   } : null)
   on('menu:pick', (id) => menuPicked(id === null ? null : num(id)))
   on('ask:pick', (id, response) => askPicked(num(id), num(response)))
-  on('tab:new', () => { if (openHomeTab()) return; tabs.deselect(); setScreen('command', '') })
+  on('tab:new', () => { tabs.deselect(); if (homeCardAddress()) showStartPage(); else setScreen('command', '') })
   on('tab:new-private', () => openPrivate())
   on('space:set', (id) => { if (ws.spaces.some((s) => s.id === id)) showSpace(id as string) })
   on('space:menu', () => spaceMenu())
@@ -2984,6 +3003,13 @@ function registerIpc(): void {
     tabs.setRect(rect) // lays the page out, which paints the corners (onPageArea)
     restackToast(win)
   })
+  on('home:rect', (r) => {
+    const o = r as Record<string, unknown> | null
+    here?.home.place(o ? roundRect({ x: num(o.x), y: num(o.y), width: num(o.width), height: num(o.height) }) : null, o ? Math.max(0, Math.min(48, Math.round(num(o.radius)))) : 0)
+    restackToast(win)
+  })
+  on('home:reload', () => here?.home.reload())
+  on('home:open', () => openHomeAsTab())
   on('tab:card', (id) => {
     const t = tabs.list().find((x) => x.id === num(id))
     if (!t || t.priv) return null
@@ -3906,8 +3932,23 @@ function openWindow(state: SavedWindow, first: boolean, priv = false): Shell {
     isBookmarked: (u) => data.bookmarks.has(u),
     noteCount: (u) => notesHere(u).length,
     settingsOpen: () => screen === 'settings' || screen === 'layout', // both replace the page
-    restack: () => { restackCorners(w); restackToast(w) },
+    restack: () => { if (!tabs.hasPeek()) s.home.sync(); restackCorners(w); restackToast(w) },
   }))
+  const bound = <A extends unknown[], R>(fn: (...a: A) => R) => (...a: A): R => within(s, () => fn(...a))
+  s.home = new HomeCard({
+    win: w,
+    url: bound(() => { const t = tabs.current(); return screen === 'browse' && (!t || t.url === 'about:blank') ? homeCardAddress() : '' }),
+    session: bound(() => sessionFor(false, tabs.currentSpace(ws.spaces[0]!.id))),
+    shellOnTop: bound(() => uiHeld.has(u) || screen === 'command'),
+    prepare: (wc) => wc.setWebRTCIPHandlingPolicy(webRtcPolicy()),
+    ready: bound(applySiteRules),
+    blocked: (url) => focusBlock(url) ?? breath(url, config)?.hint ?? null,
+    key: bound((input) => onKey(input)),
+    open: bound((url, background) => { if (background) tabs.create(url, false, '', { link: true }); else { tabs.navigate(url); setScreen('browse') } }),
+    external: bound((url) => { if (/^mailto:/i.test(url)) tabs.openMail(url); else if (classifyScheme(url) === 'ask') askExternal(url) }),
+    menu: bound(homeMenu),
+    changed: bound((state) => { send('home', state); if (state.phase !== 'loading') tabs.syncVisibility() }),
+  })
   shells.push(s)
   focused ??= s
 
@@ -3926,6 +3967,7 @@ function openWindow(state: SavedWindow, first: boolean, priv = false): Shell {
   })
   w.on('closed', () => {
     const last = shells.length < 2 // the last one stays on the list: the app is quitting
+    s.home.dispose()
     if (!last) s.tabs.dispose()
     u.webContents.close()
     if (last) return
@@ -3973,7 +4015,7 @@ function openWindow(state: SavedWindow, first: boolean, priv = false): Shell {
     })
     tabs.reconcile(ws.spaces.map((s) => s.id), ws.pins.map((p) => p.id)) // drops groups that lost their tabs
     tabs.activate(ids[Math.min(state.active ?? 0, ids.length - 1)]!)
-  } else if (config.tabs.home && (first || newTabAddress())) {
+  } else if (config.tabs.home && first && !homeCardAddress()) {
     tabs.create(config.tabs.home, true)
   } // otherwise no tab at all: the start page shows and "Neuer Tab" is the highlighted entry
     w.show()
@@ -4218,9 +4260,9 @@ function openFromArgv(argv: string[]): void {
     if (urls.length) tabs.endFullscreen() // a link from another program must be seen
     for (const u of urls) make(u)
     if (!urls.length && (o.newTab || space)) {
-      const home = newTabAddress()
-      make(home || 'about:blank')
-      setScreen(home ? 'browse' : 'command', '')
+      make('about:blank')
+      if (homeCardAddress()) showStartPage()
+      else setScreen('command', '')
     }
   })
 }

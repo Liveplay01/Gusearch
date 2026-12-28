@@ -4,7 +4,7 @@ Alle Installer liegen auf der [Release-Seite](https://github.com/Liveplay01/Guse
 
 ## Nächste Version
 
-- **Neuer Tab mit deiner Adresse:** Unter Einstellungen → Tabs öffnet „Startadresse“ jeden neuen Tab mit einer Website deiner Wahl. Lostippen sucht trotzdem sofort. Private Fenster behalten die Seite von Gusearch (`tabs.new_tab = "home"`, `tabs.home`).
+- **Deine Website auf der Startseite:** Unter Einstellungen → Tabs zeigt „Mit Website“ die normale Startseite und groß darunter eine Website deiner Wahl. Links daraus öffnen sich in voller Größe, Formulare und Anmeldungen laufen in der Karte weiter. Lostippen sucht trotzdem sofort. Private Fenster zeigen sie nicht (`tabs.new_tab = "home"`, `tabs.home`).
 - Neu: Verschlüsseltes DNS (Auto, Quad9, Cloudflare, Aus), Schließen-Knopf auf Tabs abschaltbar, Mittelklick auf die leere Tab-Liste öffnet einen Tab.
 - Behoben: Ein Link, der nach vorn kommt (auch aus einem anderen Programm), beendet den Vollbildmodus. Das Schließen eines schlafenden Tabs im Hintergrund wechselt nicht mehr dorthin.
 - **Nichts bleibt stumm:** Antwortet eine Seite nicht, sagt Gusearch das und lädt den Tab auf Wunsch neu. Beenden mit laufendem Download fragt erst nach, der Fortschritt steht am Taskleisten-Symbol. Gesperrte Knöpfe sehen gesperrt aus, Drucken, PDF und „Wiederherstellen“ zeigen, dass sie arbeiten. Befehlsleiste und Seitensuche stehen sofort, Dialoge schneller, die Seitenleiste springt beim Zurückholen nicht mehr, ihr Griff ist leichter zu treffen.
