@@ -55,6 +55,9 @@ function extensionApis(b: typeof bridge, id: string): void {
   const get = tabs.get.bind(tabs), query = tabs.query.bind(tabs), create = tabs.create.bind(tabs), update = tabs.update.bind(tabs)
   const one = async (t: any) => (t ? (await grouped([t]))[0] : t)
   tabs.get = dual(async (n: number) => one(await get(n)))
+  // The library names the tab in front, whoever asks. The side panel then took that website for its own page and locked
+  // all clicks and keys out of it. As in Chrome: only a page that is a tab itself gets an answer.
+  tabs.getCurrent = dual(async () => { const own = await b.call('tabs.own', []); return own === undefined ? undefined : one(await get(own)) })
   // The library refuses chrome: addresses, without an error. A blank tab is Gusearch's new tab page.
   tabs.create = dual(async (p: any) => one(await create(p?.url?.startsWith('chrome://newtab') ? { ...p, url: 'about:blank' } : p)))
   tabs.update = dual(async (...a: any[]) => one(await update(...a)))
@@ -63,6 +66,24 @@ function extensionApis(b: typeof bridge, id: string): void {
   tabs.TAB_ID_NONE ??= -1
   tabs.group = api('groups.group')
   tabs.ungroup = api('groups.ungroup')
+
+  // The library has no document ids ("not-implemented"), and the extension runs its checks before clicks and keys by them.
+  // An injected script reports the real ones.
+  const nav = c.webNavigation
+  if (nav && c.scripting) {
+    const getFrame = nav.getFrame.bind(nav), getAllFrames = nav.getAllFrames.bind(nav)
+    const withIds = async (tabId: number, frames: any[], target: object) => {
+      const ids = new Map<number, string>()
+      try {
+        const probe = c.scripting.executeScript({ target: { tabId, ...target }, injectImmediately: true, func: () => 0 })
+        const found = await Promise.race([probe, new Promise<any[]>((r) => setTimeout(() => r([]), 1000))]) // a hung page never answers
+        for (const f of found) ids.set(f.frameId, f.documentId)
+      } catch { /* a page no script may enter */ }
+      return frames.map((f) => ({ ...f, documentId: ids.get(f.frameId) }))
+    }
+    nav.getFrame = dual(async (o: any) => { const f = await getFrame(o); return f ? (await withIds(o.tabId, [f], { frameIds: [f.frameId] }))[0] : f })
+    nav.getAllFrames = dual(async (o: any) => { const list = await getAllFrames(o); return list?.length ? withIds(o.tabId, list, { allFrames: true }) : list })
+  }
 
   const contexts = c.runtime.getContexts?.bind(c.runtime)
   if (contexts) c.runtime.getContexts = dual(async (filter: any) => {

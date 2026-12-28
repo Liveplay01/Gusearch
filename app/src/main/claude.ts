@@ -97,6 +97,7 @@ export function setupClaude(ses: Session, host: ClaudeHost): { close: () => void
 
   const calls: Record<string, (...a: any[]) => unknown> = {
     noop: () => ({}),
+    'tabs.own': () => undefined, // the service worker is no tab; pages are answered in the handler below
     'identity.auth': (o: AuthFlow) => webAuthFlow(ses, `https://${CLAUDE_ID}.chromiumapp.org/`, o ?? {}, (id) => signingIn.add(id)),
     'panel.options': (o: { tabId?: number; path?: string; enabled?: boolean }) => {
       if (o.tabId !== undefined && o.path) paths.set(o.tabId, o.path)
@@ -141,6 +142,7 @@ export function setupClaude(ses: Session, host: ClaudeHost): { close: () => void
 
   ipcMain.handle('claude:call', (e, method, args) => {
     if (e.sender.session !== ses || !e.senderFrame?.url.startsWith(ROOT)) throw new Error('not allowed')
+    if (method === 'tabs.own') return host.windowOf(e.sender) ? e.sender.id : undefined
     return run(method, args)
   })
   ipcMain.on('claude:installed', (e) => {
