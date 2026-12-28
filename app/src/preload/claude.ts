@@ -21,7 +21,12 @@ function extensionApis(b: typeof bridge, id: string): void {
     const cb = typeof a[a.length - 1] === 'function' ? a.pop() : null
     const p = run(...a)
     if (!cb) return p
-    p.then((r) => cb(r), (e) => { console.error(e); cb() })
+    p.then((r) => cb(r), (e) => {
+      // Without lastError the extension takes a failed click for a done one and never attaches the debugger again.
+      const message = String(e?.message ?? e).replace(/^Error invoking remote method '[^']*': (Error: )?/, '')
+      Object.defineProperty(c.runtime, 'lastError', { value: { message }, configurable: true, writable: true, enumerable: true })
+      try { cb() } finally { delete c.runtime.lastError }
+    })
   }
   const api = (method: string) => dual((...a) => b.call(method, a))
 

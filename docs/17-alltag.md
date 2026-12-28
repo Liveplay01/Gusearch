@@ -19,7 +19,7 @@ Stand: 2026-12-11. Quellen: Funktionsvergleich Zen, Vivaldi, Arc/Dia, Chrome, Fi
 | Alltag | Strg+Mausrad zoomt (die Engine überlässt das der App) | Strg+Rad |
 | Alltag | Leseliste: Befehl „Zur Leseliste hinzufügen“, Rechtsklick auf Link, Anzeige mit `+ ` in der Adressleiste | `+` |
 | Alltag | Speicher pro Tab, Enter legt den Tab schlafen | `%` in der Adressleiste |
-| Alltag | Startseite | `tabs.home`, Alt+Home |
+| Alltag | Startseite | `tabs.home`, Alt+Home; für jeden neuen Tab `tabs.new_tab = "home"` |
 | Alltag | Download-Ordner und „Speicherort fragen“ | `[downloads]` |
 | Alltag | Rechtschreibprüfung mit Vorschlägen und Wörterbuch | `web.spellcheck = "de,en-US"`, aus |
 | Alltag | Datei öffnen (Strg+O), Seite komplett speichern (Strg+Umschalt+S), Quelltext (Strg+U) | Kürzel |

@@ -24,7 +24,7 @@ export type Config = {
   start: { background: 'none' | 'dawn' | 'ocean' | 'forest' | 'dusk' | 'graphite' | 'image'; links: 'bookmarks' | 'custom' | 'off'; clock: boolean; shelf: boolean; recent: boolean }
   api: { enabled: boolean; port: number; allow_control: boolean; notes: boolean; remote_debugging: boolean; debug_port: number }
   search: { engine: string; mail: string; translate: string; auto_translate: boolean; builtin_keywords: boolean }
-  tabs: { auto_sleep: boolean; sleep_after_minutes: number; restore_session: boolean; sleep_pinned: boolean; close_after_hours: number; auto_pip: boolean; mouse_gestures: boolean; new_tab: 'page' | 'float'; home: string; tidy_after_hours: number; pin_links: 'tab' | 'peek'; share_site_process: boolean; background_sleep_minutes: number; fade: boolean; quiet_titles: boolean; close_button: boolean }
+  tabs: { auto_sleep: boolean; sleep_after_minutes: number; restore_session: boolean; sleep_pinned: boolean; close_after_hours: number; auto_pip: boolean; mouse_gestures: boolean; new_tab: 'page' | 'float' | 'home'; home: string; tidy_after_hours: number; pin_links: 'tab' | 'peek'; share_site_process: boolean; background_sleep_minutes: number; fade: boolean; quiet_titles: boolean; close_button: boolean }
   privacy: { https_upgrade: boolean; blocker: boolean; tracker_blocker: boolean; clean_links: boolean; block_popups: boolean; proxy: string; update_lists: boolean; vpn: boolean; vpn_country: string; send_gpc: boolean; fingerprint_shield: boolean; block_third_party_cookies: boolean; clear_on_exit: boolean; screen_time: boolean; preconnect: boolean; passwords: boolean; drm: boolean; cert_exceptions: string; forget_days: number; secure_dns: SecureDns }
   web: { spellcheck: string }
   downloads: { dir: string; ask: boolean; sort: boolean }
@@ -108,7 +108,7 @@ const SCHEMA: Record<string, Record<string, Rule>> = {
     close_after_hours: { t: 'int', min: 0, max: 8760, def: 0 },
     auto_pip: { t: 'bool', def: false },
     mouse_gestures: { t: 'bool', def: true },
-    new_tab: { t: 'enum', values: ['page', 'float'], def: 'page' },
+    new_tab: { t: 'enum', values: ['page', 'float', 'home'], def: 'page' },
     tidy_after_hours: { t: 'int', min: 0, max: 720, def: 72 },
     pin_links: { t: 'enum', values: ['tab', 'peek'], def: 'tab' },
     home: { t: 'url', def: '' },

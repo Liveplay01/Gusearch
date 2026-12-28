@@ -113,6 +113,8 @@ export function setupClaude(ses: Session, host: ClaudeHost): { close: () => void
     'debugger.send': async (t: { tabId?: number; sessionId?: string }, method: string, params?: Record<string, unknown>) => {
       const wc = tab(t.tabId)
       if (method === 'Page.navigate' && !/^(https?:|about:blank)/i.test(String(params?.url ?? ''))) throw new Error('Cannot navigate to this address.')
+      // Chrome's words: the extension attaches again when it reads them. Electron says "No target available".
+      if (!wc.debugger.isAttached()) throw new Error(`Debugger is not attached to the tab with id: ${wc.id}.`)
       return wc.debugger.sendCommand(method, params ?? {}, t.sessionId)
     },
     'debugger.targets': () => webContents.getAllWebContents().filter((wc) => host.windowOf(wc)).map((wc) => ({ type: 'page', id: String(wc.id), tabId: wc.id, attached: wc.debugger.isAttached(), url: wc.getURL(), title: wc.getTitle() })),

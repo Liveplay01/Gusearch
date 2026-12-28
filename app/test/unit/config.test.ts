@@ -27,6 +27,12 @@ test('valid values apply', () => {
   assert.equal(r.config.keys.new_tab, 'Ctrl+Alt+N')
   assert.deepEqual(r.issues, [])
 })
+test('a new tab can open the home address', () => {
+  const r = loadConfig('[tabs]\nnew_tab = "home"\nhome = "https://example.org/start"')
+  assert.equal(r.config.tabs.new_tab, 'home')
+  assert.equal(r.config.tabs.home, 'https://example.org/start')
+  assert.deepEqual(r.issues, [])
+})
 test('window glass styles accept native modes and the legacy alias', () => {
   for (const style of ['solid', 'aero', 'mica', 'acrylic', 'glass']) {
     const r = loadConfig(`[appearance]\nstyle = "${style}"\n`)

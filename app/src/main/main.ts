@@ -642,6 +642,7 @@ const defaultUa = (): string => app.userAgentFallback
 // The sign-in identity is set per request (webguard) and in the page (preload), never with wc.setUserAgent: doing that
 // while Google redirects away after the password crashed the whole browser.
 
+const jsBlocked = new WeakSet<Electron.WebContents>() // tabs whose scripts applySiteRules switched off through the debugger
 function applySiteRules(wc: Electron.WebContents): void {
   const url = wc.getURL()
   const r = rulesFor(url, config.sites)
@@ -660,9 +661,10 @@ function applySiteRules(wc: Electron.WebContents): void {
     if (jsOff) {
       if (!wc.debugger.isAttached()) wc.debugger.attach('1.3')
       void wc.debugger.sendCommand('Emulation.setScriptExecutionDisabled', { value: true }).catch(() => {})
-    } else if (wc.debugger.isAttached()) {
+      jsBlocked.add(wc)
+    } else if (jsBlocked.delete(wc) && wc.debugger.isAttached()) { // any other debugger here is Claude's and stays
       void wc.debugger.sendCommand('Emulation.setScriptExecutionDisabled', { value: false }).catch(() => {})
-      wc.debugger.detach()
+      if (claude?.mark(wc.id) !== 'working') wc.debugger.detach()
     }
   } catch { /* debugger may already be attached (e.g. DevTools) */ }
   const jump = () => {
@@ -1387,11 +1389,24 @@ function printPage(wc: WebContents): void {
   void pending('Druck wird vorbereitet …', pdfRenderAll(wc)).then(() => wc.print({}, (ok, reason) => { if (!ok && !/cancel/i.test(reason)) tell(`Drucken fehlgeschlagen: ${reason}`) }))
 }
 
+// What a new tab opens instead of the start page: the address from the settings, never in a private window.
+const newTabAddress = (): string => config.tabs.new_tab === 'home' && !here?.priv ? config.tabs.home : ''
+function openHomeTab(): boolean {
+  const url = newTabAddress()
+  if (!url) return false
+  tabs.create(url, true)
+  setScreen('browse')
+  ui.webContents.focus()
+  send('arm-bar') // typing goes on in the address bar, as on the start page
+  return true
+}
+
 function run(a: ActionName): void {
   const cur = tabs.current()
   switch (a) {
     case 'new_window': openSecondWindow(); break
     case 'new_tab': { // "Neuer Tab" lights up; the tab itself is made when an address is entered
+      if (openHomeTab()) break
       const over = config.tabs.new_tab === 'float' && !!cur && cur.url !== 'about:blank' && !isOwnPage(cur.url)
       if (!over) tabs.deselect()
       setScreen('command', '')
@@ -2874,7 +2889,7 @@ function registerIpc(): void {
   } : null)
   on('menu:pick', (id) => menuPicked(id === null ? null : num(id)))
   on('ask:pick', (id, response) => askPicked(num(id), num(response)))
-  on('tab:new', () => { tabs.deselect(); setScreen('command', '') })
+  on('tab:new', () => { if (openHomeTab()) return; tabs.deselect(); setScreen('command', '') })
   on('tab:new-private', () => openPrivate())
   on('space:set', (id) => { if (ws.spaces.some((s) => s.id === id)) showSpace(id as string) })
   on('space:menu', () => spaceMenu())
@@ -3958,7 +3973,7 @@ function openWindow(state: SavedWindow, first: boolean, priv = false): Shell {
     })
     tabs.reconcile(ws.spaces.map((s) => s.id), ws.pins.map((p) => p.id)) // drops groups that lost their tabs
     tabs.activate(ids[Math.min(state.active ?? 0, ids.length - 1)]!)
-  } else if (config.tabs.home && first) {
+  } else if (config.tabs.home && (first || newTabAddress())) {
     tabs.create(config.tabs.home, true)
   } // otherwise no tab at all: the start page shows and "Neuer Tab" is the highlighted entry
     w.show()
@@ -4202,7 +4217,11 @@ function openFromArgv(argv: string[]): void {
     const make = (u: string): void => { tabs.create(u, true, '', space ? { spaceId: space.id } : {}) }
     if (urls.length) tabs.endFullscreen() // a link from another program must be seen
     for (const u of urls) make(u)
-    if (!urls.length && (o.newTab || space)) { make('about:blank'); setScreen('command', '') }
+    if (!urls.length && (o.newTab || space)) {
+      const home = newTabAddress()
+      make(home || 'about:blank')
+      setScreen(home ? 'browse' : 'command', '')
+    }
   })
 }
 
